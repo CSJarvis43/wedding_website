@@ -62,7 +62,9 @@ shadcn components read semantic variables (`--primary`, `--background`, `--borde
 | `--foreground` | `--color-ink` |
 | `--card`, `--popover` | `--color-surface` |
 | `--primary` / `--primary-foreground` | `--color-lilac` / `--color-ink` |
+| `--secondary`, `--accent` | `--color-lilac-wash` |
 | `--secondary-foreground`, `--accent-foreground` | `--color-ink` |
+| `--muted` | `--color-sage-wash` |
 | `--muted-foreground` | `--color-ink-muted` |
 | `--border` | `--color-line` |
 | `--input` | `--color-field-border` |
@@ -148,7 +150,7 @@ Signature details:
 
 - **Content width:** `max-width: 1200px`, centered, with 24px side padding (16px under 480px). The RSVP form column is at most 720px of readable width.
 - **Spacing scale (px):** 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 72, 88. Section padding is 72px top and bottom on desktop, 48px on mobile.
-- **Corners:** square. `border-radius: 0` on buttons, inputs, cards and photos. This is part of the look. The Tailwind radius scale is reset to 0, so `rounded-*` classes do nothing. Don't use them.
+- **Corners:** square. `border-radius: 0` on buttons, inputs, cards and photos. This is part of the look. `--radius` is 0, so `rounded-sm` through `rounded-4xl` all resolve to 0. Don't add them, and never use `rounded-full` or an arbitrary radius.
 - **Rules:** 1px hairlines in `--color-line`. A short 80px × 2px marigold rule sits under hero and page titles.
 - **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
 - **Hero:** two columns (text, then a tall 600px portrait photo) that stack below 900px.
@@ -227,7 +229,7 @@ The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and i
 
 Tokens are defined once, in `frontend/src/index.css`, using Tailwind v4 `@theme` with the names from section 1. That gives utilities such as `bg-lilac`, `text-ink`, `font-display`, `bg-apricot-wash` and `text-terracotta-deep`. Read that file for the exact values, which match the tables above.
 
-- The radius and shadow scales are reset in `@theme`, so corners stay square and surfaces flat.
+- `--radius` is 0, so the `rounded-*` scale is square, and the shadow scale is reset, so `shadow-*` classes do nothing.
 - shadcn's semantic variables are mapped onto the tokens (see "shadcn/ui variables" in section 1).
 - `.signature-stripe` draws the five-segment stripe with hard color stops (five solid blocks, not a gradient).
 - The default focus ring is set globally on `:focus-visible`.
