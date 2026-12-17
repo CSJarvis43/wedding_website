@@ -137,6 +137,20 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D11: Component primitives: Base UI (2026-12-17)
+
+**Replaces:** the "built on Radix" detail in D6. The rest of D6 (Tailwind CSS + shadcn/ui) stands.
+
+**Context:** D6 said the shadcn/ui components would be built on Radix. The scaffold (#16) set up shadcn with the `base-nova` style in `frontend/components.json`, which builds components on Base UI primitives instead. No components had been added yet, so either library could still be picked cheaply.
+
+**Decision:** Keep Base UI. shadcn/ui components are added with the configured `base-nova` style, so they're built on Base UI primitives.
+
+**Why:** It's what is already set up, and switching later means reinstalling every component, so it's settled now, before the first one is added. Base UI and Radix are both unstyled, accessible primitive libraries, so D6's reasons still hold: full control over the look, and accessible forms and dialogs.
+
+**Rejected:** Switching `components.json` to `radix-nova` to match D6's wording. It gives the same look and accessibility, but changes the setup only to match a detail nobody chose on purpose.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
