@@ -4,16 +4,19 @@ import { describe, expect, it } from 'vitest'
 
 // Lints source text with the project's real ESLint config, as if it were a
 // component file, and returns the messages for the hard-coded-color rule.
+// One instance for every case: building it loads the whole config.
+const eslint = new ESLint({ overrideConfigFile: 'eslint.config.js' })
+
 async function colorErrors(
   code: string,
   filePath = 'src/components/Fixture.tsx',
 ) {
-  const eslint = new ESLint({ overrideConfigFile: 'eslint.config.js' })
   const [result] = await eslint.lintText(code, { filePath })
   return result.messages.filter((m) => m.ruleId === 'no-restricted-syntax')
 }
 
-describe('hard-coded color lint rule', () => {
+// The first lint call loads typescript-eslint, which can be slow on cold CI.
+describe('hard-coded color lint rule', { timeout: 30_000 }, () => {
   it.each([
     ['a hex string', `export const c = '#A9573A'`],
     ['a short hex string', `export const c = '#fff'`],
@@ -48,6 +51,8 @@ describe('hard-coded color lint rule', () => {
     ],
     ['a URL fragment', `export const c = '/rsvp#details'`],
     ['a hex-looking URL fragment', `export const c = '/rsvp#face'`],
+    ['copy with a number sign', `export const c = 'Table #100'`],
+    ['copy with a longer number', `export const c = 'Room #2024'`],
     ['an id selector word', `export const c = 'section#main'`],
   ])('allows %s', async (_name, code) => {
     expect(await colorErrors(code)).toHaveLength(0)

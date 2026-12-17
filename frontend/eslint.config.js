@@ -37,15 +37,16 @@ export default defineConfig([
       'no-restricted-syntax': [
         'error',
         {
-          // '#A9573A', '#fff', 'bg-[#C3B1E1]'. Not URL fragments like '/rsvp#face'.
+          // '#A9573A', '#fff', 'bg-[#C3B1E1]', 'color: #fff'. Not copy like 'Table #100'
+          // or URL fragments like '/rsvp#face'.
           selector:
-            'Literal[value=/(?<![\\w.-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\\w-])/]',
+            'Literal[value=/(?:^|[\\[(:,])\\s*#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\\w-])/]',
           message:
             'Hard-coded hex color. Use a style guide token (e.g. bg-lilac, text-ink). See docs/design/STYLE_GUIDE.md.',
         },
         {
           selector:
-            'TemplateElement[value.raw=/(?<![\\w.-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\\w-])/]',
+            'TemplateElement[value.raw=/(?:^|[\\[(:,])\\s*#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\\w-])/]',
           message:
             'Hard-coded hex color. Use a style guide token (e.g. bg-lilac, text-ink). See docs/design/STYLE_GUIDE.md.',
         },

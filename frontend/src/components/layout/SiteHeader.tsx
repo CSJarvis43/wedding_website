@@ -12,7 +12,7 @@ export type NavLinkItem = { to: string; label: string }
 export function SiteHeader({
   links,
   rsvpTo,
-  initials,
+  initials = ['A', 'B'],
 }: {
   links: NavLinkItem[]
   rsvpTo: string
@@ -24,7 +24,7 @@ export function SiteHeader({
         <div className="mx-auto flex max-w-content flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 min-[480px]:px-6">
           <Link
             to="/"
-            aria-label="A & B, home"
+            aria-label={`${initials[0]} & ${initials[1]}, home`}
             className="inline-flex min-h-11 items-center text-2xl text-ink"
           >
             <Monogram initials={initials} />

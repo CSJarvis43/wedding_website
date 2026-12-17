@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
@@ -48,6 +49,17 @@ describe('SiteHeader', () => {
     expect(home).toHaveTextContent('A & B')
   })
 
+  it('labels the home link from the initials it shows', () => {
+    render(
+      <MemoryRouter>
+        <SiteHeader links={links} rsvpTo="/rsvp" initials={['J', 'K']} />
+      </MemoryRouter>,
+    )
+
+    const home = screen.getByRole('link', { name: 'J & K, home' })
+    expect(home).toHaveTextContent('J & K')
+  })
+
   it('puts the signature stripe directly under the header', () => {
     const { container } = renderHeader()
 
@@ -63,7 +75,9 @@ describe('signature stripe colors', () => {
   it('runs sage, lilac, marigold, terracotta, fig in the stylesheet', () => {
     // `pnpm test` runs from frontend/, locally and in CI.
     const css = readFileSync(resolve('src/index.css'), 'utf8')
-    const stripe = css.slice(css.indexOf('.signature-stripe'))
+    const start = css.indexOf('.signature-stripe')
+    expect(start).toBeGreaterThanOrEqual(0) // the stripe class still exists
+    const stripe = css.slice(start)
     const order = [
       ...stripe.matchAll(/var\(--color-([a-z-]+)\) [\d%]+ [\d%]+/g),
     ].map((m) => m[1])
