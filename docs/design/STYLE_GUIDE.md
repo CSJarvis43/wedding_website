@@ -82,7 +82,9 @@ Safe text pairings:
 | ink on bg | 12.7 |
 | ink on surface (form fields) | 14.0 |
 | ink-muted on bg | 6.1 |
+| ink-muted on surface (placeholders) | 6.7 |
 | sage-deep on bg | 5.4 |
+| sage-deep on surface (select group labels) | 5.9 |
 | lilac-deep on bg | 5.4 |
 | lilac-deep on surface | 5.9 |
 | terracotta on bg | 4.6 |
@@ -177,7 +179,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 | Final submit ("Send RSVP") | `--color-fig` | `--color-bg` | none |
 
 - Minimum height 52px (56px for the final submit), horizontal padding 28–48px.
-- Hover: primary uses `--color-lilac-hover`; secondary fills with `--color-apricot-wash`; final submit changes to `--color-fig-hover`.
+- Hover: primary uses `--color-lilac-hover`; secondary fills with `--color-apricot-wash` and its text and border switch to `--color-terracotta-deep` (plain terracotta on the wash is 4.1, which fails); final submit changes to `--color-fig-hover`.
 - Use a real `<button>` for actions and `<a>` for navigation.
 
 ### Links

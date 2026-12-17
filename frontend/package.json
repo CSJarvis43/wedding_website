@@ -15,11 +15,14 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@fontsource-variable/jost": "^5.3.1",
     "@fontsource/bodoni-moda": "^5.3.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.104.3",
+    "class-variance-authority": "^0.7.1",
     "cn": "^0.5.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^8.4.0",

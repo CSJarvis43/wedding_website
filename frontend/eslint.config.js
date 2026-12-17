@@ -23,6 +23,12 @@ export default defineConfig([
     },
   },
   {
+    // shadcn components export their variants (e.g. buttonVariants) next to
+    // the component. That is the upstream pattern, so don't fight it.
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+  {
     // Colors come from the style guide's tokens (docs/design/STYLE_GUIDE.md),
     // never a literal. Tests may use literals, e.g. as lint fixtures.
     files: ['src/**/*.{ts,tsx}'],
