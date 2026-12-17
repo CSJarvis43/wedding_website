@@ -1,0 +1,257 @@
+# Wedding Website Style Guide
+
+The look and feel for the wedding site: **Sage, Lilac and Autumn** (direction "B2 Autumn").
+Any UI change should follow this guide. When the code and this guide disagree, fix the code or update this guide in the same PR. The decision behind it is D12 in `docs/decisions.md`.
+
+- **Source mockups:** [Wedding Look and Feel canvas](https://claude.ai/artifact/6a7UuQxTuwgnoCPhBTxqdm). The "B2 Autumn" row (style tile, Home, RSVP) is the reference.
+- **Mood:** light, airy, elegant and softly romantic, warmed with November color. Sage and lilac are the base; terracotta, marigold and fig are the autumn accents.
+- **Hard no:** dark or dark-green page backgrounds. The page is always light. The fig footer is the only dark band. There is no dark mode.
+- **No real data in the repo:** names, venue and menu items in examples are placeholders like `[Venue name]` (see CLAUDE.md).
+
+---
+
+## 1. Color tokens
+
+Use tokens only. Never hard-code a hex value in a component. A lint rule enforces this (hex colors and arbitrary color values like `bg-[#fff]` fail `pnpm lint`).
+
+### Base
+
+| Token | Hex | Use |
+|---|---|---|
+| `--color-bg` | `#F7F3F2` | Page background (warm mist) |
+| `--color-surface` | `#FFFFFF` | Form fields |
+| `--color-ink` | `#2E2A36` | Body text and headings ("plum ink"). Never pure black. |
+| `--color-ink-muted` | `#5F5A68` | Secondary text and help text |
+| `--color-ink-muted-warm` | `#4F4A57` | Secondary text on the apricot wash |
+| `--color-line` | `#DDD3CF` | Header, form and section separators |
+| `--color-field-border` | `#857E92` | Input, select and textarea borders |
+
+### Sage and lilac
+
+| Token | Hex | Use |
+|---|---|---|
+| `--color-lilac` | `#C3B1E1` | Primary button fill, selected states |
+| `--color-lilac-hover` | `#B39DD8` | Primary button hover |
+| `--color-lilac-deep` | `#6E5B8C` | The "&" between the names, focus ring |
+| `--color-lilac-wash` | `#ECE6F4` | Registry card |
+| `--color-lilac-light` | `#D9C9F0` | The "&" on the fig footer |
+| `--color-sage` | `#A3B8A0` | Hairline rules and dividers only. **Not for text.** |
+| `--color-sage-deep` | `#4F6B4C` | Eyebrow labels, form labels, event names |
+| `--color-sage-wash` | `#E3EAE1` | Travel card, photo placeholders |
+
+### Autumn
+
+| Token | Hex | Use |
+|---|---|---|
+| `--color-terracotta` | `#A9573A` | Date line, text links, secondary buttons, RSVP deadline |
+| `--color-terracotta-deep` | `#7E3F28` | Terracotta text on the apricot wash (event times, labels) |
+| `--color-marigold` | `#D19A45` | Short title rules and the hero photo frame. **Not for text.** |
+| `--color-fig` | `#6B2D3E` | Footer background, final "Send RSVP" button, error marker |
+| `--color-fig-hover` | `#7D3A4C` | Final "Send RSVP" button hover |
+| `--color-apricot-wash` | `#F4E2D3` | Schedule band, invitation-code panel, Questions card |
+
+**Signature stripe:** a 6px band under the header in five equal segments, left to right: sage, lilac, marigold, terracotta, fig.
+
+### shadcn/ui variables
+
+shadcn components read semantic variables (`--primary`, `--background`, `--border`...). These are not a second palette. In `frontend/src/index.css` each one points at a token above, so components stay on-palette and a newly added shadcn component needs little editing.
+
+| shadcn variable | Token |
+|---|---|
+| `--background` | `--color-bg` |
+| `--foreground` | `--color-ink` |
+| `--card`, `--popover` | `--color-surface` |
+| `--primary` / `--primary-foreground` | `--color-lilac` / `--color-ink` |
+| `--secondary`, `--accent` | `--color-lilac-wash` |
+| `--secondary-foreground`, `--accent-foreground` | `--color-ink` |
+| `--muted` | `--color-sage-wash` |
+| `--muted-foreground` | `--color-ink-muted` |
+| `--border` | `--color-line` |
+| `--input` | `--color-field-border` |
+| `--ring` | `--color-lilac-deep` |
+| `--destructive` | `--color-fig` |
+
+Add to the mapping when a new component needs a variable that isn't listed. Do not add new colors.
+
+### Contrast (checked, WCAG 2.1)
+
+Safe text pairings:
+
+| Text on background | Ratio |
+|---|---|
+| ink on bg | 12.7 |
+| ink on surface (form fields) | 14.0 |
+| ink-muted on bg | 6.1 |
+| ink-muted on surface (placeholders) | 6.7 |
+| sage-deep on bg | 5.4 |
+| sage-deep on surface (select group labels) | 5.9 |
+| lilac-deep on bg | 5.4 |
+| lilac-deep on surface | 5.9 |
+| terracotta on bg | 4.6 |
+| terracotta-deep on bg | 7.2 |
+| ink on lilac (button) | 7.1 |
+| ink on lilac-hover (button hover) | 5.8 |
+| ink on apricot-wash | 11.1 |
+| ink on lilac-wash | 11.5 |
+| ink on sage-wash | 11.4 |
+| ink-muted on lilac-wash | 5.5 |
+| ink-muted on sage-wash | 5.4 |
+| terracotta-deep on apricot-wash | 6.3 |
+| ink-muted-warm on apricot-wash | 6.8 |
+| sage-deep on apricot-wash | 4.7 |
+| sage-deep on sage-wash | 4.8 |
+| lilac-deep on lilac-wash | 4.9 |
+| bg on fig | 9.2 |
+| bg on fig-hover | 7.4 |
+| lilac-light on fig | 6.6 |
+
+Rules that follow from this:
+
+- `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
+- Text on a lilac button is always `--color-ink`, never white.
+- On the apricot wash, terracotta text must be `--color-terracotta-deep` (plain terracotta is 4.0, which fails).
+- Field borders use `--color-field-border` (3.9 on white), not a light grey.
+- A new pairing that isn't in the table needs its ratio computed (4.5 or more for text, 3 or more for large text and UI borders) and added here in the same PR.
+
+---
+
+## 2. Typography
+
+Two families, **self-hosted** with `@fontsource` (installed with pnpm, imported in `frontend/src/index.css`). Do not link Google Fonts: it sends every guest's IP address to a third party and adds a blocking request.
+
+- **Bodoni Moda**: regular and italic (the italic is for the ampersand).
+- **Jost**: weights 400, 500 and 600.
+
+| Role | Family | Weight | Size (desktop / mobile) | Color and details |
+|---|---|---|---|---|
+| Display (couple names on Home) | Bodoni Moda | 400 | 88px / 52px | ink, line-height 0.98 |
+| H1 (page titles, e.g. "RSVP") | Bodoni Moda | 400 | 72px / 44px | ink, line-height 1 |
+| H2 (section titles) | Bodoni Moda | 400 | 48px / 34px | ink, line-height 1.1 |
+| H3 / card titles / household name | Bodoni Moda | 400 | 30–32px / 24px | ink |
+| Event time numerals | Bodoni Moda | 400 | 40px / 32px | terracotta-deep (on the apricot band) |
+| Date line | Jost | 500 | 16px | UPPERCASE, letter-spacing 0.3em, terracotta |
+| Eyebrow label | Jost | 500–600 | 12–13px | UPPERCASE, letter-spacing 0.24–0.3em, sage-deep |
+| Body | Jost | 400 | 16px | ink, line-height 1.6–1.7 |
+| Small / help text | Jost | 400 | 14–15px | ink-muted |
+| Nav links | Jost | 500 | 12px | UPPERCASE, letter-spacing 0.24em, ink |
+| Buttons | Jost | 600 | 13px | UPPERCASE, letter-spacing 0.24em |
+
+In Tailwind these are `font-display` (Bodoni Moda) and `font-body` (Jost). Body text is `font-body` by default.
+
+Signature details:
+
+- The ampersand between the names is **Bodoni Moda italic** in `--color-lilac-deep`: `Partner A <em class="amp">&amp;</em> Partner B`.
+- Dates are written `Saturday · 11.20.2027` in tracked Jost capitals, in terracotta.
+- The RSVP deadline ("October 23, 2027") is bold terracotta wherever it appears in body text.
+- Use sentence case for headings. Only eyebrows, nav, dates and buttons are uppercase.
+- No other fonts. Never Inter, Roboto, Arial, Geist or a script font.
+
+---
+
+## 3. Layout and spacing
+
+- **Content width:** `max-width: 1200px`, centered, with 24px side padding (16px under 480px). The RSVP form column is at most 720px of readable width.
+- **Spacing scale (px):** 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 72, 88. Section padding is 72px top and bottom on desktop, 48px on mobile.
+- **Corners:** square. `border-radius: 0` on buttons, inputs, cards and photos. This is part of the look. `--radius` is 0, so `rounded-sm` through `rounded-4xl` all resolve to 0. Don't add them, and never use `rounded-full` or an arbitrary radius.
+- **Rules:** 1px hairlines in `--color-line`. A short 80px × 2px marigold rule sits under hero and page titles.
+- **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
+- **Hero:** two columns (text, then a tall 600px portrait photo) that stack below 900px.
+- **Schedule:** full-width apricot band with three event columns. Each event's 2px top border rotates sage, marigold, lilac.
+- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile.
+- **Mobile first:** everything must work at 360px wide with no horizontal scroll. The nav wraps (or collapses to a menu) and never overflows.
+
+---
+
+## 4. Components
+
+Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this guide) and `frontend/src/components/layout/` (header, footer, section heading). Use them before writing a one-off. The shadcn style is `base-nova` in `frontend/components.json`, so components are built on **Base UI** primitives (D11). Don't change that style: it would switch the primitives to Radix. When you add a shadcn component (`pnpm dlx shadcn@latest add <name>`), restyle it to this guide in the same PR, and check the CLI left `index.css` and `components.json` alone.
+
+### Header and nav
+- Monogram on the left: `A & B` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
+- Links on the right in ink. RSVP is a small primary button in the nav.
+- The five-color signature stripe sits directly under the header on every page.
+
+### Buttons
+| Variant | Fill | Text | Border |
+|---|---|---|---|
+| Primary (RSVP, Look up) | `--color-lilac` | `--color-ink` | none |
+| Secondary (Plan your trip, Travel) | transparent | `--color-terracotta` | 1px `--color-terracotta` |
+| Final submit ("Send RSVP") | `--color-fig` | `--color-bg` | none |
+
+- Minimum height 52px (56px for the final submit), horizontal padding 28–48px.
+- Hover: primary uses `--color-lilac-hover`; secondary fills with `--color-apricot-wash` and its text and border switch to `--color-terracotta-deep` (plain terracotta on the wash is 4.1, which fails); final submit changes to `--color-fig-hover`.
+- Use a real `<button>` for actions and `<a>` for navigation.
+
+### Links
+- Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`. On the apricot wash use terracotta-deep.
+
+### Form fields
+- Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
+- Field: white fill, 1px `--color-field-border`, square corners, 52px tall, 16px text (16px stops iOS from zooming).
+- The invitation-code lookup sits in an apricot-wash panel with its label in terracotta-deep.
+- Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
+- Errors: text in `--color-ink` with a 2px `--color-fig` left marker and an icon, linked with `aria-describedby`. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
+
+### Photos
+- Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption.
+- The hero photo gets a 1px marigold frame with 14px inset.
+
+### Footer
+- Full-width `--color-fig` band with `--color-bg` text.
+- Monogram on the left with a `--color-lilac-light` ampersand; `11.20.2027 · [City, State]` on the right in tracked uppercase 12px.
+
+---
+
+## 5. Admin pages
+
+The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and is data-heavy. It uses the **same tokens, fonts, square corners, no shadows and light page** as the guest site, so it never looks like a different product. It differs only in density:
+
+- Body and table text 14–15px; table headers are Jost 12px uppercase tracked in `--color-sage-deep`.
+- Tighter spacing: use the lower end of the spacing scale (8–24px), and section padding of 32–48px.
+- Tables: white `--color-surface` rows with 1px `--color-line` row separators, no zebra shading. A selected or hovered row uses `--color-lilac-wash`.
+- Controls (buttons, fields) keep their guest-site look and a 44px minimum touch target, but may drop to 44px tall from 52px.
+- Page titles use Bodoni Moda at the H2 size. Don't use the display or H1 sizes.
+- The signature stripe and the fig footer still appear. The five-color stripe sits under the header on every page, admin included.
+- All accessibility rules in section 6 apply unchanged.
+
+---
+
+## 6. Accessibility checklist
+
+- Every text pairing comes from the contrast table above.
+- Visible focus on everything interactive: `outline: 2px solid var(--color-lilac-deep); outline-offset: 2px`. On the fig footer, use `--color-lilac-light`.
+- Touch targets at least 44 × 44px.
+- Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">`, forms built from `<label>`, `<fieldset>` and `<legend>`.
+- Icons are stroke icons in `currentColor`: inline SVG, or lucide (the project's icon library, `iconLibrary` in `components.json`, which draws stroke icons). Icon-only buttons have an `aria-label`. No emoji in the UI.
+- Respect `prefers-reduced-motion`; animation, if any, is subtle fades only.
+
+---
+
+## 7. Tokens in code
+
+Tokens are defined once, in `frontend/src/index.css`, using Tailwind v4 `@theme` with the names from section 1. That gives utilities such as `bg-lilac`, `text-ink`, `font-display`, `bg-apricot-wash` and `text-terracotta-deep`. Read that file for the exact values, which match the tables above.
+
+- `--radius` is 0, so the `rounded-*` scale is square, and the shadow scale is reset, so `shadow-*` classes do nothing.
+- shadcn's semantic variables are mapped onto the tokens (see "shadcn/ui variables" in section 1).
+- `.signature-stripe` draws the five-segment stripe with hard color stops (five solid blocks, not a gradient).
+- The default focus ring is set globally on `:focus-visible`.
+- There is no `.dark` theme.
+
+If you change a token's value, change the table in section 1 and the contrast table in the same PR.
+
+---
+
+## 8. Review checklist for PRs
+
+Copy into the PR description for any UI change (it is also in the PR template):
+
+- [ ] Colors come from tokens; no new hex values in components
+- [ ] Only Bodoni Moda (headings, names, times) and Jost (everything else)
+- [ ] Square corners, no shadows, no gradients (the stripe's hard stops excepted)
+- [ ] Page background is light; the fig footer is the only dark band
+- [ ] Sage and marigold used only for lines and decoration, never text
+- [ ] Terracotta text on the apricot wash uses terracotta-deep
+- [ ] Every text/background pairing is in the contrast table
+- [ ] Works at 360px wide with no horizontal scroll
+- [ ] Visible focus states, 44px touch targets, labelled form fields
+- [ ] Placeholder copy only; no real guest data

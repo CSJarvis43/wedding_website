@@ -3,7 +3,7 @@
 Context for a Claude Project. It summarizes the decisions made so far so new conversations start from the same place. The source of truth for day-to-day conventions is `CLAUDE.md` in the repo.
 
 - **Repo:** https://github.com/CSJarvis43/wedding_website (public; contains no PII by design)
-- **Status (2026-10-19):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10). Next: the SQLModel models and first migration, then address collection.
+- **Status (2026-12-17):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10). The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: the SQLModel models and first migration, then address collection, and the first guest-facing pages built on the style guide.
 
 ## What we're building
 
@@ -36,7 +36,8 @@ A wedding website for guests and for the couple:
 | Backend data | SQLModel + Alembic, Postgres |
 | Admin auth | Server-side session cookie for the two admin accounts |
 | Backend tooling | ruff (lint + format), pytest |
-| Styling | Tailwind CSS + shadcn/ui |
+| Styling | Tailwind CSS + shadcn/ui; shadcn components are built on Base UI (the `base-nova` style, D11) |
+| Visual design | "Sage, Lilac and Autumn" (D12): a light page, square corners, no shadows, no dark mode. Bodoni Moda for headings and Jost for text, self-hosted. The guide's color tokens in `index.css` drive shadcn's variables; hard-coded colors fail lint. |
 | Hosting | Render: static site + web service + Postgres, defined in `render.yaml` (about $13–30/mo; confirm on render.com/pricing) |
 | Photo storage | Cloudflare R2, private bucket, presigned uploads |
 | Guest lookup | Two ways in, same result: a personal household link/QR, or name lookup (last name must match, first name forgiving); both set a signed household cookie |
@@ -58,7 +59,9 @@ A wedding website for guests and for the couple:
 
 **Why R2:** no egress fees for a gallery guests browse repeatedly, and it's S3-compatible. Photos are PII, so access rules belong in the photo feature's spec.
 
-**Why Tailwind + shadcn/ui:** a custom guest-facing look plus accessible forms and tables for the admin, with no library theme to fight. Rejected: Mantine, plain CSS Modules.
+**Why Tailwind + shadcn/ui:** a custom guest-facing look plus accessible forms and tables for the admin, with no library theme to fight. Rejected: Mantine, plain CSS Modules. The components use Base UI primitives, not Radix as first written, because that's what the scaffold's `base-nova` style already sets up and switching later would mean reinstalling every component (D11).
+
+**Why this visual design (D12):** one written style guide before any UI feature keeps every page consistent. The look is light and softly romantic (sage and lilac) with autumn accents (terracotta, marigold, fig), and a fig footer as the only dark band. The guide's tokens are the source in `frontend/src/index.css`, and shadcn's semantic variables point at them, so added components stay on-palette with little editing. Fonts are self-hosted so guests' IP addresses aren't sent to Google. The admin dashboard uses the same tokens with a denser layout. Rejected: replacing shadcn's variables outright (hand-editing every added component), the Google Fonts CDN, a dark theme, and a separate admin look.
 
 **Why Docker Compose + mise for local dev:** one command runs the full stack against a real Postgres, and pinned toolchain versions keep laptops, containers, and CI in step. Rejected: Postgres-only Compose (three terminals), tests only in containers (slow, awkward for editors), unpinned Homebrew toolchains.
 
@@ -76,7 +79,6 @@ A wedding website for guests and for the couple:
 - **Lookup rate limits:** the numbers (decide in the RSVP API work).
 - **"Maybe" on the welcome party and after party:** a per-event switch, flippable any time.
 - **Registry:** links to external registries or a built-in fund.
-- **Visual design** and branding.
 
 ## Conventions
 
@@ -91,6 +93,7 @@ A wedding website for guests and for the couple:
   - `update-handoff`: refreshes this document.
 - **`main` is protected:** PRs only, required checks (gitleaks, backend, frontend), no force pushes. Conventional Commits.
 - **Testing:** TDD for logic (backend, API endpoints, non-trivial frontend behavior). Pure styling is exempt. Bug fixes start with a failing test.
-- **Layout:** `backend/` (Python API, package `wedding`), `frontend/` (React app), `docker-compose.yml` + `mise.toml` at the root, `docs/` (decisions log, templates, handoffs), `specs/` (Spec Kit), `.worktrees/` (git-ignored).
+- **Frontend style guide:** `docs/design/STYLE_GUIDE.md` is the source of truth for UI. Colors come from its tokens only, fonts are Bodoni Moda and Jost, and everything is light, square and flat. New shadcn components are restyled to it when added, every text/background pairing must be in its contrast table, and UI PRs carry its checklist.
+- **Layout:** `backend/` (Python API, package `wedding`), `frontend/` (React app), `docker-compose.yml` + `mise.toml` at the root, `docs/` (decisions log, style guide in `docs/design/`, templates, handoffs), `specs/` (Spec Kit), `.worktrees/` (git-ignored).
 - **Claude Code guardrails:** hooks block file edits outside a worktree, commits/pushes to `main`, force pushes, and any access to `.env*` / `secrets/`. Python and TypeScript files are auto-formatted after edits. A SessionStart hook puts mise's shims on PATH, so Claude's non-interactive shell uses the pinned toolchain versions.
 - **Spec Kit constitution** (`.specify/memory/constitution.md`) mirrors `CLAUDE.md`, and the two change together. Principles: no PII/secrets (non-negotiable), test-first (non-negotiable), Python owns the server, small reviewable changes, simplicity.

@@ -151,7 +151,24 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D12: Visual design: Sage, Lilac and Autumn (2026-12-17)
+
+**Context:** Before any UI feature is built, the site needs one look that every page follows. The design brief ("B2 Autumn" direction) was written as a standalone document, and shadcn/ui's defaults (rounded corners, shadows, a neutral palette, dark mode) don't match it.
+
+**Decision:** The look is **Sage, Lilac and Autumn**, written up in `docs/design/STYLE_GUIDE.md`, which is the source of truth for UI. In code:
+
+- The guide's color tokens live in `frontend/src/index.css` (Tailwind v4 `@theme`) with the guide's names. shadcn's semantic variables (`--primary`, `--background`, `--border`...) point at those tokens.
+- Light mode only, square corners and no shadows. The radius and shadow scales are reset.
+- Fonts are Bodoni Moda and Jost, self-hosted with `@fontsource`.
+- Hard-coded colors in components fail `pnpm lint`.
+- The admin dashboard uses the same tokens with a denser layout.
+
+**Why:** One source of tokens keeps every page consistent and lets shadcn components work without per-component edits. Self-hosting the fonts means guests' IP addresses aren't sent to a third party, and it removes a blocking request. Doing this before the first feature avoids restyling pages later.
+
+**Rejected:** Deleting shadcn's semantic variables and using only the guide's names, which would mean hand-editing every component added later. Loading fonts from the Google Fonts CDN, as the brief first suggested. A dark theme, which the design rules out. A separate look for the admin pages, which would make the site feel like two products.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
-- Visual design and branding
