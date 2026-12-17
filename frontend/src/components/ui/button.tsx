@@ -15,8 +15,6 @@ const buttonVariants = cva(
           'border-terracotta bg-transparent text-terracotta hover:border-terracotta-deep hover:bg-apricot-wash hover:text-terracotta-deep',
         // Final submit: "Send RSVP".
         submit: 'bg-fig text-bg hover:bg-fig-hover',
-        // Inline text link look, for actions that read as links.
-        link: 'px-0 normal-case tracking-normal text-terracotta underline hover:text-terracotta-deep',
       },
       size: {
         // 52px is the guide's minimum; 56px for the final submit.
