@@ -29,7 +29,7 @@ The frontend is a static build. All server-side logic (auth, guest data, RSVPs, 
 ```
 backend/    Python API (pyproject.toml, src/, tests/)
 frontend/   React + Vite app (package.json, src/)
-docs/       Templates (docs/templates/), handoff notes
+docs/       Templates (docs/templates/), frontend style guide (docs/design/), handoff notes
 specs/      Spec Kit specs for large work (specs/<#>-<slug>/)
 .specify/   Spec Kit config, scripts, templates, constitution
 .worktrees/ One git worktree per issue (git-ignored)
@@ -38,6 +38,16 @@ specs/      Spec Kit specs for large work (specs/<#>-<slug>/)
 ```
 
 `docker-compose.yml`, `mise.toml`, and `.env.example` live at the repo root.
+
+## Frontend style guide
+
+The frontend style guide is `docs/design/STYLE_GUIDE.md` ("Sage, Lilac and Autumn", decision D12). Follow it for every UI change, and fix the code or update the guide in the same PR when they disagree. The `frontend-designer` skill builds and audits UI against it.
+
+- **Tokens only.** Colors come from the guide's tokens in `frontend/src/index.css` (`bg-lilac`, `text-ink`...). A hex value or color function in a component fails `pnpm lint`.
+- **Two fonts:** Bodoni Moda (`font-display`) for headings, names and times, Jost (`font-body`) for everything else. Both are self-hosted. No Google Fonts link.
+- **Light, square and flat.** No dark mode, `rounded-*` or shadows. The fig footer is the only dark band.
+- **Use the components** in `frontend/src/components/ui/` (shadcn, restyled) and `components/layout/` before writing one-offs. When you `shadcn add` a new one, restyle it to the guide in the same PR, and keep `"style": "base-nova"` in `components.json` (D11).
+- Any text/background pairing must be in the guide's contrast table. Add new pairings, with their ratio, when you need one.
 
 ## PII and secrets: hard rule
 
@@ -139,5 +149,6 @@ pnpm typecheck               # tsc --noEmit
 - [ ] Tests written first for any logic; all tests pass
 - [ ] Lint, format, and typecheck are clean
 - [ ] No PII or secrets added; new settings added to `.env.example`
+- [ ] UI changes follow the frontend style guide (`docs/design/STYLE_GUIDE.md`)
 - [ ] Code review run and findings addressed
 - [ ] PR opened with the template filled in; CI green
