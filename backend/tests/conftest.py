@@ -1,29 +1,18 @@
-from pathlib import Path
-
 import pytest
 from alembic import command
 from alembic.config import Config
 from pg_helpers import (
+    BACKEND_DIR,
+    PostgresTestSettings,
     assert_is_test_database,
     create_database_if_missing,
     reset_schema,
     worktree_database_url,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine
 
 from wedding.db import get_engine
-from wedding.settings import ENV_FILE, Settings, get_settings
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-
-
-class PostgresTestSettings(BaseSettings):
-    """Where database tests run. Read from the environment or .env, and required."""
-
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
-
-    test_database_url: str
+from wedding.settings import Settings, get_settings
 
 
 @pytest.fixture(scope="session")

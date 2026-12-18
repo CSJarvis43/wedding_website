@@ -5,12 +5,25 @@ import itertools
 import re
 from pathlib import Path
 
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
+
+from wedding.settings import ENV_FILE
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 # Tests wipe the database they run against, so only these hosts are ever allowed.
 LOCAL_HOSTS = {None, "localhost", "127.0.0.1", "::1"}
 TEST_DATABASE_NAME = re.compile(r"[a-z][a-z0-9_]*_test")
+
+
+class PostgresTestSettings(BaseSettings):
+    """Where database tests run. Read from the environment or .env, and required."""
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+
+    test_database_url: str
 
 
 def assert_is_test_database(url: str) -> None:
