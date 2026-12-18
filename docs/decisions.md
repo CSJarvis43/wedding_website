@@ -212,6 +212,18 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D16: Each worktree tests in its own database (2026-12-19)
+
+**Context:** Every worktree reads the same `TEST_DATABASE_URL` through the shared `.env`, and a test run wipes and rebuilds its database. Two runs at once (two worktrees, or two Claude sessions) destroyed each other's schema, failing dozens of tests with "duplicate key" errors.
+
+**Decision:** The test fixture derives the database name from the configured one: `<base>_<worktree folder>_<6-character hash of its path>_test`, cut to Postgres's 63-character limit. The database is created on demand on the same server and still passes the `*_test` guard. Leftover databases from removed worktrees are listed and dropped by hand (see the README).
+
+**Why:** A stable name per worktree is recognisable in a database list, is reused between runs, and needs no coordination between sessions. The hash keeps folders that slug alike apart.
+
+**Rejected:** A random database per run (every run needs cleanup, and a crashed run leaks one). `pytest-xdist` workers (a new dependency that solves parallelism inside one run, not across worktrees). Dropping the database in `finish-work` (automatic, but it changes a shared skill and is its own change).
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
