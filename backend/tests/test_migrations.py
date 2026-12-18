@@ -33,6 +33,26 @@ def test_downgrade_base_removes_them(migrated_database, alembic_config):
     assert table_names(migrated_database) == set()
 
 
+def test_downgrade_base_also_removes_the_rsvp_rules_function(migrated_database, alembic_config):
+    def function_names() -> set[str]:
+        engine = create_engine(migrated_database)
+        try:
+            with engine.connect() as connection:
+                rows = connection.exec_driver_sql(
+                    "select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
+                    " where n.nspname = 'public'"
+                )
+                return {row[0] for row in rows}
+        finally:
+            engine.dispose()
+
+    assert "rsvp_response_rules" in function_names()
+
+    command.downgrade(alembic_config, "base")
+
+    assert "rsvp_response_rules" not in function_names()
+
+
 def test_models_match_the_migration(migrated_database, alembic_config):
     # Raises if autogenerate would produce any change, i.e. models and migration disagree.
     command.check(alembic_config)

@@ -157,7 +157,7 @@ def test_event_required_fields(conn, column):
 def test_valid_rsvp_statuses_are_accepted(conn, status):
     guest_id = add_guest(conn, add_household(conn))
 
-    add_rsvp(conn, guest_id, add_event(conn), status=status)
+    add_rsvp(conn, guest_id, add_event(conn, allows_maybe=True), status=status)
 
 
 @pytest.mark.parametrize("status", ["probably", "YES", ""])

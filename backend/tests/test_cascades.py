@@ -52,8 +52,8 @@ def test_deleting_a_guest_deletes_their_answers_and_invites(conn):
     other_guest_id = add_guest(conn, household_id, first_name="John", last_name="Smith")
     event_id = add_event(conn, audience="invited")
     for gid in (guest_id, other_guest_id):
-        add_rsvp(conn, gid, event_id)
         add_invitee(conn, event_id, gid)
+        add_rsvp(conn, gid, event_id)
 
     conn.execute(text("delete from guest where id = :id"), {"id": guest_id})
 
@@ -66,9 +66,9 @@ def test_deleting_an_event_deletes_its_answers_and_invites_but_not_guests(conn):
     guest_id = add_guest(conn, add_household(conn))
     event_id = add_event(conn, audience="invited")
     other_event_id = add_event(conn, name="After party")
+    add_invitee(conn, event_id, guest_id)
     add_rsvp(conn, guest_id, event_id)
     add_rsvp(conn, guest_id, other_event_id)
-    add_invitee(conn, event_id, guest_id)
 
     conn.execute(text("delete from event where id = :id"), {"id": event_id})
 
