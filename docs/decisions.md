@@ -83,7 +83,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Context:** Development needs a real Postgres (D3), the FastAPI backend, and the Vite frontend running together, with the same tool versions on every machine and in CI.
 
-**Decision:** `docker compose up` runs the whole stack: Postgres 17, the backend (Alembic migrations on start, then uvicorn with auto-reload), and the Vite dev server on port 3000, with source bind-mounted for hot reload. The Dockerfiles are for local development only. Toolchains (Python, Node, uv, pnpm) are pinned to exact versions in a committed `mise.toml`, so native test, lint, and editor tooling match the containers. CI keeps reading `.python-version` and `packageManager`.
+**Decision:** `docker compose up` runs the whole stack: Postgres 17, the backend (Alembic migrations on start, then uvicorn with auto-reload), and the Vite dev server on port 3000, with source bind-mounted for hot reload. The Dockerfiles are for local development only. Toolchains (Python, Node, uv, pnpm) are pinned to exact versions in a committed `mise.toml`, so native test, lint, and editor tooling match the containers. CI reads `backend/.python-version` (uv only looks in the project directory, not the repo root, so the backend carries its own copy) and `packageManager`. A backend test fails if the Python pins drift apart.
 
 **Why:** One command gives a working stack with a real database, and nothing but Docker and mise has to be installed. Pinned versions stop a Homebrew upgrade from quietly drifting a laptop away from CI.
 
@@ -178,6 +178,18 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 **Why:** Adding a value later (a fourth RSVP answer, another photo status) is a one-line constraint change in a migration. Postgres enums need `ALTER TYPE`, which is awkward to run inside a migration transaction and to downgrade. The constraint is explicit in the migration, so there is no hidden type to keep in sync.
 
 **Rejected:** Native Postgres enums (harder to alter and downgrade). SQLAlchemy's `Enum(native_enum=False, create_constraint=True)`, which made Alembic autogenerate emit each constraint twice.
+
+---
+
+## D14: Python version is pinned in backend/.python-version (2026-12-18)
+
+**Context:** The Python version was pinned in `mise.toml`, a root `.python-version`, and the Dockerfile, but `uv` only reads `.python-version` from the project directory (`backend/`). It ignored the root file, and since `requires-python` is `>=3.13`, it picked 3.14 locally and in CI while the Docker image used 3.13.
+
+**Decision:** The backend carries its own `backend/.python-version`. A backend test (`test_python_version.py`) fails if the running interpreter, the Dockerfile base image, `mise.toml`, or the root `.python-version` disagree with it.
+
+**Why:** The pin is where uv looks, so local runs, CI and the image all use one version, and drift fails loudly instead of showing up as a deploy-only bug.
+
+**Rejected:** Setting `UV_PYTHON` in CI and Compose (another place to keep in sync). An upper bound on `requires-python` (it is a compatibility range, not the pin, and still would not choose a patch version).
 
 ---
 
