@@ -1,18 +1,30 @@
 """Helpers for tests that need a real, disposable Postgres database."""
 
 import itertools
+import re
 
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 
+# Tests wipe the database they run against, so only these hosts are ever allowed.
+LOCAL_HOSTS = {None, "localhost", "127.0.0.1", "::1"}
+TEST_DATABASE_NAME = re.compile(r"[a-z][a-z0-9_]*_test")
+
 
 def assert_is_test_database(url: str) -> None:
-    """Refuse any database not named `*_test`, since tests wipe it. Never echo the URL."""
-    name = make_url(url).database
-    if not name or not name.endswith("_test"):
+    """Refuse anything but a local `*_test` database. Never echo the URL: it has a password."""
+    parsed = make_url(url)
+    if not parsed.database or not TEST_DATABASE_NAME.fullmatch(parsed.database):
         raise ValueError(
-            f"Refusing to use database {name!r} for tests: its name must end in '_test'."
+            f"Refusing to use database {parsed.database!r} for tests: its name must be "
+            "lowercase letters, digits and underscores, ending in '_test'."
         )
+    if parsed.query:
+        # The psycopg dialect applies ?dbname=... after the URL's own database, so a URL can
+        # look like *_test and still connect somewhere else.
+        raise ValueError("Refusing to use a test database URL with query parameters.")
+    if parsed.host not in LOCAL_HOSTS:
+        raise ValueError(f"Refusing to use a non-local host ({parsed.host!r}) for tests.")
 
 
 def create_database_if_missing(url: str) -> None:
@@ -25,7 +37,8 @@ def create_database_if_missing(url: str) -> None:
                 {"name": target.database},
             ).scalar()
             if not exists:
-                connection.execute(text(f'create database "{target.database}"'))
+                name = admin.dialect.identifier_preparer.quote(target.database)
+                connection.execute(text(f"create database {name}"))
     finally:
         admin.dispose()
 

@@ -69,5 +69,9 @@ def isolated_settings(monkeypatch):
     get_settings.cache_clear()
     get_engine.cache_clear()
     yield
+    # Close pooled connections the app engine opened (e.g. via seed.main()), so none linger
+    # between tests or hold up the next schema reset.
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
     get_settings.cache_clear()
     get_engine.cache_clear()

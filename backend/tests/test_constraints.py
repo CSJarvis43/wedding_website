@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from pg_helpers import (
     add_admin_session,
@@ -120,14 +122,14 @@ def test_event_defaults(conn):
     assert (row.deleted_at, row.location, row.description) == (None, None, None)
 
 
-def test_event_stores_start_time_with_its_timezone_as_an_instant(conn):
+def test_event_start_time_is_stored_as_the_same_instant(conn):
     event_id = add_event(conn, starts_at="2027-11-20T16:00:00-05:00")
 
     starts_at = conn.execute(
         text("select starts_at from event where id = :id"), {"id": event_id}
     ).scalar_one()
-    assert starts_at.utcoffset() is not None
-    assert starts_at.isoformat().startswith(("2027-11-20T16:00", "2027-11-20T21:00"))
+    assert starts_at.tzinfo is not None
+    assert starts_at == datetime(2027, 11, 20, 21, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("audience", ["everyone", "invited"])
