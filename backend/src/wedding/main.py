@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
@@ -20,6 +20,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Wedding API", lifespan=lifespan)
 app.include_router(admin_api.router)
+
+
+@app.middleware("http")
+async def no_store_admin_responses(request: Request, call_next):
+    # Admin responses carry guest data. Never let a browser or shared cache keep them, so the
+    # back button on a shared computer can't show them after logout. Errors included.
+    response = await call_next(request)
+    if request.url.path.startswith("/api/admin"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/health")

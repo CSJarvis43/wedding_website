@@ -393,3 +393,16 @@ def test_oversized_or_malformed_login_input_is_rejected_with_422(client, admin, 
 
     assert response.status_code == 422
     assert len(login_limiter) == 0  # rejected before the limiter stores anything
+
+
+# Caching
+
+
+def test_admin_responses_are_never_cached_including_errors(client, admin):
+    assert client.get("/api/admin/me").headers["cache-control"] == "no-store"  # 401
+    login(client)
+    assert client.get("/api/admin/households").headers["cache-control"] == "no-store"
+
+
+def test_non_admin_responses_keep_their_own_caching(client):
+    assert "cache-control" not in client.get("/api/health").headers
