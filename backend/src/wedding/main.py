@@ -2,11 +2,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
+from wedding import admin_api
 from wedding.db import get_session
 from wedding.settings import get_settings
 
@@ -17,7 +19,37 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="Wedding API", lifespan=lifespan)
+# The built-in docs routes are off: the ones below serve them only outside production, decided
+# per request because settings aren't read when the app is created.
+app = FastAPI(
+    title="Wedding API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+)
+app.include_router(admin_api.router)
+
+
+def require_docs_enabled() -> None:
+    if get_settings().app_env == "production":
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+
+@app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_docs_enabled)])
+def openapi_schema() -> JSONResponse:
+    return JSONResponse(app.openapi())
+
+
+@app.get("/docs", include_in_schema=False, dependencies=[Depends(require_docs_enabled)])
+def swagger_docs() -> HTMLResponse:
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} docs")
+
+
+@app.middleware("http")
+async def no_store_admin_responses(request: Request, call_next):
+    # Admin responses carry guest data. Never let a browser or shared cache keep them, so the
+    # back button on a shared computer can't show them after logout. Errors included.
+    response = await call_next(request)
+    if request.url.path.startswith("/api/admin"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/health")

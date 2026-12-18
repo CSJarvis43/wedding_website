@@ -224,6 +224,27 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D17: Admin sessions and login rate limits (2026-12-18)
+
+**Context:** D2 chose a server-side session cookie for the two admins. Building the login (#42) needed the details: how accounts are made, how sessions are stored and how long they last, and how to slow down password guessing.
+
+**Decision:**
+- **Accounts** are created with `python -m wedding.create_admin <email>`, which prompts for the password twice (12+ characters). There's no sign-up page. Passwords are hashed with argon2id using OWASP's profile (m=19 MiB, t=2, p=1) rather than `argon2-cffi`'s 64 MiB default. A hash made with older parameters is upgraded on the next successful login.
+- **Sessions:** a 32-byte random token in the `admin_session` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`). The database stores only its SHA-256. Sessions last 14 days, a constant rather than a setting. Logout deletes the row. A login ends the session the browser already had and clears that admin's expired ones.
+- **One check for every admin endpoint:** the `require_admin` dependency returns 401 without a valid, unexpired session, and sets the audit actor to `admin:<id>` (D15), so every change an admin request makes is attributed.
+- **Login errors:** an unknown email and a wrong password get the same 401 and take the same time (an unknown email is verified against a dummy hash).
+- **Rate limit:** in memory, fixed 15-minute windows, counting failures only: 5 per email and 20 per client IP, then 429. Each attempt takes its slot under a lock before the password is checked and gets it back on success, so parallel requests can't slip past. A restart clears it.
+- **Load limits:** at most 6 password checks run at once (about 115 MB of argon2 memory in total). A login that can't get a slot within 5 seconds gets a 503 and uses no rate-limit slot. Login fields are capped (email 254, password 1,024 characters) and the email must look like one, so oversized or malformed input is a 422.
+- **Visibility:** every 401 and 429 logs a warning with a short hash of the email and the client IP. Admin responses are sent with `Cache-Control: no-store`. The generated API docs (`/docs`, `/openapi.json`) are not served when `APP_ENV` is production.
+
+**Why:** Server-side sessions can be revoked on logout, unlike signed tokens. Hashing the token means a leaked database can't be replayed as a login. A strict, `/api`-only cookie is never sent on cross-site requests. With one web instance and two accounts, an in-memory limiter is enough and adds no dependency. Argon2's default memory cost, with no cap on concurrent logins, let a flood of logins exhaust a small instance (and the restart would reset the limiter), which a security review of #42 measured.
+
+**Rejected:** JWTs or signed-cookie sessions (can't be revoked). A sign-up or invite flow (two fixed admins). An `ADMIN_EMAILS` allowlist (the CLI replaces it, so it was removed from `.env.example`). `slowapi` (counts every request, not failures, and is more than needed). A session-lifetime setting (nothing needs it to differ per environment).
+
+**Follow-up:** behind Render's proxy the per-IP limit needs the real client IP, so Uvicorn must run with `--proxy-headers` and trusted forwarded IPs when `render.yaml` is written (#32).
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
