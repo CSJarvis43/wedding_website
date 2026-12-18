@@ -3,7 +3,7 @@
 Context for a Claude Project. It summarizes the decisions made so far so new conversations start from the same place. The source of truth for day-to-day conventions is `CLAUDE.md` in the repo.
 
 - **Repo:** https://github.com/CSJarvis43/wedding_website (public; contains no PII by design)
-- **Status (2026-12-18):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10) and built (#26): SQLModel models for all eight tables, the first Alembic migration, a required `RSVP_DEADLINE` setting, and a dev seed command with fake data. The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: address collection, and the first guest-facing pages built on the style guide.
+- **Status (2026-12-18):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10) and built (#26): SQLModel models for all eight tables, the first Alembic migration, a required `RSVP_DEADLINE` setting, and a dev seed command with fake data. An audit log (D15, #33) records every change to the guest-data tables, with values. The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: address collection, and the first guest-facing pages built on the style guide.
 
 ## What we're building
 
@@ -24,7 +24,8 @@ A wedding website for guests and for the couple:
 - **Household:** the unit that's invited, with one invitation and one RSVP. It holds the display name (also the envelope line), a US mailing address, a never-expiring resettable link token, and a plus-one allowance.
 - **Guest:** first and last name, an optional search-only nickname, optional dietary notes, and a flag for plus-ones the household added.
 - **Events:** the welcome party, rehearsal (invited-only, no RSVP), wedding (no "maybe"), and after party. Each event says who's invited (everyone, or a per-guest list), whether it takes RSVPs, and whether "maybe" is allowed.
-- **Answers:** stored per guest per event and overwritten on change, with no history.
+- **Answers:** stored per guest per event and overwritten on change. The old and new answers are kept in the audit log.
+- **Audit log (D15):** a polymorphic `audit_log` table, written by a Postgres trigger, records every insert, update, and delete on households, guests, events, invites, answers, and photos, with the values (the full row, or `[old, new]` per changed field), who made the change (`system`, `admin:<id>` or `household:<id>`, never a name), and the household it belongs to. Admins read it by query for now. Rows are kept until an erasure request, which purges them along with the household.
 - **Removing things:** households, guests, and events are soft deleted. A permanent delete is only for erasure requests.
 
 ## Tech stack (decided)
@@ -43,7 +44,7 @@ A wedding website for guests and for the couple:
 | Hosting | Render: static site + web service + Postgres, defined in `render.yaml` (about $13–30/mo; confirm on render.com/pricing) |
 | Photo storage | Cloudflare R2, private bucket, presigned uploads |
 | Guest lookup | Two ways in, same result: a personal household link/QR, or name lookup (last name must match, first name forgiving); both set a signed household cookie |
-| Data model conventions | Soft deletes, name matching in Python, link tokens stored as is, integer IDs (D10); enums as text + CHECK constraints (D13) |
+| Data model conventions | Soft deletes, name matching in Python, link tokens stored as is, integer IDs (D10); enums as text + CHECK constraints (D13); an audit log written by a trigger, with values (D15) |
 | Email | Resend for app-sent email (announcements, maybe RSVP confirmations) |
 | CI | GitHub Actions: gitleaks secret scan, backend checks, frontend checks |
 | Planning | Spec Kit v1.0.11 for large features; a plan template for small tasks |
@@ -74,6 +75,8 @@ A wedding website for guests and for the couple:
 **Why Resend:** a simple API with a Python SDK, and a free tier that covers a wedding's volume. The first address requests are sent by hand from the couple's own accounts, which reach inboxes better. It needs a sending domain with SPF/DKIM/DMARC and a `RESEND_API_KEY`, both added with the first email feature. Rejected: Postmark (tiny free tier), Amazon SES (fiddly setup), Brevo (marketing-oriented), texts sent from the app (US 10DLC registration).
 
 **Why these data model conventions (D10):** soft deletes mean nobody silently drops off the guest list. Matching names in Python is instant at this scale and keeps the rules easy to test. Link tokens are stored as is because a hashed token could only be shown once, which rules out copying links and printing QR codes at any time; anyone who could read the token could already read the addresses beside it. Rejected: hard deletes by default, Postgres `unaccent`/`pg_trgm`, stored cleaned-up name columns, hashed link tokens, UUID keys. Enums are CHECK constraints rather than Postgres enums (D13) because adding a value later is a one-line constraint change, where `ALTER TYPE` is awkward in a migration and to downgrade.
+
+**Why an audit log written by a trigger (D15):** a trigger records every write, including bulk statements, cascades and manual SQL, so the history has no gaps. It stores values because the point is to see what an answer or address was before. Erasing a household purges its audit rows in the same transaction as the cascading delete. Rejected: logging from SQLAlchemy session events (misses bulk writes and cascades), logging only field names, a purge trigger on `household` (fragile firing order), auditing the admin tables, and a history table per tracked table.
 
 ## Still to decide
 

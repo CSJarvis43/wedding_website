@@ -1,4 +1,4 @@
-"""Helpers for the audit log that the `audit_row()` trigger writes (D14)."""
+"""Helpers for the audit log that the `audit_row()` trigger writes (D15)."""
 
 import re
 

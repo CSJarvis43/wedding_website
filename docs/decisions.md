@@ -193,6 +193,22 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D15: Audit log written by a trigger, with values (2026-12-18)
+
+**Context:** An RSVP change overwrote the old answer, and nothing recorded who changed a household, guest, or event or what it was before. Soft delete (D10) shows whether a row is removed, but not who changed what or when. The couple wants that history, for example to see an answer switch from yes to no after the headcount went to the caterer (#33).
+
+**Decision:**
+- One polymorphic `audit_log` table records every insert, update, and delete on `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, and `photo`, with the values: the full row for an insert or delete, and `{field: [old, new]}` for an update.
+- A Postgres trigger (`audit_row()`) writes it. The backend names who made the change per transaction (`set_audit_actor`, a transaction-local setting), limited to `system`, `admin:<id>`, or `household:<id>`.
+- Each row carries the `household_id` it belongs to, with no foreign key. An erasure request purges the household's audit rows in the same transaction as the cascading delete (`erase_household`).
+- Rows are kept until an erasure request. Admins read it by query for now.
+
+**Why:** A trigger records every write: ORM, bulk statements, cascades, and manual SQL. An audit log with gaps is worse than none. Storing values is what makes it useful, and it's admin-only. Keeping the actor to a role and an ID keeps names out of that column. Purging by household after the cascade, in one transaction, is predictable, and it catches the rows the cascade writes.
+
+**Rejected:** Logging from SQLAlchemy session events, which miss bulk statements and cascades. Logging only the names of changed fields, which loses the history the couple wants. A trigger on `household` that purges on delete, which depends on how its firing order lines up with the cascade's own row triggers. Auditing the admin tables, which would bury real changes under logins. A history table per tracked table, which is more schema for the same result.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)

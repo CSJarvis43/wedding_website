@@ -16,7 +16,7 @@ class AuditAction(StrEnum):
 
 
 class AuditLog(SQLModel, table=True):
-    """One change to a tracked table, written by the `audit_row()` trigger (D14).
+    """One change to a tracked table, written by the `audit_row()` trigger (D15).
 
     Polymorphic: `table_name` and `row_pk` name the changed row, so there's no foreign key.
     `household_id` has none either, so the row outlives a household until an erasure purges it.
