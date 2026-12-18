@@ -168,11 +168,12 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 | `household_id` | int | indexed, no FK | The household the change belongs to, so an erasure can purge it. Null for events. |
 | `changes` | jsonb | required | **PII.** The full row for an insert or delete. `{field: [old, new]}` for the changed fields of an update. |
 
-- A trigger, `audit_row()`, writes the rows after each insert, update, or delete, so ORM writes, bulk statements, cascades, and manual SQL are all recorded. An update that changes nothing writes no row. Soft delete and restore show up as updates to `deleted_at`.
-- Timestamps in `changes` are written in UTC whatever the connection's time zone.
-- The backend names the actor for the current transaction with `wedding.audit.set_audit_actor()`. With none set, the row says `system` (migrations, the seed, manual fixes).
+- SQLAlchemy session callbacks in `wedding.audit` write the rows, in the same transaction as the change. Any change made through ORM objects is recorded. An update that changes nothing writes no row. Soft delete and restore show up as updates to `deleted_at`.
+- **Cascades are logged too.** Before a household, guest, or event is deleted, the callback reads the rows Postgres will remove with it (guests, answers, invites, photos) and logs each as a delete, with its household.
+- **Not recorded:** bulk `update()`/`delete()` statements, raw SQL, `psql` fixes, and data migrations. Code that changes guest data on purpose goes through ORM objects.
+- Old and new values are read from the database, so they're exactly what was stored. Timestamps in `changes` are UTC ISO strings.
+- The backend names the actor on the session with `wedding.audit.set_audit_actor()`. Sessions are per request, so it never carries over. With none set, the row says `system` (the seed, scripts).
 - There's no foreign key to the changed row or the household, so rows outlive what they describe until an erasure purges them. Nothing is purged automatically.
-- An answer or invite deleted by a cascade after its guest is already gone may have a null `household_id`. The erasure purge also matches rows by guest ID to catch these.
 
 ## How guests get in
 
@@ -244,7 +245,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 | an event | its `rsvp_response` and `event_invitee` rows |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
 
-Erasing a household also deletes its `audit_log` rows: those with its `household_id`, and those naming one of its guests. This includes the rows the cascade itself just wrote. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
+Erasing a household also deletes its `audit_log` rows: those with its `household_id`, and those naming any guest the log has recorded for it, including guests deleted earlier. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
 
 ## Personal data
 
