@@ -36,6 +36,8 @@ DECLARE
     diff jsonb;
     row_data jsonb := coalesce(new_row, old_row);
     household integer;
+    -- Set per transaction by wedding.audit.set_audit_actor(); unset means a system change.
+    actor text := coalesce(nullif(current_setting('wedding.audit_actor', true), ''), 'system');
 BEGIN
     -- The household the change belongs to, so an erasure can purge it. Null for events,
     -- and for an answer or invite whose guest a cascade has already removed.
@@ -69,7 +71,7 @@ BEGIN
     END IF;
 
     INSERT INTO audit_log (table_name, row_pk, action, actor, household_id, changes)
-    VALUES (TG_TABLE_NAME, pk, lower(TG_OP), 'system', household, diff);
+    VALUES (TG_TABLE_NAME, pk, lower(TG_OP), actor, household, diff);
     RETURN NULL;
 END
 $$
