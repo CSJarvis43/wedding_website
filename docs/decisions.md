@@ -83,7 +83,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Context:** Development needs a real Postgres (D3), the FastAPI backend, and the Vite frontend running together, with the same tool versions on every machine and in CI.
 
-**Decision:** `docker compose up` runs the whole stack: Postgres 17, the backend (Alembic migrations on start, then uvicorn with auto-reload), and the Vite dev server on port 3000, with source bind-mounted for hot reload. The Dockerfiles are for local development only. Toolchains (Python, Node, uv, pnpm) are pinned to exact versions in a committed `mise.toml`, so native test, lint, and editor tooling match the containers. CI keeps reading `.python-version` and `packageManager`.
+**Decision:** `docker compose up` runs the whole stack: Postgres 17, the backend (Alembic migrations on start, then uvicorn with auto-reload), and the Vite dev server on port 3000, with source bind-mounted for hot reload. The Dockerfiles are for local development only. Toolchains (Python, Node, uv, pnpm) are pinned to exact versions in a committed `mise.toml`, so native test, lint, and editor tooling match the containers. CI reads `backend/.python-version` (uv only looks in the project directory, not the repo root, so the backend carries its own copy) and `packageManager`. A backend test fails if the Python pins drift apart.
 
 **Why:** One command gives a working stack with a real database, and nothing but Docker and mise has to be installed. Pinned versions stop a Homebrew upgrade from quietly drifting a laptop away from CI.
 

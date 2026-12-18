@@ -10,6 +10,7 @@ Wedding site with a FastAPI backend (`backend/`) and a React + Vite frontend (`f
   brew install mise
   echo 'eval "$(mise activate zsh)"' >> ~/.zshrc   # then open a new terminal
   ```
+  The Python version is pinned in four places that must match: `mise.toml`, `.python-version`, `backend/.python-version` (the one uv reads) and `backend/Dockerfile`. A backend test checks this when you bump it.
 
 ## First-time setup
 
