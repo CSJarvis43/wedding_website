@@ -42,8 +42,8 @@ There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer chang
 |---|---|---|---|
 | `id` | int | PK | |
 | `display_name` | text | required | The greeting on the site and the envelope name line, e.g. "Jane Doe & John Smith". Set by the couple. |
-| `link_token` | text | required, unique | The personal link and QR. See [Link token](#link-token). |
-| `address_line1` | text | | **PII.** Empty until the household submits. The form requires it. |
+| `link_token` | text | required, unique, `CHECK` 22+ URL-safe characters | The personal link and QR. See [Link token](#link-token). |
+| `address_line1` | text | | **PII.** Empty until the household submits. The form requires it. A `CHECK` keeps the address all-or-nothing: either every address field except `address_line2` and `address_submitted_at` is set together, or none are. |
 | `address_line2` | text | | **PII.** Optional, e.g. "Apt 4B". |
 | `city` | text | | **PII.** |
 | `state` | char(2) | `CHECK` in fixed list | **PII.** The 50 states, DC, US territories, and the military codes AA, AE, and AP. |
@@ -125,8 +125,8 @@ Changing an answer overwrites it. There's no history table. The household's `rsv
 | `id` | int | PK | |
 | `household_id` | int | required, FK → `household.id`, indexed | The uploader. |
 | `r2_key` | text | required, unique | **PII** (it points to the photo). Object key in the private R2 bucket. |
-| `content_type` | text | required | |
-| `size_bytes` | bigint | required | |
+| `content_type` | text | required, `CHECK` starts with `image/` | |
+| `size_bytes` | bigint | required, `CHECK > 0` | |
 | `uploaded_at` | timestamptz | required, default `now()` | |
 | `status` | enum | required, default `'pending'` | `'pending'`, `'approved'`, or `'rejected'`. |
 | `reviewed_at` | timestamptz | | |
@@ -185,12 +185,19 @@ Matching happens in Python over the active guest list. A few hundred rows makes 
 
 Both name fields are required, and lookups are rate-limited per visitor. Nothing is shown until both names match, so typing a surname alone never lists guests.
 
-## Rules the app enforces
+## Rules the database enforces on answers
 
-The database can't express these, so the API enforces them. Each one needs a test in the models or API work.
+A trigger on `rsvp_response` checks every answer when it is written (inserted or changed), so no code path can bypass it:
 
 - `rsvp_response.status = 'maybe'` is allowed only when the event has `allows_maybe` on.
 - An answer can exist only for an event that has `rsvp_enabled` on and that the guest is invited to: `audience = 'everyone'`, or the guest is listed in `event_invitee`.
+
+The trigger runs only when an answer is written. Turning `allows_maybe` or `rsvp_enabled` off later, or removing an invite, leaves answers already given alone. The API still needs to turn a violation into a friendly error.
+
+## Rules the app enforces
+
+The database can't express these, so the API enforces them. Each one needs a test in the API work.
+
 - A household's active guests with `added_by_household = true` can't outnumber its `plus_one_allowance`. Each one needs a first and last name.
 - Guests can change their answers until `RSVP_DEADLINE`. Admins can edit at any time.
 - A household sees an invited-only event if any of its members is invited, labeled with who ("Rehearsal: Jane").
