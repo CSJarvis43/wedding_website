@@ -1,8 +1,8 @@
 """The audit log (D15): SQLAlchemy session callbacks that record every change to guest data.
 
-Any change made through ORM objects in a Session is logged: inserts, updates and deletes. Bulk
-`update()` / `delete()` statements and raw SQL are not, so code that should be audited uses ORM
-objects.
+Any change made through ORM objects in a Session is logged: inserts, updates, deletes, and the
+rows Postgres removes by cascade when a household, guest or event is deleted. Bulk `update()` /
+`delete()` statements and raw SQL are not, so code that should be audited uses ORM objects.
 
 The callbacks are registered on every Session when this module is imported (`wedding.db`
 imports it).
@@ -24,6 +24,14 @@ TRACKED = (Household, Guest, Event, EventInvitee, RsvpResponse, Photo)
 ACTOR = re.compile(r"system|(admin|household):[1-9][0-9]*")
 ACTOR_KEY = "audit_actor"
 PENDING_KEY = "audit_pending"
+
+# What Postgres deletes by cascade when a row of the key table goes: (child table, its foreign
+# key to the parent). A household's guests cascade further, to their answers and invites.
+CASCADES: dict[str, list[tuple[Table, str]]] = {
+    "household": [(Guest.__table__, "household_id"), (Photo.__table__, "household_id")],
+    "guest": [(RsvpResponse.__table__, "guest_id"), (EventInvitee.__table__, "guest_id")],
+    "event": [(RsvpResponse.__table__, "event_id"), (EventInvitee.__table__, "event_id")],
+}
 
 
 def set_audit_actor(session: Session, actor: str) -> None:
@@ -121,6 +129,24 @@ def _identity(obj: Any) -> dict[str, Any]:
     return {column.name: value for column, value in zip(mapper.primary_key, values, strict=True)}
 
 
+def _cascaded(
+    connection: Connection, table: Table, row: dict[str, Any], household_id: int | None
+) -> list[tuple[Table, dict[str, Any], int | None]]:
+    """Rows Postgres will delete along with `row`, each with its household.
+
+    Read before the delete, so an answer or invite still finds its guest's household.
+    """
+    found = []
+    for child, foreign_key in CASCADES.get(table.name, []):
+        for child_row in _rows(connection, child, {foreign_key: row["id"]}):
+            child_household = household_id
+            if child_household is None:  # under an event: each answer has its own household
+                child_household = _household(connection, child, child_row)
+            found.append((child, child_row, child_household))
+            found.extend(_cascaded(connection, child, child_row, child_household))
+    return found
+
+
 @event.listens_for(OrmSession, "before_flush")
 def _before_flush(session: OrmSession, flush_context, instances) -> None:
     """Read updated and deleted rows while they still hold their old values."""
@@ -136,7 +162,10 @@ def _before_flush(session: OrmSession, flush_context, instances) -> None:
     for table, obj in _tracked(session.deleted):
         [old] = _rows(connection, table, _identity(obj))
         household_id = _household(connection, table, old)
-        for row_table, row, row_household in [(table, old, household_id)]:
+        for row_table, row, row_household in [
+            (table, old, household_id),
+            *_cascaded(connection, table, old, household_id),
+        ]:
             key = (row_table.name, str(_primary_key(row_table, row)))
             if key not in seen:
                 seen.add(key)

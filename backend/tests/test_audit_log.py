@@ -260,3 +260,89 @@ def test_each_row_records_its_household(session, table):
 
     [row] = audit_rows(session, table)
     assert row.household_id == expected
+
+
+def deletes(session) -> list[tuple[str, dict, int | None]]:
+    rows = session.execute(
+        text(
+            "select table_name, row_pk, household_id from audit_log "
+            "where action = 'delete' order by table_name, row_pk::text"
+        )
+    ).all()
+    return [(row.table_name, row.row_pk, row.household_id) for row in rows]
+
+
+def answered_and_invited(session, guest: Guest) -> tuple[Event, Event]:
+    event = new_event(session)
+    rehearsal = new_event(session, name="Rehearsal", audience=Audience.invited)
+    session.add(RsvpResponse(guest_id=guest.id, event_id=event.id, status=RsvpStatus.yes))
+    session.add(EventInvitee(event_id=rehearsal.id, guest_id=guest.id))
+    session.flush()
+    return event, rehearsal
+
+
+def test_deleting_a_guest_logs_their_answers_and_invites(session):
+    guest = new_guest(session)
+    household_id = guest.household_id
+    event, rehearsal = answered_and_invited(session, guest)
+
+    session.delete(guest)
+    session.flush()
+
+    assert deletes(session) == [
+        ("event_invitee", {"event_id": rehearsal.id, "guest_id": guest.id}, household_id),
+        ("guest", {"id": guest.id}, household_id),
+        ("rsvp_response", {"guest_id": guest.id, "event_id": event.id}, household_id),
+    ]
+
+
+def test_deleting_a_household_logs_its_guests_their_rows_and_its_photos(session):
+    household = new_household(session)
+    guest = new_guest(session, household)
+    event, rehearsal = answered_and_invited(session, guest)
+    photo = Photo(
+        household_id=household.id,
+        r2_key="fake/photo-cascade.jpg",
+        content_type="image/jpeg",
+        size_bytes=1234,
+    )
+    session.add(photo)
+    session.flush()
+
+    session.delete(household)
+    session.flush()
+
+    assert deletes(session) == [
+        ("event_invitee", {"event_id": rehearsal.id, "guest_id": guest.id}, household.id),
+        ("guest", {"id": guest.id}, household.id),
+        ("household", {"id": household.id}, household.id),
+        ("photo", {"id": photo.id}, household.id),
+        ("rsvp_response", {"guest_id": guest.id, "event_id": event.id}, household.id),
+    ]
+
+
+def test_deleting_an_event_logs_its_answers_and_invites(session):
+    guest = new_guest(session)
+    event, rehearsal = answered_and_invited(session, guest)
+
+    session.delete(event)
+    session.delete(rehearsal)
+    session.flush()
+
+    assert deletes(session) == [
+        ("event", {"id": event.id}, None),
+        ("event", {"id": rehearsal.id}, None),
+        ("event_invitee", {"event_id": rehearsal.id, "guest_id": guest.id}, guest.household_id),
+        ("rsvp_response", {"guest_id": guest.id, "event_id": event.id}, guest.household_id),
+    ]
+
+
+def test_a_row_deleted_both_directly_and_by_cascade_is_logged_once(session):
+    guest = new_guest(session)
+    household = session.get(Household, guest.household_id)
+
+    session.delete(guest)
+    session.delete(household)
+    session.flush()
+
+    assert [table for table, _, _ in deletes(session)] == ["guest", "household"]
