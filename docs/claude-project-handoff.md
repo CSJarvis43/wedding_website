@@ -3,7 +3,7 @@
 Context for a Claude Project. It summarizes the decisions made so far so new conversations start from the same place. The source of truth for day-to-day conventions is `CLAUDE.md` in the repo.
 
 - **Repo:** https://github.com/CSJarvis43/wedding_website (public; contains no PII by design)
-- **Status (2026-12-18):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10) and built (#26): SQLModel models for all eight tables, the first Alembic migration, a required `RSVP_DEADLINE` setting, and a dev seed command with fake data. An audit log (D15, #33) records every change to the guest-data tables, with values. The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: address collection, and the first guest-facing pages built on the style guide.
+- **Status (2026-12-18):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10) and built (#26): SQLModel models for all eight tables, the first Alembic migration, a required `RSVP_DEADLINE` setting, and a dev seed command with fake data. An audit log (D15, #33) records every change to the guest-data tables, with values. The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). The Python version is pinned in `backend/.python-version` so uv, CI and Docker agree, with a test that fails on drift (D14, #34), and each worktree runs its tests in its own database so parallel sessions don't wipe each other (D16, #38). Open follow-ups: setting `RSVP_DEADLINE` on Render once `render.yaml` exists (#32) and an admin view of the audit log (#37). Next: address collection, and the first guest-facing pages built on the style guide.
 
 ## What we're building
 
@@ -35,10 +35,10 @@ A wedding website for guests and for the couple:
 | Frontend | React + TypeScript single-page app, built with Vite |
 | Frontend routing / data | React Router, TanStack Query |
 | Frontend tooling | pnpm, Node 24 LTS, ESLint, Prettier, Vitest + React Testing Library |
-| Backend | Python 3.13 + FastAPI, managed with `uv` |
+| Backend | Python 3.13 + FastAPI, managed with `uv`; the version is pinned in `backend/.python-version` (uv only reads it from there), and a test fails if it drifts from the Dockerfile, `mise.toml` or the root `.python-version` (D14) |
 | Backend data | SQLModel + Alembic, Postgres |
 | Admin auth | Server-side session cookie for the two admin accounts |
-| Backend tooling | ruff (lint + format), pytest. Database tests run against a real Postgres (a disposable `*_test` database on Compose locally, a `postgres:17` service in CI), never SQLite. |
+| Backend tooling | ruff (lint + format), pytest. Database tests run against a real Postgres (a disposable `*_test` database on Compose locally, one per worktree so parallel runs don't collide (D16), and a `postgres:17` service in CI), never SQLite. |
 | Styling | Tailwind CSS + shadcn/ui; shadcn components are built on Base UI (the `base-nova` style, D11) |
 | Visual design | "Sage, Lilac and Autumn" (D12): a light page, square corners, no shadows, no dark mode. Bodoni Moda for headings and Jost for text, self-hosted. The guide's color tokens in `index.css` drive shadcn's variables; hard-coded colors fail lint. |
 | Hosting | Render: static site + web service + Postgres, defined in `render.yaml` (about $13–30/mo; confirm on render.com/pricing) |
@@ -48,7 +48,7 @@ A wedding website for guests and for the couple:
 | Email | Resend for app-sent email (announcements, maybe RSVP confirmations) |
 | CI | GitHub Actions: gitleaks secret scan, backend checks, frontend checks |
 | Planning | Spec Kit v1.0.11 for large features; a plan template for small tasks |
-| Local dev | Docker Compose (Postgres 17, backend with auto-reload, Vite on :3000); toolchains pinned in `mise.toml` |
+| Local dev | Docker Compose (Postgres 17, backend with auto-reload, Vite on :3000); toolchains pinned in `mise.toml`, with the Python version also in `backend/.python-version` and the Dockerfile (D14) |
 
 **Why a React + Vite SPA:** the couple is comfortable with React. The site mixes static info pages with app-like features (RSVP flow, admin dashboard, uploads). A static SPA keeps all server logic in Python and is the simplest thing to host and test. SEO doesn't matter for a wedding site, and link-preview meta tags can live in the static `index.html`.
 
@@ -66,7 +66,7 @@ A wedding website for guests and for the couple:
 
 **Why this visual design (D12):** one written style guide before any UI feature keeps every page consistent. The look is light and softly romantic (sage and lilac) with autumn accents (terracotta, marigold, fig), and a fig footer as the only dark band. The guide's tokens are the source in `frontend/src/index.css`, and shadcn's semantic variables point at them, so added components stay on-palette with little editing. Fonts are self-hosted so guests' IP addresses aren't sent to Google. The admin dashboard uses the same tokens with a denser layout. Rejected: replacing shadcn's variables outright (hand-editing every added component), the Google Fonts CDN, a dark theme, and a separate admin look.
 
-**Why Docker Compose + mise for local dev:** one command runs the full stack against a real Postgres, and pinned toolchain versions keep laptops, containers, and CI in step. Rejected: Postgres-only Compose (three terminals), tests only in containers (slow, awkward for editors), unpinned Homebrew toolchains.
+**Why Docker Compose + mise for local dev:** one command runs the full stack against a real Postgres, and pinned toolchain versions keep laptops, containers, and CI in step. Rejected: Postgres-only Compose (three terminals), tests only in containers (slow, awkward for editors), unpinned Homebrew toolchains. The Python version needed its own `backend/.python-version` because uv only looks in the project directory, so it had been ignoring the root pin and running 3.14 locally and in CI (D14). Test databases are named per worktree (base name, worktree folder, short path hash) because every worktree shares one `TEST_DATABASE_URL` and a test run wipes its database, so two parallel runs destroyed each other's schema (D16). Rejected: a random database per run (needs cleanup) and `pytest-xdist` (solves a different problem).
 
 **Postgres reconfirmed over SQLite:** SQLite would handle the load, but on Render it needs a disk attached to the web service (deploy downtime) and self-run backups. About $6/mo of managed Postgres with backups protects the RSVP data.
 
