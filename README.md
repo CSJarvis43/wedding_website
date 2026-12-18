@@ -41,6 +41,10 @@ docker compose down -v            # stop and delete the local database
 
 If startup fails with "port is already allocated", something else on your machine is using 3000, 8000, or 5432. Stop it, or change the host side of the port in `docker-compose.yml`.
 
+## Required settings
+
+Every key in `.env.example` is required, and the app and Alembic refuse to start without them. If you pulled a change that added a key (for example `RSVP_DEADLINE`, when guests can no longer change their RSVP), add it to your `.env` first, or `docker compose up` fails at the migration step.
+
 ## Tests, lint, format
 
 Backend (from `backend/`):
@@ -50,6 +54,8 @@ uv run pytest
 uv run ruff check .
 uv run ruff format .
 ```
+
+Database tests run against a real Postgres, so start the `db` service first (`docker compose up -d db`) and set `TEST_DATABASE_URL` in `.env` (see `.env.example`). The tests create the `wedding_test` database themselves and wipe it before each test. They refuse any database whose name doesn't end in `_test`, so your dev data is never touched. Run them on your machine, not inside the backend container: the guard only accepts a local host, and `localhost` inside the container is not the `db` service.
 
 Frontend (from `frontend/`):
 
@@ -65,4 +71,12 @@ pnpm typecheck
 ```bash
 docker compose exec backend alembic revision --autogenerate -m "describe change"
 docker compose exec backend alembic upgrade head
+```
+
+## Seed data
+
+To fill the local database with fake households, guests, events, and answers (development only, safe to re-run, runs only when `APP_ENV` is `development` or `test`, and only against a local database):
+
+```bash
+docker compose exec backend python -m wedding.seed
 ```

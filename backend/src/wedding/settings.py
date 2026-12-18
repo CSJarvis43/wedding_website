@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AwareDatetime
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/src/wedding/settings.py -> repo root, where .env lives.
@@ -13,6 +14,8 @@ class Settings(BaseSettings):
 
     database_url: str
     app_env: str
+    # When guests can no longer change their answers. Must include a timezone.
+    rsvp_deadline: AwareDatetime
 
 
 @lru_cache

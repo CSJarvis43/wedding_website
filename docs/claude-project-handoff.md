@@ -3,7 +3,7 @@
 Context for a Claude Project. It summarizes the decisions made so far so new conversations start from the same place. The source of truth for day-to-day conventions is `CLAUDE.md` in the repo.
 
 - **Repo:** https://github.com/CSJarvis43/wedding_website (public; contains no PII by design)
-- **Status (2026-12-17):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10). The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: the SQLModel models and first migration, then address collection, and the first guest-facing pages built on the style guide.
+- **Status (2026-12-18):** The project is scaffolded (#16): `backend/` (FastAPI, settings, `/api/health`, Alembic), `frontend/` (Vite, Router, Query, Tailwind, shadcn), and a Docker Compose dev stack. The guest lookup and email decisions are made (D8, D9), and the core data model is designed (`docs/data-model.md`, D10) and built (#26): SQLModel models for all eight tables, the first Alembic migration, a required `RSVP_DEADLINE` setting, and a dev seed command with fake data. The visual design is decided (D12): a committed style guide (`docs/design/STYLE_GUIDE.md`) with tokens, fonts, restyled base components and a lint rule wired into the frontend (#28). Next: address collection, and the first guest-facing pages built on the style guide.
 
 ## What we're building
 
@@ -18,7 +18,9 @@ A wedding website for guests and for the couple:
 7. **Announcements:** email to guests sent from the app.
 
 **Core data model (designed in #23; see `docs/data-model.md`):**
-- **Tables:** `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, `photo`, `admin_user`, `admin_session`, plus an `RSVP_DEADLINE` setting.
+- **Tables:** `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, `photo`, `admin_user`, `admin_session`, plus an `RSVP_DEADLINE` setting (a timezone-aware datetime, required at startup). Implemented in #26 as one Alembic migration.
+- **Enums are CHECK constraints (D13):** `audience`, RSVP `status` and photo `status` are text columns limited by a named `CHECK`, not Postgres enums, so adding a value is a one-line migration. The database also enforces the unique link token (22+ URL-safe characters) and R2 key, the state and ZIP formats, an all-or-nothing household address, a non-negative plus-one allowance, positive photo sizes with image content types, lowercase admin emails, and the cascade/`SET NULL` deletes. A trigger checks each RSVP answer when it is written: the event takes RSVPs, an invited-only event lists the guest, and "maybe" is allowed. Other app-level rules (plus-one limits, the deadline, soft-delete filtering) are enforced by the API.
+- **Seed:** `python -m wedding.seed` fills a local database with fake households, guests, events and answers. It runs only when `APP_ENV` is development or test, against a local database, and is safe to re-run.
 - **Household:** the unit that's invited, with one invitation and one RSVP. It holds the display name (also the envelope line), a US mailing address, a never-expiring resettable link token, and a plus-one allowance.
 - **Guest:** first and last name, an optional search-only nickname, optional dietary notes, and a flag for plus-ones the household added.
 - **Events:** the welcome party, rehearsal (invited-only, no RSVP), wedding (no "maybe"), and after party. Each event says who's invited (everyone, or a per-guest list), whether it takes RSVPs, and whether "maybe" is allowed.
@@ -35,13 +37,13 @@ A wedding website for guests and for the couple:
 | Backend | Python 3.13 + FastAPI, managed with `uv` |
 | Backend data | SQLModel + Alembic, Postgres |
 | Admin auth | Server-side session cookie for the two admin accounts |
-| Backend tooling | ruff (lint + format), pytest |
+| Backend tooling | ruff (lint + format), pytest. Database tests run against a real Postgres (a disposable `*_test` database on Compose locally, a `postgres:17` service in CI), never SQLite. |
 | Styling | Tailwind CSS + shadcn/ui; shadcn components are built on Base UI (the `base-nova` style, D11) |
 | Visual design | "Sage, Lilac and Autumn" (D12): a light page, square corners, no shadows, no dark mode. Bodoni Moda for headings and Jost for text, self-hosted. The guide's color tokens in `index.css` drive shadcn's variables; hard-coded colors fail lint. |
 | Hosting | Render: static site + web service + Postgres, defined in `render.yaml` (about $13–30/mo; confirm on render.com/pricing) |
 | Photo storage | Cloudflare R2, private bucket, presigned uploads |
 | Guest lookup | Two ways in, same result: a personal household link/QR, or name lookup (last name must match, first name forgiving); both set a signed household cookie |
-| Data model conventions | Soft deletes, name matching in Python, link tokens stored as is, integer IDs (D10) |
+| Data model conventions | Soft deletes, name matching in Python, link tokens stored as is, integer IDs (D10); enums as text + CHECK constraints (D13) |
 | Email | Resend for app-sent email (announcements, maybe RSVP confirmations) |
 | CI | GitHub Actions: gitleaks secret scan, backend checks, frontend checks |
 | Planning | Spec Kit v1.0.11 for large features; a plan template for small tasks |
@@ -71,7 +73,7 @@ A wedding website for guests and for the couple:
 
 **Why Resend:** a simple API with a Python SDK, and a free tier that covers a wedding's volume. The first address requests are sent by hand from the couple's own accounts, which reach inboxes better. It needs a sending domain with SPF/DKIM/DMARC and a `RESEND_API_KEY`, both added with the first email feature. Rejected: Postmark (tiny free tier), Amazon SES (fiddly setup), Brevo (marketing-oriented), texts sent from the app (US 10DLC registration).
 
-**Why these data model conventions (D10):** soft deletes mean nobody silently drops off the guest list. Matching names in Python is instant at this scale and keeps the rules easy to test. Link tokens are stored as is because a hashed token could only be shown once, which rules out copying links and printing QR codes at any time; anyone who could read the token could already read the addresses beside it. Rejected: hard deletes by default, Postgres `unaccent`/`pg_trgm`, stored cleaned-up name columns, hashed link tokens, UUID keys.
+**Why these data model conventions (D10):** soft deletes mean nobody silently drops off the guest list. Matching names in Python is instant at this scale and keeps the rules easy to test. Link tokens are stored as is because a hashed token could only be shown once, which rules out copying links and printing QR codes at any time; anyone who could read the token could already read the addresses beside it. Rejected: hard deletes by default, Postgres `unaccent`/`pg_trgm`, stored cleaned-up name columns, hashed link tokens, UUID keys. Enums are CHECK constraints rather than Postgres enums (D13) because adding a value later is a one-line constraint change, where `ALTER TYPE` is awkward in a migration and to downgrade.
 
 ## Still to decide
 

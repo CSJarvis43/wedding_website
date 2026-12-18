@@ -1,18 +1,89 @@
-from pathlib import Path
-
+import pytest
 from alembic import command
-from alembic.config import Config
+from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, inspect
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
+CORE_TABLES = {
+    "household",
+    "guest",
+    "event",
+    "event_invitee",
+    "rsvp_response",
+    "photo",
+    "admin_user",
+    "admin_session",
+}
 
 
-def test_upgrade_head_runs_against_configured_database(monkeypatch, tmp_path):
-    database_url = f"sqlite:///{tmp_path / 'test.db'}"
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setenv("APP_ENV", "test")
+def table_names(url: str) -> set[str]:
+    engine = create_engine(url)
+    try:
+        return set(inspect(engine).get_table_names()) - {"alembic_version"}
+    finally:
+        engine.dispose()
 
-    config = Config(BACKEND_DIR / "alembic.ini")
-    command.upgrade(config, "head")
 
-    assert "alembic_version" in inspect(create_engine(database_url)).get_table_names()
+def test_upgrade_head_creates_the_core_tables(migrated_database):
+    assert table_names(migrated_database) == CORE_TABLES
+
+
+def test_downgrade_base_removes_them(migrated_database, alembic_config):
+    command.downgrade(alembic_config, "base")
+
+    assert table_names(migrated_database) == set()
+
+
+def test_downgrade_base_also_removes_the_rsvp_rules_function(migrated_database, alembic_config):
+    def function_names() -> set[str]:
+        engine = create_engine(migrated_database)
+        try:
+            with engine.connect() as connection:
+                rows = connection.exec_driver_sql(
+                    "select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
+                    " where n.nspname = 'public'"
+                )
+                return {row[0] for row in rows}
+        finally:
+            engine.dispose()
+
+    assert "rsvp_response_rules" in function_names()
+
+    command.downgrade(alembic_config, "base")
+
+    assert "rsvp_response_rules" not in function_names()
+
+
+def test_models_match_the_migration(migrated_database, alembic_config):
+    # Raises if autogenerate would produce any change, i.e. models and migration disagree.
+    command.check(alembic_config)
+
+
+def test_check_notices_a_changed_server_default(migrated_database, alembic_config):
+    engine = create_engine(migrated_database)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "alter table household alter column plus_one_allowance set default 5"
+        )
+    engine.dispose()
+
+    with pytest.raises(CommandError):
+        command.check(alembic_config)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [
+        ("guest", "household_id"),
+        ("photo", "household_id"),
+        ("photo", "reviewed_by"),
+        ("admin_session", "admin_user_id"),
+    ],
+)
+def test_foreign_keys_that_cascade_are_indexed(migrated_database, table, column):
+    engine = create_engine(migrated_database)
+    try:
+        indexes = inspect(engine).get_indexes(table)
+    finally:
+        engine.dispose()
+
+    assert [column] in [index["column_names"] for index in indexes]
