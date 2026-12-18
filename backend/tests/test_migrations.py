@@ -1,7 +1,16 @@
 from alembic import command
 from sqlalchemy import create_engine, inspect
 
-CORE_TABLES = {"household", "guest", "event", "event_invitee", "rsvp_response"}
+CORE_TABLES = {
+    "household",
+    "guest",
+    "event",
+    "event_invitee",
+    "rsvp_response",
+    "photo",
+    "admin_user",
+    "admin_session",
+}
 
 
 def table_names(url: str) -> set[str]:

@@ -4,7 +4,7 @@ from enum import StrEnum
 from sqlalchemy import CheckConstraint, Text, text
 from sqlmodel import Field, SQLModel
 
-from wedding.models.base import TIMESTAMPTZ, created_at_column, values_check
+from wedding.models.base import TIMESTAMPTZ, now_column, values_check
 
 
 class Audience(StrEnum):
@@ -30,7 +30,7 @@ class Event(SQLModel, table=True):
     )
     rsvp_enabled: bool
     allows_maybe: bool = Field(default=False, sa_column_kwargs={"server_default": text("false")})
-    created_at: datetime | None = Field(default=None, sa_column=created_at_column())
+    created_at: datetime | None = Field(default=None, sa_column=now_column())
     deleted_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)
 
 

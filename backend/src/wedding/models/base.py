@@ -19,8 +19,8 @@ SQLModel.metadata.naming_convention = {
 TIMESTAMPTZ = DateTime(timezone=True)
 
 
-def created_at_column() -> Column:
-    """`created_at timestamptz not null default now()`."""
+def now_column() -> Column:
+    """A `timestamptz not null default now()` column, e.g. `created_at`."""
     return Column(TIMESTAMPTZ, nullable=False, server_default=text("now()"))
 
 

@@ -1,5 +1,14 @@
 import pytest
-from pg_helpers import add_event, add_guest, add_household, add_invitee, add_rsvp
+from pg_helpers import (
+    add_admin_session,
+    add_admin_user,
+    add_event,
+    add_guest,
+    add_household,
+    add_invitee,
+    add_photo,
+    add_rsvp,
+)
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 
@@ -205,3 +214,99 @@ def test_an_invite_needs_an_existing_guest_and_event(conn):
         add_invitee(conn, event_id, 999_999)
     with pytest.raises(IntegrityError):
         add_invitee(conn, 999_999, guest_id)
+
+
+def test_photo_defaults(conn):
+    photo_id = add_photo(conn, add_household(conn))
+
+    row = conn.execute(
+        text("select status, uploaded_at, reviewed_at, reviewed_by from photo where id = :id"),
+        {"id": photo_id},
+    ).one()
+    assert row.status == "pending"
+    assert row.uploaded_at is not None
+    assert (row.reviewed_at, row.reviewed_by) == (None, None)
+
+
+def test_duplicate_r2_key_is_rejected(conn):
+    household_id = add_household(conn)
+    add_photo(conn, household_id, r2_key="fake/duplicate.jpg")
+
+    with pytest.raises(IntegrityError):
+        add_photo(conn, household_id, r2_key="fake/duplicate.jpg")
+
+
+@pytest.mark.parametrize("status", ["pending", "approved", "rejected"])
+def test_valid_photo_statuses_are_accepted(conn, status):
+    add_photo(conn, add_household(conn), status=status)
+
+
+@pytest.mark.parametrize("status", ["deleted", "Approved", ""])
+def test_invalid_photo_status_is_rejected(conn, status):
+    with pytest.raises(IntegrityError):
+        add_photo(conn, add_household(conn), status=status)
+
+
+@pytest.mark.parametrize(
+    "column", ["household_id", "r2_key", "content_type", "size_bytes", "status"]
+)
+def test_photo_required_fields(conn, column):
+    household_id = add_household(conn)
+
+    with pytest.raises(IntegrityError):
+        if column == "household_id":
+            add_photo(conn, None)
+        else:
+            add_photo(conn, household_id, **{column: None})
+
+
+def test_photo_size_can_exceed_a_32_bit_integer(conn):
+    add_photo(conn, add_household(conn), size_bytes=5_000_000_000)
+
+
+def test_photo_needs_an_existing_household_and_reviewer(conn):
+    household_id = add_household(conn)
+
+    with pytest.raises(IntegrityError):
+        add_photo(conn, 999_999)
+    with pytest.raises(IntegrityError):
+        add_photo(conn, household_id, reviewed_by=999_999)
+
+
+def test_duplicate_admin_email_is_rejected(conn):
+    add_admin_user(conn, email="admin@example.com")
+
+    with pytest.raises(IntegrityError):
+        add_admin_user(conn, email="admin@example.com")
+
+
+@pytest.mark.parametrize("column", ["email", "password_hash"])
+def test_admin_user_required_fields(conn, column):
+    with pytest.raises(IntegrityError):
+        add_admin_user(conn, **{column: None})
+
+
+def test_admin_user_created_at_defaults(conn):
+    admin_id = add_admin_user(conn)
+
+    created_at = conn.execute(
+        text("select created_at from admin_user where id = :id"), {"id": admin_id}
+    ).scalar_one()
+    assert created_at is not None
+
+
+def test_admin_session_id_is_unique(conn):
+    admin_id = add_admin_user(conn)
+    add_admin_session(conn, admin_id, id="fake-session")
+
+    with pytest.raises(IntegrityError):
+        add_admin_session(conn, admin_id, id="fake-session")
+
+
+def test_admin_session_needs_an_existing_admin_and_an_expiry(conn):
+    admin_id = add_admin_user(conn)
+
+    with pytest.raises(IntegrityError):
+        add_admin_session(conn, 999_999)
+    with pytest.raises(IntegrityError):
+        add_admin_session(conn, admin_id, expires_at=None)

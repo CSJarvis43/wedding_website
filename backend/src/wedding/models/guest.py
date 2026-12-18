@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import Text, text
 from sqlmodel import Field, SQLModel
 
-from wedding.models.base import TIMESTAMPTZ, created_at_column
+from wedding.models.base import TIMESTAMPTZ, now_column
 
 
 class Guest(SQLModel, table=True):
@@ -21,5 +21,5 @@ class Guest(SQLModel, table=True):
         default=False, sa_column_kwargs={"server_default": text("false")}
     )
     dietary_notes: str | None = Field(default=None, sa_type=Text)
-    created_at: datetime | None = Field(default=None, sa_column=created_at_column())
+    created_at: datetime | None = Field(default=None, sa_column=now_column())
     deleted_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)

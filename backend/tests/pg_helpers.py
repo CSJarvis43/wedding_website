@@ -99,3 +99,36 @@ def add_rsvp(conn: Connection, guest_id: int, event_id: int, **overrides) -> Non
         {"guest_id": guest_id, "event_id": event_id, "status": "yes"} | overrides,
         returning_id=False,
     )
+
+
+def add_admin_user(conn: Connection, **overrides) -> int:
+    n = next(_tokens)
+    return _insert(
+        conn,
+        "admin_user",
+        {"email": f"admin{n}@example.com", "password_hash": "fake-password-hash"} | overrides,
+    )
+
+
+def add_admin_session(conn: Connection, admin_user_id: int, **overrides) -> str:
+    values = {
+        "id": f"fake-session-hash-{next(_tokens)}",
+        "admin_user_id": admin_user_id,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+    } | overrides
+    _insert(conn, "admin_session", values, returning_id=False)
+    return values["id"]
+
+
+def add_photo(conn: Connection, household_id: int, **overrides) -> int:
+    return _insert(
+        conn,
+        "photo",
+        {
+            "household_id": household_id,
+            "r2_key": f"fake/photo-{next(_tokens)}.jpg",
+            "content_type": "image/jpeg",
+            "size_bytes": 1234,
+        }
+        | overrides,
+    )

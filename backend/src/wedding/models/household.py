@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import CHAR, CheckConstraint, Text, text
 from sqlmodel import Field, SQLModel
 
-from wedding.models.base import TIMESTAMPTZ, created_at_column
+from wedding.models.base import TIMESTAMPTZ, now_column
 from wedding.models.us_states import US_STATE_CODES
 
 _STATE_LIST = ", ".join(f"'{code}'" for code in US_STATE_CODES)
@@ -32,5 +32,5 @@ class Household(SQLModel, table=True):
     plus_one_allowance: int = Field(default=0, sa_column_kwargs={"server_default": text("0")})
     rsvp_first_submitted_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)
     rsvp_updated_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)
-    created_at: datetime | None = Field(default=None, sa_column=created_at_column())
+    created_at: datetime | None = Field(default=None, sa_column=now_column())
     deleted_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)
