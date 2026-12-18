@@ -1,6 +1,8 @@
 """Helpers for tests that need a real, disposable Postgres database."""
 
-from sqlalchemy import create_engine, text
+import itertools
+
+from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 
 
@@ -36,3 +38,35 @@ def reset_schema(url: str) -> None:
             connection.execute(text("create schema public"))
     finally:
         engine.dispose()
+
+
+_tokens = itertools.count(1)
+
+
+def _insert(conn: Connection, table: str, values: dict) -> int:
+    columns = ", ".join(values)
+    placeholders = ", ".join(f":{name}" for name in values)
+    return conn.execute(
+        text(f"insert into {table} ({columns}) values ({placeholders}) returning id"), values
+    ).scalar_one()
+
+
+def add_household(conn: Connection, **overrides) -> int:
+    """Insert a household with fake data via raw SQL, so tests hit the database's own rules."""
+    return _insert(
+        conn,
+        "household",
+        {
+            "display_name": "Jane Doe & John Smith",
+            "link_token": f"fake-token-{next(_tokens)}",
+        }
+        | overrides,
+    )
+
+
+def add_guest(conn: Connection, household_id: int, **overrides) -> int:
+    return _insert(
+        conn,
+        "guest",
+        {"household_id": household_id, "first_name": "Jane", "last_name": "Doe"} | overrides,
+    )

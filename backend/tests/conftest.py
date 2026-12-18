@@ -1,9 +1,16 @@
+from pathlib import Path
+
 import pytest
+from alembic import command
+from alembic.config import Config
 from pg_helpers import assert_is_test_database, create_database_if_missing, reset_schema
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import create_engine
 
 from wedding.db import get_engine
 from wedding.settings import ENV_FILE, Settings, get_settings
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 class PostgresTestSettings(BaseSettings):
@@ -27,6 +34,31 @@ def test_database(_test_database_url: str) -> str:
     """URL of an empty `*_test` Postgres database, wiped before each test."""
     reset_schema(_test_database_url)
     return _test_database_url
+
+
+@pytest.fixture
+def alembic_config() -> Config:
+    return Config(BACKEND_DIR / "alembic.ini")
+
+
+@pytest.fixture
+def migrated_database(test_database: str, alembic_config: Config, monkeypatch) -> str:
+    """URL of the test database after `alembic upgrade head`, so tests exercise the real schema."""
+    monkeypatch.setenv("DATABASE_URL", test_database)
+    monkeypatch.setenv("APP_ENV", "test")
+    get_settings.cache_clear()
+    command.upgrade(alembic_config, "head")
+    return test_database
+
+
+@pytest.fixture
+def conn(migrated_database: str):
+    """A connection to the migrated database that commits each statement, so a rejected one
+    leaves nothing behind."""
+    engine = create_engine(migrated_database, isolation_level="AUTOCOMMIT")
+    with engine.connect() as connection:
+        yield connection
+    engine.dispose()
 
 
 @pytest.fixture(autouse=True)

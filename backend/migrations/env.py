@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlmodel import SQLModel
 
+import wedding.models  # noqa: F401  (registers the tables on SQLModel.metadata)
 from wedding.settings import get_settings
 
 config = context.config
@@ -11,7 +12,6 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Import model modules above so their tables register on this metadata.
 target_metadata = SQLModel.metadata
 
 database_url = get_settings().database_url
