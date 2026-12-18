@@ -1,14 +1,29 @@
 """Helpers for tests that need a real, disposable Postgres database."""
 
+import hashlib
 import itertools
 import re
+from pathlib import Path
 
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
+
+from wedding.settings import ENV_FILE
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 # Tests wipe the database they run against, so only these hosts are ever allowed.
 LOCAL_HOSTS = {None, "localhost", "127.0.0.1", "::1"}
 TEST_DATABASE_NAME = re.compile(r"[a-z][a-z0-9_]*_test")
+
+
+class PostgresTestSettings(BaseSettings):
+    """Where database tests run. Read from the environment or .env, and required."""
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+
+    test_database_url: str
 
 
 def assert_is_test_database(url: str) -> None:
@@ -51,6 +66,28 @@ def reset_schema(url: str) -> None:
             connection.execute(text("create schema public"))
     finally:
         engine.dispose()
+
+
+POSTGRES_NAME_LIMIT = 63
+
+
+def worktree_database_url(url: str, worktree_dir: Path) -> str:
+    """The configured test database URL, pointed at a database private to this worktree.
+
+    Every worktree reads the same TEST_DATABASE_URL, and a test run wipes its database, so two
+    runs at once would destroy each other's schema. The name is
+    `<base>_<folder slug>_<path hash>_test`: the slug makes it recognisable in a database list,
+    and the hash keeps two folders that slug alike (or get truncated alike) apart.
+    """
+    parsed = make_url(url)
+    base = (parsed.database or "").removesuffix("_test")
+    slug = re.sub(r"[^a-z0-9]+", "_", worktree_dir.name.lower()).strip("_") or "worktree"
+    digest = hashlib.sha256(str(worktree_dir).encode()).hexdigest()[:6]
+    # Cut the readable part, never the hash or the `_test` suffix the guard requires.
+    room = POSTGRES_NAME_LIMIT - len(f"_{digest}_test")
+    stem = f"{base}_{slug}"[:room].rstrip("_")
+    # str(url) would mask the password as ***, so render it explicitly.
+    return parsed.set(database=f"{stem}_{digest}_test").render_as_string(hide_password=False)
 
 
 _tokens = itertools.count(1)

@@ -1,6 +1,15 @@
+from pathlib import Path
+
 import pytest
-from pg_helpers import assert_is_test_database, reset_schema
+from pg_helpers import (
+    BACKEND_DIR,
+    PostgresTestSettings,
+    assert_is_test_database,
+    reset_schema,
+    worktree_database_url,
+)
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import make_url
 
 
 def table_names(url: str) -> set[str]:
@@ -69,3 +78,64 @@ def test_refusal_does_not_leak_the_password():
             assert_is_test_database(url)
 
         assert "s3cret" not in str(error.value)
+
+
+# Every worktree reads the same TEST_DATABASE_URL, and a test run wipes its database, so two
+# runs at once would destroy each other's schema. Each worktree gets its own database instead.
+BASE_URL = "postgresql+psycopg://jane:s3cret@localhost:5432/wedding_test"
+LONG_FOLDER = "x" * 200
+
+
+def database_name(folder: str) -> str:
+    return make_url(worktree_database_url(BASE_URL, Path("/work") / folder)).database
+
+
+def test_the_same_folder_always_gets_the_same_database():
+    assert database_name("36-per-worktree-db") == database_name("36-per-worktree-db")
+
+
+def test_different_folders_get_different_databases():
+    assert database_name("36-per-worktree-db") != database_name("37-audit-log")
+
+
+def test_folders_that_look_alike_still_get_different_databases():
+    # Both slug to "my_tree"; only the path hash tells them apart.
+    first = make_url(worktree_database_url(BASE_URL, Path("/a/My Tree"))).database
+    second = make_url(worktree_database_url(BASE_URL, Path("/b/my-tree"))).database
+
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    "folder",
+    ["36-per-worktree-db", "My Worktree!", "UPPER_case", "ünïcode", "!!!", LONG_FOLDER],
+)
+def test_the_derived_database_passes_the_guard_and_fits_postgres(folder):
+    url = worktree_database_url(BASE_URL, Path("/work") / folder)
+
+    assert_is_test_database(url)
+    assert make_url(url).database != "wedding_test"
+    assert len(make_url(url).database) <= 63
+
+
+def test_long_folders_keep_their_path_hash_so_they_stay_distinct():
+    assert database_name(LONG_FOLDER) != database_name(LONG_FOLDER + "y")
+
+
+def test_the_derived_url_keeps_the_connection_details():
+    derived = make_url(worktree_database_url(BASE_URL, Path("/work/36-per-worktree-db")))
+
+    assert (derived.drivername, derived.username, derived.password) == (
+        "postgresql+psycopg",
+        "jane",
+        "s3cret",
+    )
+    assert (derived.host, derived.port) == ("localhost", 5432)
+
+
+def test_the_fixture_database_is_private_to_this_worktree(test_database):
+    configured = PostgresTestSettings().test_database_url
+    expected = worktree_database_url(configured, BACKEND_DIR.parent)
+
+    assert make_url(test_database).database == make_url(expected).database
+    assert make_url(test_database).database != make_url(configured).database
