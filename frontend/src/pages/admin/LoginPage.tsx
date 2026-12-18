@@ -1,0 +1,83 @@
+import { useMutation } from '@tanstack/react-query'
+import { CircleAlert } from 'lucide-react'
+import { type FormEvent, useState } from 'react'
+import { useNavigate } from 'react-router'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { ApiError, apiPost } from '@/lib/api'
+
+import { AdminLayout } from './AdminLayout'
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Invalid email or password.'
+  }
+  if (error instanceof ApiError && error.status === 429) {
+    return 'Too many failed attempts. Try again in 15 minutes.'
+  }
+  return 'Something went wrong. Try again.'
+}
+
+export function LoginPage() {
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const login = useMutation({
+    mutationFn: () => apiPost('/api/admin/login', { email, password }),
+    onSuccess: () => navigate('/admin'),
+  })
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    login.mutate()
+  }
+
+  return (
+    <AdminLayout>
+      <div className="mx-auto max-w-sm">
+        <h1 className="text-[34px] md:text-5xl">Log in</h1>
+        <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit}>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-describedby={login.isError ? 'login-error' : undefined}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="password">Password</Label>
+            <Input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-describedby={login.isError ? 'login-error' : undefined}
+            />
+          </div>
+          {login.isError && (
+            <p
+              id="login-error"
+              role="alert"
+              className="flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
+            >
+              <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+              {errorMessage(login.error)}
+            </p>
+          )}
+          <Button type="submit" disabled={login.isPending}>
+            {login.isPending ? 'Logging in…' : 'Log in'}
+          </Button>
+        </form>
+      </div>
+    </AdminLayout>
+  )
+}
