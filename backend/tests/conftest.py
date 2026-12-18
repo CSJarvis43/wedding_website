@@ -33,6 +33,7 @@ def test_database(_test_database_url: str) -> str:
 def isolated_settings(monkeypatch):
     """Keep tests off the developer's real .env and cached config; each test sets what it needs."""
     monkeypatch.setitem(Settings.model_config, "env_file", None)
+    monkeypatch.setenv("RSVP_DEADLINE", "2027-10-20T23:59:00-04:00")
     get_settings.cache_clear()
     get_engine.cache_clear()
     yield
