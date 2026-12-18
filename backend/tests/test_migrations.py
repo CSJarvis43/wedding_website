@@ -47,7 +47,7 @@ def function_names(url: str) -> set[str]:
         engine.dispose()
 
 
-@pytest.mark.parametrize("function", ["rsvp_response_rules", "audit_row"])
+@pytest.mark.parametrize("function", ["rsvp_response_rules"])
 def test_downgrade_base_also_removes_the_trigger_functions(
     migrated_database, alembic_config, function
 ):
@@ -98,4 +98,3 @@ def test_downgrade_to_0001_removes_only_the_audit_log(migrated_database, alembic
     command.downgrade(alembic_config, "0001")
 
     assert table_names(migrated_database) == CORE_TABLES - {"audit_log"}
-    assert "audit_row" not in function_names(migrated_database)

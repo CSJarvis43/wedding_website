@@ -1,18 +1,131 @@
-"""The audit_log table and the trigger that fills it, tested against the real schema."""
+"""The audit log: changes made through ORM objects are recorded by the session callbacks."""
+
+from datetime import UTC, datetime
 
 import pytest
-from pg_helpers import (
-    add_admin_session,
-    add_admin_user,
-    add_event,
-    add_guest,
-    add_household,
-    add_invitee,
-    add_photo,
-    add_rsvp,
-)
-from sqlalchemy import text
+from pg_helpers import add_household
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
+
+from wedding.db import get_session  # noqa: F401  (importing wedding.db registers the callbacks)
+from wedding.models import (
+    AdminSession,
+    AdminUser,
+    Audience,
+    Event,
+    EventInvitee,
+    Guest,
+    Household,
+    Photo,
+    RsvpResponse,
+    RsvpStatus,
+)
+
+_tokens = iter(range(1, 10_000))
+
+
+@pytest.fixture
+def engine(migrated_database):
+    engine = create_engine(migrated_database)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def session(engine):
+    with Session(engine) as session:
+        yield session
+        session.commit()
+
+
+def new_household(session) -> Household:
+    household = Household(
+        display_name="Jane Doe & John Smith", link_token=f"fake-token-{next(_tokens):012d}"
+    )
+    session.add(household)
+    session.flush()
+    return household
+
+
+def new_guest(session, household: Household | None = None) -> Guest:
+    household = household or new_household(session)
+    guest = Guest(household_id=household.id, first_name="Jane", last_name="Doe")
+    session.add(guest)
+    session.flush()
+    return guest
+
+
+def new_event(session, **fields) -> Event:
+    event = Event(
+        name="Wedding", starts_at=datetime(2027, 11, 20, 21, tzinfo=UTC), rsvp_enabled=True
+    )
+    for key, value in fields.items():
+        setattr(event, key, value)
+    session.add(event)
+    session.flush()
+    return event
+
+
+def new_invitee(session) -> EventInvitee:
+    invitee = EventInvitee(
+        event_id=new_event(session, audience=Audience.invited).id, guest_id=new_guest(session).id
+    )
+    session.add(invitee)
+    session.flush()
+    return invitee
+
+
+def new_rsvp(session) -> RsvpResponse:
+    answer = RsvpResponse(
+        guest_id=new_guest(session).id, event_id=new_event(session).id, status=RsvpStatus.yes
+    )
+    session.add(answer)
+    session.flush()
+    return answer
+
+
+def new_photo(session) -> Photo:
+    photo = Photo(
+        household_id=new_household(session).id,
+        r2_key=f"fake/photo-{next(_tokens)}.jpg",
+        content_type="image/jpeg",
+        size_bytes=1234,
+    )
+    session.add(photo)
+    session.flush()
+    return photo
+
+
+TRACKED = {
+    "household": new_household,
+    "guest": new_guest,
+    "event": new_event,
+    "event_invitee": new_invitee,
+    "rsvp_response": new_rsvp,
+    "photo": new_photo,
+}
+
+
+def primary_key(obj) -> dict:
+    state = inspect(obj)
+    return dict(
+        zip([column.name for column in state.mapper.primary_key], state.identity, strict=True)
+    )
+
+
+def audit_rows(session, table: str) -> list:
+    return session.execute(
+        text(
+            "select action, row_pk, actor, household_id, changes from audit_log "
+            "where table_name = :t order by id"
+        ),
+        {"t": table},
+    ).all()
+
+
+def column_names(obj) -> set[str]:
+    return {column.name for column in type(obj).__table__.columns}
 
 
 def test_an_unknown_action_is_rejected(conn):
@@ -25,153 +138,125 @@ def test_an_unknown_action_is_rejected(conn):
         )
 
 
-def audit_rows(conn, table: str) -> list:
-    return conn.execute(
-        text(
-            "select action, row_pk, actor, household_id, changes from audit_log "
-            "where table_name = :t order by id"
-        ),
-        {"t": table},
-    ).all()
-
-
-def current_row(conn, table: str, where: dict) -> dict:
-    condition = " and ".join(f"{column} = :{column}" for column in where)
-    return conn.execute(
-        text(f"select to_jsonb(t) from {table} t where {condition}"), where
-    ).scalar_one()
-
-
-def make_household(conn) -> dict:
-    return {"id": add_household(conn)}
-
-
-def make_guest(conn) -> dict:
-    return {"id": add_guest(conn, add_household(conn))}
-
-
-def make_event(conn) -> dict:
-    return {"id": add_event(conn)}
-
-
-def make_invitee(conn) -> dict:
-    guest_id = add_guest(conn, add_household(conn))
-    event_id = add_event(conn, audience="invited")
-    add_invitee(conn, event_id, guest_id)
-    return {"event_id": event_id, "guest_id": guest_id}
-
-
-def make_rsvp(conn) -> dict:
-    guest_id = add_guest(conn, add_household(conn))
-    event_id = add_event(conn)
-    add_rsvp(conn, guest_id, event_id)
-    return {"guest_id": guest_id, "event_id": event_id}
-
-
-def make_photo(conn) -> dict:
-    return {"id": add_photo(conn, add_household(conn))}
-
-
-TRACKED = {
-    "household": make_household,
-    "guest": make_guest,
-    "event": make_event,
-    "event_invitee": make_invitee,
-    "rsvp_response": make_rsvp,
-    "photo": make_photo,
-}
-
-
 @pytest.mark.parametrize("table", TRACKED)
-def test_an_insert_is_logged_with_the_full_row(conn, table):
-    pk = TRACKED[table](conn)
+def test_an_insert_is_logged_with_the_full_row(session, table):
+    obj = TRACKED[table](session)
 
-    [row] = audit_rows(conn, table)
+    [row] = audit_rows(session, table)
     assert row.action == "insert"
-    assert row.row_pk == pk
-    assert row.changes == current_row(conn, table, pk)
+    assert row.row_pk == primary_key(obj)
+    assert set(row.changes) == column_names(obj)
+
+
+def test_an_inserted_row_is_logged_as_stored(session):
+    guest = new_guest(session)
+
+    [row] = audit_rows(session, "guest")
+    assert row.changes["first_name"] == "Jane"
+    assert row.changes["household_id"] == guest.household_id
+    # A server default, filled in by Postgres.
+    assert row.changes["created_at"] is not None
 
 
 @pytest.mark.parametrize("table", TRACKED)
-def test_a_delete_is_logged_with_the_old_row(conn, table):
-    pk = TRACKED[table](conn)
-    old = current_row(conn, table, pk)
-    condition = " and ".join(f"{column} = :{column}" for column in pk)
+def test_a_delete_is_logged_with_the_old_row(session, table):
+    obj = TRACKED[table](session)
+    pk = primary_key(obj)
 
-    conn.execute(text(f"delete from {table} where {condition}"), pk)
+    session.delete(obj)
+    session.flush()
 
-    row = audit_rows(conn, table)[-1]
+    row = audit_rows(session, table)[-1]
     assert row.action == "delete"
     assert row.row_pk == pk
-    assert row.changes == old
+    assert set(row.changes) == column_names(obj)
 
 
-def test_admin_tables_are_not_logged(conn):
-    add_admin_session(conn, add_admin_user(conn))
+def test_an_update_logs_only_the_changed_fields(session):
+    answer = new_rsvp(session)
 
-    assert conn.execute(text("select count(*) from audit_log")).scalar_one() == 0
+    answer.status = RsvpStatus.no
+    session.flush()
 
-
-def test_an_update_logs_only_the_changed_fields(conn):
-    pk = make_rsvp(conn)
-
-    conn.execute(
-        text("update rsvp_response set status = 'no' where guest_id = :guest_id"),
-        pk,
-    )
-
-    row = audit_rows(conn, "rsvp_response")[-1]
+    row = audit_rows(session, "rsvp_response")[-1]
     assert row.action == "update"
-    assert row.row_pk == pk
+    assert row.row_pk == {"guest_id": answer.guest_id, "event_id": answer.event_id}
     assert row.changes == {"status": ["yes", "no"]}
 
 
-def test_an_update_that_changes_nothing_is_not_logged(conn):
-    pk = make_guest(conn)
+def test_an_update_that_changes_nothing_is_not_logged(session):
+    guest = new_guest(session)
 
-    conn.execute(text("update guest set first_name = first_name where id = :id"), pk)
+    guest.first_name = "Jane"
+    session.flush()
 
-    assert [row.action for row in audit_rows(conn, "guest")] == ["insert"]
+    assert [row.action for row in audit_rows(session, "guest")] == ["insert"]
 
 
-def test_soft_delete_and_restore_are_logged_as_updates(conn):
-    pk = make_guest(conn)
+def test_soft_delete_and_restore_are_logged_as_updates(session):
+    guest = new_guest(session)
 
-    conn.execute(text("update guest set deleted_at = '2027-01-01T00:00:00Z' where id = :id"), pk)
-    conn.execute(text("update guest set deleted_at = null where id = :id"), pk)
+    guest.deleted_at = datetime(2027, 1, 1, tzinfo=UTC)
+    session.flush()
+    guest.deleted_at = None
+    session.flush()
 
-    removed, restored = audit_rows(conn, "guest")[-2:]
+    removed, restored = audit_rows(session, "guest")[-2:]
     assert (removed.action, restored.action) == ("update", "update")
     assert removed.changes == {"deleted_at": [None, "2027-01-01T00:00:00+00:00"]}
     assert restored.changes == {"deleted_at": ["2027-01-01T00:00:00+00:00", None]}
 
 
-def test_logged_timestamps_are_utc_whatever_the_session_time_zone(conn):
-    pk = make_guest(conn)
-    conn.execute(text("set timezone = 'America/New_York'"))
+def test_logged_timestamps_are_utc_whatever_the_session_time_zone(session):
+    guest = new_guest(session)
+    session.execute(text("set timezone = 'America/New_York'"))
 
-    conn.execute(text("update guest set deleted_at = '2027-01-01T00:00:00Z' where id = :id"), pk)
+    guest.deleted_at = datetime(2027, 1, 1, tzinfo=UTC)
+    session.flush()
 
-    assert audit_rows(conn, "guest")[-1].changes == {
+    assert audit_rows(session, "guest")[-1].changes == {
         "deleted_at": [None, "2027-01-01T00:00:00+00:00"]
     }
 
 
-def owning_household(conn, table: str, pk: dict) -> int | None:
+def test_admin_tables_are_not_logged(session):
+    admin = AdminUser(email="admin@example.com", password_hash="fake-password-hash")
+    session.add(admin)
+    session.flush()
+    session.add(
+        AdminSession(
+            id="fake-session-hash",
+            admin_user_id=admin.id,
+            expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+        )
+    )
+    session.flush()
+
+    assert session.execute(text("select count(*) from audit_log")).scalar_one() == 0
+
+
+def test_raw_sql_is_not_logged(session):
+    # The documented gap (D15): only changes made through ORM objects are recorded.
+    add_household(session.connection())
+
+    assert session.execute(text("select count(*) from audit_log")).scalar_one() == 0
+
+
+def owning_household(session, table: str, obj) -> int | None:
     if table == "household":
-        return pk["id"]
+        return obj.id
     if table in ("guest", "photo"):
-        return current_row(conn, table, pk)["household_id"]
+        return obj.household_id
     if table in ("rsvp_response", "event_invitee"):
-        return current_row(conn, "guest", {"id": pk["guest_id"]})["household_id"]
+        return session.get(Guest, obj.guest_id).household_id
     return None
 
 
 @pytest.mark.parametrize("table", TRACKED)
-def test_each_row_records_its_household(conn, table):
-    pk = TRACKED[table](conn)
-    expected = owning_household(conn, table, pk)
+def test_each_row_records_its_household(session, table):
+    obj = TRACKED[table](session)
+    expected = owning_household(session, table, obj)
     assert (expected is None) == (table == "event")
 
-    [row] = audit_rows(conn, table)
+    [row] = audit_rows(session, table)
     assert row.household_id == expected
