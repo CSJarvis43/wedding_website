@@ -1,6 +1,7 @@
 """The admin API: login, the session check, logout and the household list."""
 
 import hashlib
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -416,3 +417,20 @@ def test_logging_in_again_ends_the_session_the_browser_already_had(client, admin
     assert [s.id for s in sessions(engine)] == [hash_token(second)]
     client.cookies.set("admin_session", first)
     assert client.get("/api/admin/me").status_code == 401
+
+
+# Logging
+
+
+def test_failed_and_blocked_logins_are_logged_without_the_email(client, admin, clock, caplog):
+    caplog.set_level(logging.WARNING, logger="wedding.admin_api")
+    for _ in range(5):
+        login(client, password="not the password")
+    login(client)
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "wedding.admin_api"]
+    email_hash = hashlib.sha256(EMAIL.encode()).hexdigest()[:12]
+    assert sum("admin login failed" in m for m in messages) == 5
+    assert sum("admin login blocked" in m for m in messages) == 1
+    assert all(f"email={email_hash}" in m and "ip=testclient" in m for m in messages)
+    assert not any(EMAIL in m for m in messages)

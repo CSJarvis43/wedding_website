@@ -1,5 +1,7 @@
 """The admin API, under /api/admin. Every endpoint but login requires an admin session."""
 
+import hashlib
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -21,6 +23,13 @@ from wedding.db import get_session
 from wedding.models import AdminUser, Guest, Household
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+logger = logging.getLogger(__name__)
+
+
+def _email_ref(email: str) -> str:
+    # A short hash, so repeated attempts on one account can be spotted without logging the email.
+    return hashlib.sha256(email.encode()).hexdigest()[:12]
+
 
 DbSession = Annotated[Session, Depends(get_session)]
 CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
@@ -45,6 +54,7 @@ def login(
     ip = request.client.host if request.client else "unknown"
     # Take the failure slot before the slow password check, so parallel guesses all count.
     if not login_limiter.try_reserve(email, ip):
+        logger.warning("admin login blocked email=%s ip=%s", _email_ref(email), ip)
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again later."
         )
@@ -56,6 +66,7 @@ def login(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy. Try again shortly."
         ) from None
     if admin is None:
+        logger.warning("admin login failed email=%s ip=%s", _email_ref(email), ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     login_limiter.refund(email, ip)
     if previous_token:
