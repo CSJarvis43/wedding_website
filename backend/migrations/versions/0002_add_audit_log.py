@@ -24,7 +24,10 @@ depends_on: str | Sequence[str] | None = None
 # One generic function, attached to each tracked table by an AFTER row trigger whose
 # arguments name that table's primary-key columns, e.g. audit_row('guest_id', 'event_id').
 AUDIT_ROW_FUNCTION = """
-CREATE FUNCTION audit_row() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION audit_row() RETURNS trigger LANGUAGE plpgsql
+-- to_jsonb() formats timestamps in the session's time zone; pin it so the log is in UTC.
+SET timezone = 'UTC'
+AS $$
 DECLARE
     old_row jsonb := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) END;
     new_row jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
@@ -41,7 +44,15 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         diff := old_row;
     ELSE
-        RETURN NULL;
+        -- {field: [old, new]} for the fields that changed; nothing is logged if none did.
+        SELECT jsonb_object_agg(n.key, jsonb_build_array(o.value, n.value))
+        INTO diff
+        FROM jsonb_each(new_row) n
+        JOIN jsonb_each(old_row) o USING (key)
+        WHERE n.value IS DISTINCT FROM o.value;
+        IF diff IS NULL THEN
+            RETURN NULL;
+        END IF;
     END IF;
 
     INSERT INTO audit_log (table_name, row_pk, action, actor, changes)

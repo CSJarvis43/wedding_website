@@ -110,3 +110,48 @@ def test_admin_tables_are_not_logged(conn):
     add_admin_session(conn, add_admin_user(conn))
 
     assert conn.execute(text("select count(*) from audit_log")).scalar_one() == 0
+
+
+def test_an_update_logs_only_the_changed_fields(conn):
+    pk = make_rsvp(conn)
+
+    conn.execute(
+        text("update rsvp_response set status = 'no' where guest_id = :guest_id"),
+        pk,
+    )
+
+    row = audit_rows(conn, "rsvp_response")[-1]
+    assert row.action == "update"
+    assert row.row_pk == pk
+    assert row.changes == {"status": ["yes", "no"]}
+
+
+def test_an_update_that_changes_nothing_is_not_logged(conn):
+    pk = make_guest(conn)
+
+    conn.execute(text("update guest set first_name = first_name where id = :id"), pk)
+
+    assert [row.action for row in audit_rows(conn, "guest")] == ["insert"]
+
+
+def test_soft_delete_and_restore_are_logged_as_updates(conn):
+    pk = make_guest(conn)
+
+    conn.execute(text("update guest set deleted_at = '2027-01-01T00:00:00Z' where id = :id"), pk)
+    conn.execute(text("update guest set deleted_at = null where id = :id"), pk)
+
+    removed, restored = audit_rows(conn, "guest")[-2:]
+    assert (removed.action, restored.action) == ("update", "update")
+    assert removed.changes == {"deleted_at": [None, "2027-01-01T00:00:00+00:00"]}
+    assert restored.changes == {"deleted_at": ["2027-01-01T00:00:00+00:00", None]}
+
+
+def test_logged_timestamps_are_utc_whatever_the_session_time_zone(conn):
+    pk = make_guest(conn)
+    conn.execute(text("set timezone = 'America/New_York'"))
+
+    conn.execute(text("update guest set deleted_at = '2027-01-01T00:00:00Z' where id = :id"), pk)
+
+    assert audit_rows(conn, "guest")[-1].changes == {
+        "deleted_at": [None, "2027-01-01T00:00:00+00:00"]
+    }
