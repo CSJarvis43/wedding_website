@@ -88,3 +88,15 @@ To fill the local database with fake households, guests, events, and answers (de
 ```bash
 docker compose exec backend python -m wedding.seed
 ```
+
+## Admin accounts
+
+The admin dashboard is at `/admin` (locally, `http://localhost:3000/admin`). There is no sign-up page: each of the two admin accounts is created from the command line, which asks for the password twice (at least 12 characters) so it never lands in your shell history:
+
+```bash
+docker compose exec backend python -m wedding.create_admin admin@example.com
+# or, running the backend natively, from backend/:
+uv run python -m wedding.create_admin admin@example.com
+```
+
+Use your real email only against your own database. It works in any environment, including production on Render's shell. Sessions last 14 days, and failed logins are rate-limited (D17).
