@@ -40,6 +40,30 @@ describe('LoginPage', () => {
     })
   })
 
+  it('lands on /admin after being sent to login from it', async () => {
+    let loggedIn = false
+    stubFetch({
+      '/api/admin/me': () =>
+        loggedIn ? me() : Response.json({ detail: 'x' }, { status: 401 }),
+      '/api/admin/households': households,
+      '/api/admin/login': () => {
+        loggedIn = true
+        return new Response(null, { status: 204 })
+      },
+    })
+    const router = renderRoute('/admin')
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+
+    await submit()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Households' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
+  })
+
   it('shows an error on wrong credentials and stays on the page', async () => {
     stubFetch({
       '/api/admin/login': () =>

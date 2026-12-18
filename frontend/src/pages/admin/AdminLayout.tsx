@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 
 import { Monogram } from '@/components/layout/Monogram'
+import { SiteFooter } from '@/components/layout/SiteFooter'
 
 // The admin pages' frame: monogram header, signature stripe, a denser content column
-// (style guide section 5), and room for header actions such as Log out.
+// (style guide section 5), room for header actions such as Log out, and the fig footer.
 export function AdminLayout({
   actions,
   children,
@@ -28,6 +29,7 @@ export function AdminLayout({
       <main className="mx-auto w-full max-w-content flex-1 px-4 py-8 text-[15px] min-[480px]:px-6 md:py-12">
         {children}
       </main>
+      <SiteFooter date="11.20.2027" location="[City, State]" />
     </div>
   )
 }

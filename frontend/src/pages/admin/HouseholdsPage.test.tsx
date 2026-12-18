@@ -1,0 +1,83 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { renderRoute } from '../../test/renderRoute'
+import { stubFetch } from '../../test/stubFetch'
+
+const me = () => Response.json({ email: 'admin@example.com' })
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('HouseholdsPage', () => {
+  it('lists each household with its guest count and address status', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () =>
+        Response.json([
+          {
+            id: 1,
+            display_name: 'Jane Doe & John Doe',
+            guest_count: 2,
+            has_address: true,
+          },
+          {
+            id: 2,
+            display_name: 'Richard Roe',
+            guest_count: 1,
+            has_address: false,
+          },
+        ]),
+    })
+    renderRoute('/admin')
+
+    const does = await screen.findByRole('row', { name: /Jane Doe & John Doe/ })
+    expect(within(does).getByText('2')).toBeInTheDocument()
+    expect(within(does).getByText('Address on file')).toBeInTheDocument()
+    const roe = screen.getByRole('row', { name: /Richard Roe/ })
+    expect(within(roe).getByText('1')).toBeInTheDocument()
+    expect(within(roe).getByText('Waiting')).toBeInTheDocument()
+    expect(
+      screen.getByRole('columnheader', { name: 'Household' }),
+    ).toBeInTheDocument()
+  })
+
+  it('says so when there are no households yet', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json([]),
+    })
+    renderRoute('/admin')
+
+    expect(await screen.findByText('No households yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('logs out and returns to the login page', async () => {
+    let loggedIn = true
+    const fetchMock = stubFetch({
+      '/api/admin/me': () =>
+        loggedIn ? me() : Response.json({ detail: 'x' }, { status: 401 }),
+      '/api/admin/households': () => Response.json([]),
+      '/api/admin/logout': () => {
+        loggedIn = false
+        return new Response(null, { status: 204 })
+      },
+    })
+    const router = renderRoute('/admin')
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Log out' }))
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/logout',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+})
