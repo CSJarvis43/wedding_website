@@ -34,7 +34,13 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
-def login(body: LoginRequest, request: Request, session: DbSession, response: Response) -> None:
+def login(
+    body: LoginRequest,
+    request: Request,
+    session: DbSession,
+    response: Response,
+    previous_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> None:
     email = normalize_email(body.email)
     ip = request.client.host if request.client else "unknown"
     # Take the failure slot before the slow password check, so parallel guesses all count.
@@ -52,6 +58,8 @@ def login(body: LoginRequest, request: Request, session: DbSession, response: Re
     if admin is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     login_limiter.refund(email, ip)
+    if previous_token:
+        delete_session(session, previous_token)  # don't leave the browser's old session live
     token = create_session(session, admin)
     session.commit()
     response.set_cookie(

@@ -406,3 +406,13 @@ def test_admin_responses_are_never_cached_including_errors(client, admin):
 
 def test_non_admin_responses_keep_their_own_caching(client):
     assert "cache-control" not in client.get("/api/health").headers
+
+
+def test_logging_in_again_ends_the_session_the_browser_already_had(client, admin, engine):
+    first = login(client).cookies["admin_session"]
+
+    second = login(client).cookies["admin_session"]
+
+    assert [s.id for s in sessions(engine)] == [hash_token(second)]
+    client.cookies.set("admin_session", first)
+    assert client.get("/api/admin/me").status_code == 401
