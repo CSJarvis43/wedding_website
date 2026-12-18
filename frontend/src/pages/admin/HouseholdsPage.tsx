@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CircleAlert } from 'lucide-react'
 import { useNavigate } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { apiGet, apiPost } from '@/lib/api'
+import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 
@@ -24,6 +26,7 @@ export function HouseholdsPage() {
     queryKey: ['admin', 'households'],
     queryFn: () => apiGet<HouseholdSummary[]>('/api/admin/households'),
   })
+  useLoginRedirect(households.error)
   const logout = useMutation({
     mutationFn: () => apiPost('/api/admin/logout'),
     onSuccess: () => {
@@ -53,6 +56,16 @@ export function HouseholdsPage() {
       >
         Households
       </SectionHeading>
+
+      {logout.isError && (
+        <p
+          role="alert"
+          className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
+        >
+          <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+          Couldn&apos;t log out. Try again.
+        </p>
+      )}
 
       <div className="mt-8">
         {households.isPending && <p className="text-ink-muted">Loading…</p>}

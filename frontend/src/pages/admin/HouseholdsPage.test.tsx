@@ -80,4 +80,36 @@ describe('HouseholdsPage', () => {
       expect.objectContaining({ method: 'POST' }),
     )
   })
+
+  it('goes to the login page when the session has ended', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () =>
+        Response.json({ detail: 'Not logged in' }, { status: 401 }),
+    })
+    const router = renderRoute('/admin')
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+
+  it('says so when logging out fails, and stays on the page', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json([]),
+      '/api/admin/logout': () =>
+        Response.json({ detail: 'x' }, { status: 500 }),
+    })
+    const router = renderRoute('/admin')
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Log out' }))
+
+    expect(
+      await screen.findByText("Couldn't log out. Try again."),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
+  })
 })
