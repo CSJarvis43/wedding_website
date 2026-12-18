@@ -346,3 +346,58 @@ def test_a_row_deleted_both_directly_and_by_cascade_is_logged_once(session):
     session.flush()
 
     assert [table for table, _, _ in deletes(session)] == ["guest", "household"]
+
+
+# --- Code review fixes ---------------------------------------------------------------------------
+
+
+def test_a_failed_flush_leaves_nothing_behind_for_the_next_one(session):
+    guest = new_guest(session)
+    guest_id = guest.id
+    session.commit()
+
+    session.delete(guest)
+    session.add(Household(display_name="Jane Doe", link_token="fake-token-bad-zip-0000", zip="1"))
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
+    new_household(session)
+    session.flush()
+
+    assert ("guest", {"id": guest_id}, guest.household_id) not in deletes(session)
+
+
+def test_deleting_a_row_a_cascade_already_removed_does_not_fail(session):
+    guest = new_guest(session)
+    household = session.get(Household, guest.household_id)
+    session.delete(household)
+    session.flush()
+
+    session.delete(guest)
+    with pytest.warns(Warning):  # SQLAlchemy's own "0 rows matched" warning
+        session.flush()
+
+    assert [table for table, _, _ in deletes(session)] == ["guest", "household"]
+
+
+def test_changing_a_key_is_logged_under_the_new_key(session):
+    answer = new_rsvp(session)
+    old_event_id = answer.event_id
+    other_event_id = new_event(session, name="After party").id
+
+    answer.event_id = other_event_id
+    session.flush()
+
+    row = audit_rows(session, "rsvp_response")[-1]
+    assert row.action == "update"
+    assert row.row_pk == {"guest_id": answer.guest_id, "event_id": other_event_id}
+    assert row.changes == {"event_id": [old_event_id, other_event_id]}
+
+
+def test_a_partial_flush_of_tracked_rows_is_refused(session):
+    guest = new_guest(session)
+    guest.first_name = "John"
+
+    # SQLAlchemy has deprecated flushing a chosen subset of objects anyway.
+    with pytest.warns(DeprecationWarning), pytest.raises(NotImplementedError):
+        session.flush([guest])

@@ -203,7 +203,8 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - The backend names who made the change on the session (`set_audit_actor`), limited to `system`, `admin:<id>`, or `household:<id>`.
 - Each row carries the `household_id` it belongs to, with no foreign key. An erasure request deletes the household through the ORM, then purges its audit rows and those of every guest the log has recorded for it (`erase_household`).
 - Rows are kept until an erasure request. Admins read it by query for now.
-- **Accepted gap:** bulk `update()`/`delete()` statements, raw SQL, and manual fixes aren't logged. Code that changes guest data goes through ORM objects.
+- **Accepted gaps:** bulk `update()`/`delete()` statements, raw SQL, and manual fixes aren't logged. Code that changes guest data goes through ORM objects. Deleting an admin user clears `photo.reviewed_by` unlogged.
+- Rows read for a delete are locked first (`SELECT … FOR UPDATE`), so an answer added concurrently can't be removed by the cascade unlogged. A partial flush (`Session.flush(objects)`, deprecated by SQLAlchemy) of audited rows is refused.
 
 **Why:** The logic stays in Python, where it's readable and the actor and household are easy to get. Logging cascades explicitly keeps the answer history complete, which a plain callback would miss, since Postgres deletes those rows without the ORM seeing them. Reading old and new values from the database makes them exactly what was stored. Storing values is what makes the log useful, and it's admin-only. Keeping the actor to a role and an ID keeps names out of that column.
 

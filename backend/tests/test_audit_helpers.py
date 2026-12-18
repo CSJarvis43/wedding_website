@@ -152,3 +152,30 @@ def test_erasing_a_household_also_purges_a_guest_deleted_earlier(engine):
 
     with Session(engine) as session:
         assert audit_rows_for(session, household_id, guests) == 0
+
+
+def test_erasing_a_household_keeps_a_moved_guests_history_in_their_new_household(engine):
+    with Session(engine) as session:
+        erased, kept = new_household(session), new_household(session)
+        guest = new_guest(session, erased)
+        guest.household_id = kept.id
+        session.flush()
+        session.add(
+            RsvpResponse(guest_id=guest.id, event_id=new_event(session).id, status=RsvpStatus.yes)
+        )
+        session.commit()
+        erased_id, kept_id, guest_id = erased.id, kept.id, guest.id
+
+    with Session(engine) as session:
+        erase_household(session, erased_id)
+        session.commit()
+
+    with Session(engine) as session:
+        surviving = session.execute(
+            text(
+                "select table_name, action from audit_log where household_id = :k "
+                "and (row_pk ->> 'guest_id')::int = :g"
+            ),
+            {"k": kept_id, "g": guest_id},
+        ).all()
+        assert [(row.table_name, row.action) for row in surviving] == [("rsvp_response", "insert")]

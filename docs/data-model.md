@@ -170,7 +170,7 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 
 - SQLAlchemy session callbacks in `wedding.audit` write the rows, in the same transaction as the change. Any change made through ORM objects is recorded. An update that changes nothing writes no row. Soft delete and restore show up as updates to `deleted_at`.
 - **Cascades are logged too.** Before a household, guest, or event is deleted, the callback reads the rows Postgres will remove with it (guests, answers, invites, photos) and logs each as a delete, with its household.
-- **Not recorded:** bulk `update()`/`delete()` statements, raw SQL, `psql` fixes, and data migrations. Code that changes guest data on purpose goes through ORM objects.
+- **Not recorded:** bulk `update()`/`delete()` statements, raw SQL, `psql` fixes, and data migrations. Code that changes guest data on purpose goes through ORM objects. Also not recorded: `photo.reviewed_by` being set to null when an admin user is deleted, since the admin tables aren't tracked.
 - Old and new values are read from the database, so they're exactly what was stored. Timestamps in `changes` are UTC ISO strings.
 - The backend names the actor on the session with `wedding.audit.set_audit_actor()`. Sessions are per request, so it never carries over. With none set, the row says `system` (the seed, scripts).
 - There's no foreign key to the changed row or the household, so rows outlive what they describe until an erasure purges them. Nothing is purged automatically.
@@ -245,7 +245,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 | an event | its `rsvp_response` and `event_invitee` rows |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
 
-Erasing a household also deletes its `audit_log` rows: those with its `household_id`, and those naming any guest the log has recorded for it, including guests deleted earlier. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
+Erasing a household also deletes its `audit_log` rows: those with its `household_id`, and those with no household that name any guest the log has recorded for it, including guests deleted earlier. A guest who moved to another household keeps their history there. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
 
 ## Personal data
 

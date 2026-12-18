@@ -48,8 +48,9 @@ def erase_household(session: Session, household_id: int) -> None:
     """Permanently delete a household and every audit row about it, for an erasure request.
 
     The delete goes through the ORM, so the callbacks log it and everything it cascades to.
-    The purge then removes rows with the household's `household_id`, or naming any guest the
-    log has ever recorded for it, including guests deleted earlier.
+    The purge then removes rows with the household's `household_id`, and rows with no household
+    that name any guest the log has ever recorded for it. A guest who moved to another household
+    keeps their history there.
 
     Only the database: deleting the household's photos from R2 comes first, in the caller.
     Doesn't commit, so the caller decides.
@@ -65,8 +66,9 @@ def erase_household(session: Session, household_id: int) -> None:
             "  where table_name = 'guest' and household_id = :h"
             ") "
             "delete from audit_log where household_id = :h"
-            " or (table_name = 'guest' and (row_pk ->> 'id')::int in (select id from guests))"
-            " or (row_pk ->> 'guest_id')::int in (select id from guests)"
+            " or (household_id is null and ("
+            "  (table_name = 'guest' and (row_pk ->> 'id')::int in (select id from guests))"
+            "  or (row_pk ->> 'guest_id')::int in (select id from guests)))"
         ),
         {"h": household_id},
     )
@@ -82,9 +84,14 @@ def _json(value: Any) -> Any:
     return value
 
 
-def _rows(connection: Connection, table: Table, where: dict[str, Any]) -> list[dict[str, Any]]:
+def _rows(
+    connection: Connection, table: Table, where: dict[str, Any], *, lock: bool = False
+) -> list[dict[str, Any]]:
     condition = [table.c[column] == value for column, value in where.items()]
-    result = connection.execute(select(table).where(*condition)).mappings()
+    statement = select(table).where(*condition)
+    if lock:
+        statement = statement.with_for_update()
+    result = connection.execute(statement).mappings()
     return [{key: _json(value) for key, value in row.items()} for row in result]
 
 
@@ -128,11 +135,18 @@ def _tracked(session_objects) -> list[tuple[Table, Any]]:
     return [(type(obj).__table__, obj) for obj in session_objects if isinstance(obj, TRACKED)]
 
 
-def _identity(obj: Any) -> dict[str, Any]:
-    """The object's primary key, read from its attributes (new objects have no identity yet)."""
+def _current_key(obj: Any) -> dict[str, Any]:
+    """The object's primary key as its attributes hold it now (new objects have no identity)."""
     mapper = inspect(obj).mapper
     values = mapper.primary_key_from_instance(obj)
     return {column.name: value for column, value in zip(mapper.primary_key, values, strict=True)}
+
+
+def _loaded_key(obj: Any) -> dict[str, Any]:
+    """The primary key the object was loaded with, which is the row's key until the flush."""
+    state = inspect(obj)
+    columns = state.mapper.primary_key
+    return {column.name: value for column, value in zip(columns, state.identity, strict=True)}
 
 
 def _cascaded(
@@ -140,11 +154,13 @@ def _cascaded(
 ) -> list[tuple[Table, dict[str, Any], int | None]]:
     """Rows Postgres will delete along with `row`, each with its household.
 
-    Read before the delete, so an answer or invite still finds its guest's household.
+    Read before the delete, so an answer or invite still finds its guest's household. The
+    parent is already locked, so no new child can be added before Postgres removes them; the
+    children are locked too, since a guest is itself a parent of answers and invites.
     """
     found = []
     for child, foreign_key in CASCADES.get(table.name, []):
-        for child_row in _rows(connection, child, {foreign_key: row["id"]}):
+        for child_row in _rows(connection, child, {foreign_key: row["id"]}, lock=True):
             child_household = household_id
             if child_household is None:  # under an event: each answer has its own household
                 child_household = _household(connection, child, child_row)
@@ -156,17 +172,31 @@ def _cascaded(
 @event.listens_for(OrmSession, "before_flush")
 def _before_flush(session: OrmSession, flush_context, instances) -> None:
     """Read updated and deleted rows while they still hold their old values."""
+    tracked_changes = [*_tracked(session.new), *_tracked(session.dirty), *_tracked(session.deleted)]
+    if instances is not None and tracked_changes:
+        # The callbacks log everything pending in the session, not a chosen subset. SQLAlchemy
+        # has deprecated `Session.flush(objects)` anyway.
+        raise NotImplementedError("Partial flushes of audited rows aren't supported.")
+
     connection = session.connection()
-    pending = session.info.setdefault(PENDING_KEY, {"updates": [], "deletes": []})
-    seen = {(entry["table_name"], str(entry["row_pk"])) for entry in pending["deletes"]}
+    # A fresh queue for every flush, so one that failed leaves nothing behind.
+    pending: dict[str, list] = {"updates": [], "deletes": []}
+    session.info[PENDING_KEY] = pending
+    seen: set[tuple[str, str]] = set()
 
     for table, obj in _tracked(session.dirty):
         if session.is_modified(obj, include_collections=False):
-            [old] = _rows(connection, table, _identity(obj))
-            pending["updates"].append((table, old, _household(connection, table, old)))
+            old_rows = _rows(connection, table, _loaded_key(obj))
+            if old_rows:  # gone already: the update will fail on its own
+                [old] = old_rows
+                household_id = _household(connection, table, old)
+                pending["updates"].append((table, old, _current_key(obj), household_id))
 
     for table, obj in _tracked(session.deleted):
-        [old] = _rows(connection, table, _identity(obj))
+        old_rows = _rows(connection, table, _loaded_key(obj), lock=True)
+        if not old_rows:  # removed earlier, e.g. by a cascade: nothing left to delete
+            continue
+        [old] = old_rows
         household_id = _household(connection, table, old)
         for row_table, row, row_household in [
             (table, old, household_id),
@@ -180,6 +210,11 @@ def _before_flush(session: OrmSession, flush_context, instances) -> None:
                 )
 
 
+@event.listens_for(OrmSession, "after_soft_rollback")
+def _after_rollback(session: OrmSession, previous_transaction) -> None:
+    session.info.pop(PENDING_KEY, None)
+
+
 @event.listens_for(OrmSession, "after_flush")
 def _after_flush(session: OrmSession, flush_context) -> None:
     """Log inserts (now that they have keys), the updates that changed something, and deletes."""
@@ -188,13 +223,13 @@ def _after_flush(session: OrmSession, flush_context) -> None:
     entries = []
 
     for table, obj in _tracked(session.new):
-        [row] = _rows(connection, table, _identity(obj))
+        [row] = _rows(connection, table, _current_key(obj))
         entries.append(
             _entry(session, table, row, "insert", row, _household(connection, table, row))
         )
 
-    for table, old, household_id in pending["updates"]:
-        [new] = _rows(connection, table, _primary_key(table, old))
+    for table, old, new_key, household_id in pending["updates"]:
+        [new] = _rows(connection, table, new_key)
         diff = {key: [old[key], new[key]] for key in new if old[key] != new[key]}
         if diff:
             entries.append(_entry(session, table, new, "update", diff, household_id))
