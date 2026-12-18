@@ -23,6 +23,7 @@ erDiagram
 - **rsvp_response** holds one answer per guest per event.
 - **photo** is a guest upload stored in R2.
 - **admin_user** and **admin_session** are the two admin accounts and their logins (D2).
+- **audit_log** records every change to the guest-data tables (D15). It's polymorphic, so it isn't in the diagram.
 
 There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer change their answers.
 
@@ -116,7 +117,7 @@ A possible day-after event is just another row, added if it happens. `allows_may
 | `event_id` | int | PK, FK → `event.id` | |
 | `status` | enum | required | **PII.** `'yes'`, `'no'`, or `'maybe'`. |
 
-Changing an answer overwrites it. There's no history table. The household's `rsvp_first_submitted_at` and `rsvp_updated_at` show when it last changed.
+Changing an answer overwrites it. The old and new answers are kept in [`audit_log`](#audit_log), and the household's `rsvp_first_submitted_at` and `rsvp_updated_at` show when it last changed.
 
 ### photo
 
@@ -151,6 +152,28 @@ Size limits and storage rules for photos belong to the photo-uploads spec.
 | `admin_user_id` | int | required, FK → `admin_user.id`, `ON DELETE CASCADE` | |
 | `created_at` | timestamptz | required, default `now()` | |
 | `expires_at` | timestamptz | required | |
+
+### audit_log
+
+One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, or `photo` (D15). The admin tables aren't tracked. Admins read it by querying the database. There's no dashboard view yet.
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | bigint | PK | |
+| `occurred_at` | timestamptz | required, default `now()` | The transaction's time. |
+| `table_name` | text | required | The changed table. |
+| `row_pk` | jsonb | required | The changed row's key: `{"id": 3}`, or `{"guest_id": 1, "event_id": 2}` for the two composite-key tables. |
+| `action` | enum | required | `'insert'`, `'update'`, or `'delete'`. |
+| `actor` | text | required | `'system'`, `'admin:<id>'`, or `'household:<id>'`. Never a name. |
+| `household_id` | int | indexed, no FK | The household the change belongs to, so an erasure can purge it. Null for events. |
+| `changes` | jsonb | required | **PII.** The full row for an insert or delete. `{field: [old, new]}` for the changed fields of an update. |
+
+- SQLAlchemy session callbacks in `wedding.audit` write the rows, in the same transaction as the change. Any change made through ORM objects is recorded. An update that changes nothing writes no row. Soft delete and restore show up as updates to `deleted_at`.
+- **Cascades are logged too.** Before a household, guest, or event is deleted, the callback reads the rows Postgres will remove with it (guests, answers, invites, photos) and logs each as a delete, with its household.
+- **Not recorded:** bulk `update()`/`delete()` statements, raw SQL, `psql` fixes, and data migrations. Code that changes guest data on purpose goes through ORM objects. Also not recorded: `photo.reviewed_by` being set to null when an admin user is deleted, since the admin tables aren't tracked.
+- Old and new values are read from the database, so they're exactly what was stored. Timestamps in `changes` are UTC ISO strings.
+- The backend names the actor on the session with `wedding.audit.set_audit_actor()`. Sessions are per request, so it never carries over. With none set, the row says `system` (the seed, scripts).
+- There's no foreign key to the changed row or the household, so rows outlive what they describe until an erasure purges them. Nothing is purged automatically.
 
 ## How guests get in
 
@@ -222,6 +245,8 @@ The database can't express these, so the API enforces them. Each one needs a tes
 | an event | its `rsvp_response` and `event_invitee` rows |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
 
+Erasing a household also deletes its `audit_log` rows: those with its `household_id`; every row naming one of its current guests, wherever it was logged, since they are the people being erased; and rows with no household naming any guest the log has recorded for it, including guests deleted earlier. A guest who moved out to another household earlier keeps their history there. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
+
 ## Personal data
 
 Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, seed data, or anything in the repo.
@@ -233,6 +258,7 @@ Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, s
 | rsvp_response | `status` (it reveals who's coming) |
 | photo | `r2_key` and the photo it points to |
 | admin_user | `email` |
+| audit_log | `changes` (copies of any of the above) |
 
 ## Deferred
 

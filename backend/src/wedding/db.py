@@ -4,6 +4,7 @@ from functools import lru_cache
 from sqlalchemy import Engine
 from sqlmodel import Session, create_engine
 
+import wedding.audit  # noqa: F401  (registers the audit log callbacks on every Session)
 from wedding.settings import get_settings
 
 

@@ -193,6 +193,25 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D15: Audit log written by SQLAlchemy callbacks, with values (2026-12-18)
+
+**Context:** An RSVP change overwrote the old answer, and nothing recorded who changed a household, guest, or event or what it was before. Soft delete (D10) shows whether a row is removed, but not who changed what or when. The couple wants that history, for example to see an answer switch from yes to no after the headcount went to the caterer (#33).
+
+**Decision:**
+- One polymorphic `audit_log` table records every insert, update, and delete on `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, and `photo`, with the values: the full row for an insert or delete, and `{field: [old, new]}` for an update.
+- SQLAlchemy session callbacks (`wedding.audit`) write it, in the same transaction as the change. Before a household, guest, or event is deleted, they also log the rows Postgres will remove by cascade.
+- The backend names who made the change on the session (`set_audit_actor`), limited to `system`, `admin:<id>`, or `household:<id>`.
+- Each row carries the `household_id` it belongs to, with no foreign key. An erasure request deletes the household through the ORM, then purges its audit rows, every row about its current guests (wherever they were logged), and ownerless rows about any guest it ever had (`erase_household`). A guest who moved out earlier keeps their history in their new household.
+- Rows are kept until an erasure request. Admins read it by query for now.
+- **Accepted gaps:** bulk `update()`/`delete()` statements, raw SQL, and manual fixes aren't logged. Code that changes guest data goes through ORM objects. Deleting an admin user clears `photo.reviewed_by` unlogged.
+- Rows read for a delete are locked first (`SELECT … FOR UPDATE`), so an answer added concurrently can't be removed by the cascade unlogged. A partial flush (`Session.flush(objects)`, deprecated by SQLAlchemy) of audited rows is refused.
+
+**Why:** The logic stays in Python, where it's readable and the actor and household are easy to get. Logging cascades explicitly keeps the answer history complete, which a plain callback would miss, since Postgres deletes those rows without the ORM seeing them. Reading old and new values from the database makes them exactly what was stored. Storing values is what makes the log useful, and it's admin-only. Keeping the actor to a role and an ID keeps names out of that column.
+
+**Rejected:** A Postgres trigger (built first in #33), which records every write including raw SQL, but puts the logic in plpgsql and needs a per-transaction setting for the actor; its cascade rows could also lose their household, which code review caught as an erasure gap. Logging only the names of changed fields, which loses the history the couple wants. Leaving cascaded rows unlogged. Auditing the admin tables, which would bury real changes under logins. A history table per tracked table, which is more schema for the same result.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
