@@ -34,9 +34,22 @@ DECLARE
     pk jsonb := '{}';
     pk_column text;
     diff jsonb;
+    row_data jsonb := coalesce(new_row, old_row);
+    household integer;
 BEGIN
+    -- The household the change belongs to, so an erasure can purge it. Null for events,
+    -- and for an answer or invite whose guest a cascade has already removed.
+    IF TG_TABLE_NAME = 'household' THEN
+        household := (row_data ->> 'id')::integer;
+    ELSIF row_data ? 'household_id' THEN
+        household := (row_data ->> 'household_id')::integer;
+    ELSIF row_data ? 'guest_id' THEN
+        SELECT g.household_id INTO household FROM guest g
+        WHERE g.id = (row_data ->> 'guest_id')::integer;
+    END IF;
+
     FOREACH pk_column IN ARRAY TG_ARGV LOOP
-        pk := pk || jsonb_build_object(pk_column, coalesce(new_row, old_row) -> pk_column);
+        pk := pk || jsonb_build_object(pk_column, row_data -> pk_column);
     END LOOP;
 
     IF TG_OP = 'INSERT' THEN
@@ -55,8 +68,8 @@ BEGIN
         END IF;
     END IF;
 
-    INSERT INTO audit_log (table_name, row_pk, action, actor, changes)
-    VALUES (TG_TABLE_NAME, pk, lower(TG_OP), 'system', diff);
+    INSERT INTO audit_log (table_name, row_pk, action, actor, household_id, changes)
+    VALUES (TG_TABLE_NAME, pk, lower(TG_OP), 'system', household, diff);
     RETURN NULL;
 END
 $$

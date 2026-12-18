@@ -155,3 +155,23 @@ def test_logged_timestamps_are_utc_whatever_the_session_time_zone(conn):
     assert audit_rows(conn, "guest")[-1].changes == {
         "deleted_at": [None, "2027-01-01T00:00:00+00:00"]
     }
+
+
+def owning_household(conn, table: str, pk: dict) -> int | None:
+    if table == "household":
+        return pk["id"]
+    if table in ("guest", "photo"):
+        return current_row(conn, table, pk)["household_id"]
+    if table in ("rsvp_response", "event_invitee"):
+        return current_row(conn, "guest", {"id": pk["guest_id"]})["household_id"]
+    return None
+
+
+@pytest.mark.parametrize("table", TRACKED)
+def test_each_row_records_its_household(conn, table):
+    pk = TRACKED[table](conn)
+    expected = owning_household(conn, table, pk)
+    assert (expected is None) == (table == "event")
+
+    [row] = audit_rows(conn, table)
+    assert row.household_id == expected
