@@ -47,22 +47,28 @@ def set_audit_actor(session: Session, actor: str) -> None:
 def erase_household(session: Session, household_id: int) -> None:
     """Permanently delete a household and every audit row about it, for an erasure request.
 
+    The delete goes through the ORM, so the callbacks log it and everything it cascades to.
+    The purge then removes rows with the household's `household_id`, or naming any guest the
+    log has ever recorded for it, including guests deleted earlier.
+
     Only the database: deleting the household's photos from R2 comes first, in the caller.
     Doesn't commit, so the caller decides.
     """
-    guests = list(
-        session.execute(
-            text("select id from guest where household_id = :h"), {"h": household_id}
-        ).scalars()
-    )
-    session.execute(text("delete from household where id = :h"), {"h": household_id})
+    household = session.get(Household, household_id)
+    if household is not None:
+        session.delete(household)
+        session.flush()
     session.execute(
         text(
+            "with guests as ("
+            "  select (row_pk ->> 'id')::int as id from audit_log"
+            "  where table_name = 'guest' and household_id = :h"
+            ") "
             "delete from audit_log where household_id = :h"
-            " or (table_name = 'guest' and (row_pk ->> 'id')::int = any(:g))"
-            " or (row_pk ->> 'guest_id')::int = any(:g)"
+            " or (table_name = 'guest' and (row_pk ->> 'id')::int in (select id from guests))"
+            " or (row_pk ->> 'guest_id')::int in (select id from guests)"
         ),
-        {"h": household_id, "g": guests},
+        {"h": household_id},
     )
 
 

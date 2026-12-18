@@ -6,7 +6,7 @@ from sqlmodel import Session
 from test_audit_log import new_event, new_guest, new_household
 
 from wedding.audit import erase_household, set_audit_actor
-from wedding.models import Audience, EventInvitee, Photo, RsvpResponse, RsvpStatus
+from wedding.models import Audience, EventInvitee, Guest, Photo, RsvpResponse, RsvpStatus
 
 
 @pytest.fixture
@@ -133,3 +133,22 @@ def test_erasing_does_not_commit_on_its_own(engine):
 
     with Session(engine) as session:
         assert audit_rows_for(session, household_id, []) == 1
+
+
+def test_erasing_a_household_also_purges_a_guest_deleted_earlier(engine):
+    # Code review finding: a guest deleted on their own used to leave their answer and invite
+    # history behind, with no household, out of reach of a later erasure.
+    with Session(engine) as session:
+        event_id = new_event(session).id
+        invited_event_id = new_event(session, name="Rehearsal", audience=Audience.invited).id
+        household_id = add_household_with_everything(session, event_id, invited_event_id)
+        guests = guest_ids(session, household_id)
+        session.delete(session.get(Guest, guests[0]))
+        session.commit()
+
+    with Session(engine) as session:
+        erase_household(session, household_id)
+        session.commit()
+
+    with Session(engine) as session:
+        assert audit_rows_for(session, household_id, guests) == 0
