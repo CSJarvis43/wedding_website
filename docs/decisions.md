@@ -169,6 +169,18 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D13: Enums are text columns with CHECK constraints (2026-12-18)
+
+**Context:** `docs/data-model.md` allows either Postgres enums or `CHECK` constraints for `event.audience`, `rsvp_response.status`, and `photo.status`. The first migration (#26) has to pick one.
+
+**Decision:** Each is a `text` column limited to its values by a named `CHECK` constraint (`ck_<table>_<column>_valid`), mirrored by a Python `StrEnum` in the model.
+
+**Why:** Adding a value later (a fourth RSVP answer, another photo status) is a one-line constraint change in a migration. Postgres enums need `ALTER TYPE`, which is awkward to run inside a migration transaction and to downgrade. The constraint is explicit in the migration, so there is no hidden type to keep in sync.
+
+**Rejected:** Native Postgres enums (harder to alter and downgrade). SQLAlchemy's `Enum(native_enum=False, create_constraint=True)`, which made Alembic autogenerate emit each constraint twice.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)

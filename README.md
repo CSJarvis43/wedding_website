@@ -51,6 +51,8 @@ uv run ruff check .
 uv run ruff format .
 ```
 
+Database tests run against a real Postgres, so start the `db` service first (`docker compose up -d db`) and set `TEST_DATABASE_URL` in `.env` (see `.env.example`). The tests create the `wedding_test` database themselves and wipe it before each test. They refuse any database whose name doesn't end in `_test`, so your dev data is never touched.
+
 Frontend (from `frontend/`):
 
 ```bash
@@ -65,4 +67,12 @@ pnpm typecheck
 ```bash
 docker compose exec backend alembic revision --autogenerate -m "describe change"
 docker compose exec backend alembic upgrade head
+```
+
+## Seed data
+
+To fill the local database with fake households, guests, events, and answers (development only, safe to re-run, refuses to run when `APP_ENV=production`):
+
+```bash
+docker compose exec backend python -m wedding.seed
 ```
