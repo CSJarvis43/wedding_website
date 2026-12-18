@@ -21,13 +21,53 @@ depends_on: str | Sequence[str] | None = None
 
 # Hand-written: Alembic autogenerate doesn't see functions or triggers. If this file is ever
 # regenerated, re-add the op.execute() calls in upgrade() and downgrade().
+# One generic function, attached to each tracked table by an AFTER row trigger whose
+# arguments name that table's primary-key columns, e.g. audit_row('guest_id', 'event_id').
 AUDIT_ROW_FUNCTION = """
 CREATE FUNCTION audit_row() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    old_row jsonb := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) END;
+    new_row jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
+    pk jsonb := '{}';
+    pk_column text;
+    diff jsonb;
 BEGIN
+    FOREACH pk_column IN ARRAY TG_ARGV LOOP
+        pk := pk || jsonb_build_object(pk_column, coalesce(new_row, old_row) -> pk_column);
+    END LOOP;
+
+    IF TG_OP = 'INSERT' THEN
+        diff := new_row;
+    ELSIF TG_OP = 'DELETE' THEN
+        diff := old_row;
+    ELSE
+        RETURN NULL;
+    END IF;
+
+    INSERT INTO audit_log (table_name, row_pk, action, actor, changes)
+    VALUES (TG_TABLE_NAME, pk, lower(TG_OP), 'system', diff);
     RETURN NULL;
 END
 $$
 """
+
+# Table -> its primary-key columns.
+TRACKED_TABLES = {
+    "household": ("id",),
+    "guest": ("id",),
+    "event": ("id",),
+    "event_invitee": ("event_id", "guest_id"),
+    "rsvp_response": ("guest_id", "event_id"),
+    "photo": ("id",),
+}
+
+
+def audit_trigger(table: str, pk_columns: tuple[str, ...]) -> str:
+    arguments = ", ".join(f"'{column}'" for column in pk_columns)
+    return (
+        f"CREATE TRIGGER audit_row AFTER INSERT OR UPDATE OR DELETE ON {table} "
+        f"FOR EACH ROW EXECUTE FUNCTION audit_row({arguments})"
+    )
 
 
 def upgrade() -> None:
@@ -54,10 +94,14 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_audit_log_household_id"), "audit_log", ["household_id"], unique=False)
     op.execute(AUDIT_ROW_FUNCTION)
+    for table, pk_columns in TRACKED_TABLES.items():
+        op.execute(audit_trigger(table, pk_columns))
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    for table in TRACKED_TABLES:
+        op.execute(f"DROP TRIGGER audit_row ON {table}")
     op.execute("DROP FUNCTION audit_row()")
     op.drop_index(op.f("ix_audit_log_household_id"), table_name="audit_log")
     op.drop_table("audit_log")
