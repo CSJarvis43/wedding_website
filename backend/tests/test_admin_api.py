@@ -374,3 +374,22 @@ def test_logins_beyond_6_concurrent_password_checks_get_503_and_do_not_count(
             auth.password_check_slots.release()
 
     assert login(client).status_code == 204  # the 503s used none of the 5 allowed failures
+
+
+# Login input
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"email": "a" * 250 + "@example.com", "password": PASSWORD},  # over 254
+        {"email": EMAIL, "password": "x" * 1025},
+        {"email": "a\u0000b@example.com", "password": PASSWORD},  # NUL byte
+        {"email": "not-an-email", "password": PASSWORD},
+    ],
+)
+def test_oversized_or_malformed_login_input_is_rejected_with_422(client, admin, clock, body):
+    response = client.post("/api/admin/login", json=body)
+
+    assert response.status_code == 422
+    assert len(login_limiter) == 0  # rejected before the limiter stores anything

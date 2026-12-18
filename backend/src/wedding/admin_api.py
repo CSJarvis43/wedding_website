@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
 from wedding.auth import (
@@ -27,8 +27,10 @@ CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    # Bounded, and the email shaped like one (no control characters such as NUL), so oversized
+    # or malformed input is a 422 before it reaches argon2, the database, or the rate limiter.
+    email: str = Field(max_length=254, pattern=r"^\s*[^\s@\x00-\x1f]+@[^\s@\x00-\x1f]+\s*$")
+    password: str = Field(max_length=1024)
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
