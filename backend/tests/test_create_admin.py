@@ -15,7 +15,7 @@ def answer_prompts(monkeypatch, *answers: str) -> None:
 
 
 def admins(conn) -> list[tuple[str, str]]:
-    return list(conn.execute(text("select email, password_hash from admin_user")).tuples())
+    return [tuple(row) for row in conn.execute(text("select email, password_hash from admin_user"))]
 
 
 def test_creates_an_admin_with_a_lowercase_email_and_a_hashed_password(conn, monkeypatch):
