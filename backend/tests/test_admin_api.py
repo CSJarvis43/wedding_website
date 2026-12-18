@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
+from wedding import admin_api
 from wedding.auth import hash_password, hash_token, login_limiter, require_admin
 from wedding.db import get_session
 from wedding.main import app
@@ -297,3 +298,47 @@ def test_household_list_shows_non_removed_households_with_guest_counts_and_addre
         },
         {"id": ids["roe"], "display_name": "Richard Roe", "guest_count": 0, "has_address": False},
     ]
+
+
+def test_a_new_window_after_expiry_allows_exactly_5_failures(client, admin, clock):
+    for _ in range(5):
+        login(client, password="not the password")
+    clock.now += 15 * 60
+
+    for _ in range(5):
+        assert login(client, password="not the password").status_code == 401
+
+    assert login(client).status_code == 429
+
+
+def test_the_failure_slot_is_taken_before_the_password_is_checked(
+    client, admin, clock, monkeypatch
+):
+    # Concurrent requests must not all pass the limit while argon2 runs: by the time a
+    # password is checked, its attempt already counts.
+    seen: list[bool] = []
+
+    def slow_authenticate(session, email, password):
+        seen.append(login_limiter.is_blocked(email, "testclient"))
+        return None
+
+    monkeypatch.setattr(admin_api, "authenticate", slow_authenticate)
+    for _ in range(5):
+        login(client, password="not the password")
+
+    assert seen == [False, False, False, False, True]
+
+
+def test_expired_entries_are_swept_so_the_limiter_does_not_grow(client, admin, clock):
+    for n in range(50):
+        login(client, email=f"nobody{n}@example.com")
+    clock.now += 15 * 60
+
+    login(client, email="someone-new@example.com")
+
+    assert len(login_limiter) == 2  # the new email and this client's IP
+
+
+def test_successful_logins_do_not_count_toward_the_limit(client, admin, clock):
+    for _ in range(6):
+        assert login(client).status_code == 204

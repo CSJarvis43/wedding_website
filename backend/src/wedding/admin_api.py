@@ -34,14 +34,15 @@ class LoginRequest(BaseModel):
 def login(body: LoginRequest, request: Request, session: DbSession, response: Response) -> None:
     email = normalize_email(body.email)
     ip = request.client.host if request.client else "unknown"
-    if login_limiter.is_blocked(email, ip):
+    # Take the failure slot before the slow password check, so parallel guesses all count.
+    if not login_limiter.try_reserve(email, ip):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again later."
         )
     admin = authenticate(session, email, body.password)
     if admin is None:
-        login_limiter.record_failure(email, ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    login_limiter.refund(email, ip)
     token = create_session(session, admin)
     session.commit()
     response.set_cookie(

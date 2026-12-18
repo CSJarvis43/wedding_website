@@ -6,6 +6,7 @@ leaked database can't be replayed as a login.
 
 import hashlib
 import secrets
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -112,10 +113,12 @@ def admin_for_token(session: Session, token: str) -> AdminUser | None:
 
 
 class LoginRateLimiter:
-    """Counts failed logins per email and per client IP in fixed windows.
+    """Limits failed logins per email and per client IP in fixed windows.
 
-    In memory: right for a single web instance, and a restart clears it. Only failures count,
-    and a success doesn't reset the IP's count.
+    In memory: right for a single web instance, and a restart clears it. Each attempt takes a
+    failure slot *before* its password is checked (`try_reserve`), under a lock, so parallel
+    requests can't all slip past the limit while argon2 runs. A successful login gives its slot
+    back (`refund`), so only failures count.
     """
 
     WINDOW_SECONDS = 15 * 60
@@ -124,28 +127,55 @@ class LoginRateLimiter:
 
     def __init__(self) -> None:
         self.clock = time.monotonic
+        self._lock = threading.Lock()
         self._windows: dict[str, tuple[float, int]] = {}  # key -> (window start, failures)
 
+    def __len__(self) -> int:
+        return len(self._windows)
+
     def reset(self) -> None:
-        self._windows.clear()
+        with self._lock:
+            self._windows.clear()
 
     def is_blocked(self, email: str, ip: str) -> bool:
-        return (
-            self._failures(f"email:{email}") >= self.MAX_FAILURES_PER_EMAIL
-            or self._failures(f"ip:{ip}") >= self.MAX_FAILURES_PER_IP
-        )
+        with self._lock:
+            return self._blocked(self._keys(email, ip))
 
-    def record_failure(self, email: str, ip: str) -> None:
-        for key in (f"email:{email}", f"ip:{ip}"):
-            start, _ = self._windows.get(key, (self.clock(), 0))
-            self._windows[key] = (start, self._failures(key) + 1)
+    def try_reserve(self, email: str, ip: str) -> bool:
+        """Count an attempt as a failure up front. False (and nothing counted) if blocked."""
+        keys = self._keys(email, ip)
+        with self._lock:
+            self._sweep()
+            if self._blocked(keys):
+                return False
+            now = self.clock()
+            for key in keys:
+                start, failures = self._windows.get(key, (now, 0))
+                self._windows[key] = (start, failures + 1)
+            return True
 
-    def _failures(self, key: str) -> int:
-        start, failures = self._windows.get(key, (0.0, 0))
-        if self.clock() - start >= self.WINDOW_SECONDS:
-            self._windows.pop(key, None)
-            return 0
-        return failures
+    def refund(self, email: str, ip: str) -> None:
+        """Give back a slot taken by `try_reserve`, after the login succeeded."""
+        with self._lock:
+            for key in self._keys(email, ip):
+                if key in self._windows:
+                    start, failures = self._windows[key]
+                    self._windows[key] = (start, max(failures - 1, 0))
+
+    def _keys(self, email: str, ip: str) -> dict[str, int]:
+        return {f"email:{email}": self.MAX_FAILURES_PER_EMAIL, f"ip:{ip}": self.MAX_FAILURES_PER_IP}
+
+    def _blocked(self, keys: dict[str, int]) -> bool:
+        self._sweep()
+        return any(self._windows.get(key, (0.0, 0))[1] >= limit for key, limit in keys.items())
+
+    def _sweep(self) -> None:
+        # Drop expired windows, so failures with ever-new emails can't grow memory forever.
+        now = self.clock()
+        for key in [
+            k for k, (start, _) in self._windows.items() if now - start >= self.WINDOW_SECONDS
+        ]:
+            del self._windows[key]
 
 
 login_limiter = LoginRateLimiter()
