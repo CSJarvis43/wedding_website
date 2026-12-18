@@ -5,12 +5,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import pytest
+from argon2 import PasswordHasher
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
-from wedding import admin_api
+from wedding import admin_api, auth
 from wedding.auth import hash_password, hash_token, login_limiter, require_admin
 from wedding.db import get_session
 from wedding.main import app
@@ -342,3 +343,34 @@ def test_expired_entries_are_swept_so_the_limiter_does_not_grow(client, admin, c
 def test_successful_logins_do_not_count_toward_the_limit(client, admin, clock):
     for _ in range(6):
         assert login(client).status_code == 204
+
+
+# Password-check load
+
+
+def test_an_old_parameter_hash_is_upgraded_on_login(client, engine):
+    with Session(engine) as session:
+        session.add(AdminUser(email=EMAIL, password_hash=PasswordHasher().hash(PASSWORD)))
+        session.commit()
+
+    assert login(client).status_code == 204
+
+    with Session(engine) as session:
+        stored = session.exec(select(AdminUser)).one().password_hash
+    assert "$m=19456,t=2,p=1$" in stored
+
+
+def test_logins_beyond_6_concurrent_password_checks_get_503_and_do_not_count(
+    client, admin, monkeypatch
+):
+    monkeypatch.setattr(auth, "PASSWORD_CHECK_WAIT_SECONDS", 0)
+    for _ in range(auth.MAX_CONCURRENT_PASSWORD_CHECKS):
+        assert auth.password_check_slots.acquire(blocking=False)
+    try:
+        for _ in range(6):
+            assert login(client, password="not the password").status_code == 503
+    finally:
+        for _ in range(auth.MAX_CONCURRENT_PASSWORD_CHECKS):
+            auth.password_check_slots.release()
+
+    assert login(client).status_code == 204  # the 503s used none of the 5 allowed failures

@@ -9,6 +9,7 @@ from sqlmodel import Session, col, func, select
 from wedding.auth import (
     SESSION_COOKIE,
     SESSION_LIFETIME,
+    PasswordCheckBusy,
     authenticate,
     create_session,
     delete_session,
@@ -39,7 +40,13 @@ def login(body: LoginRequest, request: Request, session: DbSession, response: Re
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again later."
         )
-    admin = authenticate(session, email, body.password)
+    try:
+        admin = authenticate(session, email, body.password)
+    except PasswordCheckBusy:
+        login_limiter.refund(email, ip)  # the password was never checked
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy. Try again shortly."
+        ) from None
     if admin is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     login_limiter.refund(email, ip)

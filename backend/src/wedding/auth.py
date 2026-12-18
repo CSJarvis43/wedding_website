@@ -23,10 +23,22 @@ from wedding.models import AdminSession, AdminUser
 SESSION_COOKIE = "admin_session"
 SESSION_LIFETIME = timedelta(days=14)
 
-_hasher = PasswordHasher()  # argon2id with the library's recommended parameters
+# argon2id with OWASP's profile (m=19 MiB, t=2, p=1), not the library's 64 MiB default, so
+# concurrent logins can't exhaust a small instance's memory. Older hashes are upgraded on login.
+_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 # Verified against when the email is unknown, so a response's timing doesn't reveal which
 # emails belong to admins.
 _DUMMY_HASH = _hasher.hash("not-a-real-password")
+
+# At most this many password checks run at once (about 19 MiB each). A login that can't get a
+# slot within the wait is turned away with 503 rather than queueing without limit.
+MAX_CONCURRENT_PASSWORD_CHECKS = 6
+PASSWORD_CHECK_WAIT_SECONDS = 5.0
+password_check_slots = threading.BoundedSemaphore(MAX_CONCURRENT_PASSWORD_CHECKS)
+
+
+class PasswordCheckBusy(Exception):
+    """Every password-check slot stayed busy for the whole wait."""
 
 
 def hash_password(password: str) -> str:
@@ -45,12 +57,26 @@ def normalize_email(email: str) -> str:
 
 
 def authenticate(session: Session, email: str, password: str) -> AdminUser | None:
-    """The admin with this email and password, or None. Takes as long either way."""
+    """The admin with this email and password, or None. Takes as long either way.
+
+    Raises PasswordCheckBusy when no password-check slot frees up in time. A correct password
+    stored with older argon2 parameters is re-hashed (the caller commits).
+    """
     admin = session.exec(select(AdminUser).where(AdminUser.email == normalize_email(email))).first()
-    if admin is None:
-        verify_password(_DUMMY_HASH, password)
-        return None
-    return admin if verify_password(admin.password_hash, password) else None
+    if not password_check_slots.acquire(timeout=PASSWORD_CHECK_WAIT_SECONDS):
+        raise PasswordCheckBusy
+    try:
+        if admin is None:
+            verify_password(_DUMMY_HASH, password)
+            return None
+        if not verify_password(admin.password_hash, password):
+            return None
+        if _hasher.check_needs_rehash(admin.password_hash):
+            admin.password_hash = hash_password(password)
+            session.add(admin)
+        return admin
+    finally:
+        password_check_slots.release()
 
 
 def hash_token(token: str) -> str:
