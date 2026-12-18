@@ -56,7 +56,17 @@ def hash_token(token: str) -> str:
 
 
 def create_session(session: Session, admin: AdminUser) -> str:
-    """Store a new session for `admin` and return the cookie token. Doesn't commit."""
+    """Store a new session for `admin`, clearing its expired ones, and return the cookie token.
+
+    Doesn't commit.
+    """
+    expired = session.exec(
+        select(AdminSession).where(
+            AdminSession.admin_user_id == admin.id, AdminSession.expires_at <= datetime.now(UTC)
+        )
+    )
+    for old in expired:
+        session.delete(old)
     token = secrets.token_urlsafe(32)
     session.add(
         AdminSession(
@@ -66,6 +76,13 @@ def create_session(session: Session, admin: AdminUser) -> str:
         )
     )
     return token
+
+
+def delete_session(session: Session, token: str) -> None:
+    """End the session for this cookie token, if there is one. Doesn't commit."""
+    stored = session.get(AdminSession, hash_token(token))
+    if stored is not None:
+        session.delete(stored)
 
 
 def require_admin(

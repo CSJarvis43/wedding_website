@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlmodel import Session
 
@@ -11,6 +11,7 @@ from wedding.auth import (
     SESSION_LIFETIME,
     authenticate,
     create_session,
+    delete_session,
     require_admin,
 )
 from wedding.db import get_session
@@ -42,6 +43,21 @@ def login(body: LoginRequest, session: DbSession, response: Response) -> None:
         secure=True,
         httponly=True,
         samesite="strict",
+    )
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(
+    session: DbSession,
+    response: Response,
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> None:
+    # Safe to repeat: logging out without a session still succeeds.
+    if token:
+        delete_session(session, token)
+        session.commit()
+    response.delete_cookie(
+        SESSION_COOKIE, path="/api", secure=True, httponly=True, samesite="strict"
     )
 
 

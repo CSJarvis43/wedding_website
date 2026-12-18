@@ -149,3 +149,33 @@ def test_changes_in_an_admin_request_are_logged_as_that_admin(migrated_database,
             select(AuditLog.actor).where(AuditLog.table_name == "household")
         ).all()
     assert actors == [f"admin:{admin.id}"]
+
+
+# Logout
+
+
+def test_logout_deletes_the_session_and_clears_the_cookie(client, admin, engine):
+    old_token = login(client).cookies["admin_session"]
+
+    response = client.post("/api/admin/logout")
+
+    assert response.status_code == 204
+    set_cookie = response.headers["set-cookie"].lower()
+    assert set_cookie.startswith('admin_session=""') or "max-age=0" in set_cookie
+    assert "path=/api" in set_cookie
+    assert sessions(engine) == []
+    client.cookies.set("admin_session", old_token)
+    assert client.get("/api/admin/me").status_code == 401
+
+
+def test_logout_without_a_session_is_still_204(client):
+    assert client.post("/api/admin/logout").status_code == 204
+
+
+def test_login_deletes_that_admins_expired_sessions(client, admin, engine):
+    store_session(engine, admin, "expired-token", datetime.now(UTC) - timedelta(days=1))
+
+    login(client)
+
+    assert hash_token("expired-token") not in {s.id for s in sessions(engine)}
+    assert len(sessions(engine)) == 1
