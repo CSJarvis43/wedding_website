@@ -30,7 +30,7 @@ There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer chang
 
 - **IDs** are auto-increment integers. Guests never reach a row by its ID, only through their link token or the household cookie, so a guessable ID exposes nothing.
 - **Timestamps** are `timestamptz`, stored in UTC.
-- **Enums** are Postgres enums or `CHECK` constraints limited to the listed values.
+- **Enums** are `text` columns limited to the listed values by a named `CHECK` constraint, not Postgres enums (D13).
 - **Soft delete:** `household`, `guest`, and `event` have a nullable `deleted_at`. A row with `deleted_at` set is *removed*. See [Removing things](#removing-things).
 - **Required** means `NOT NULL`. Fields not marked required are nullable.
 
@@ -63,7 +63,7 @@ There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer chang
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | int | PK | |
-| `household_id` | int | required, FK → `household.id` | |
+| `household_id` | int | required, FK → `household.id`, indexed | |
 | `first_name` | text | required | **PII.** Shown on the site. |
 | `last_name` | text | required | **PII.** |
 | `nickname` | text | | **PII.** One per guest, used only to search. Never shown to guests. Editable in the dashboard. |
@@ -123,7 +123,7 @@ Changing an answer overwrites it. There's no history table. The household's `rsv
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | int | PK | |
-| `household_id` | int | required, FK → `household.id` | The uploader. |
+| `household_id` | int | required, FK → `household.id`, indexed | The uploader. |
 | `r2_key` | text | required, unique | **PII** (it points to the photo). Object key in the private R2 bucket. |
 | `content_type` | text | required | |
 | `size_bytes` | bigint | required | |
@@ -139,7 +139,7 @@ Size limits and storage rules for photos belong to the photo-uploads spec.
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | int | PK | |
-| `email` | text | required, unique | Stored lowercased. |
+| `email` | text | required, unique, `CHECK email = lower(email)` | Stored lowercased; the database rejects anything else. |
 | `password_hash` | text | required | |
 | `created_at` | timestamptz | required, default `now()` | |
 

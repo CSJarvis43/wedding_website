@@ -41,6 +41,10 @@ docker compose down -v            # stop and delete the local database
 
 If startup fails with "port is already allocated", something else on your machine is using 3000, 8000, or 5432. Stop it, or change the host side of the port in `docker-compose.yml`.
 
+## Required settings
+
+Every key in `.env.example` is required, and the app and Alembic refuse to start without them. If you pulled a change that added a key (for example `RSVP_DEADLINE`, when guests can no longer change their RSVP), add it to your `.env` first, or `docker compose up` fails at the migration step.
+
 ## Tests, lint, format
 
 Backend (from `backend/`):
