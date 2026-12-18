@@ -25,6 +25,6 @@ class AdminSession(SQLModel, table=True):
     __tablename__ = "admin_session"
 
     id: str = Field(sa_type=Text, primary_key=True)
-    admin_user_id: int = Field(foreign_key="admin_user.id", ondelete="CASCADE")
+    admin_user_id: int = Field(foreign_key="admin_user.id", ondelete="CASCADE", index=True)
     created_at: datetime | None = Field(default=None, sa_column=now_column())
     expires_at: datetime = Field(sa_type=TIMESTAMPTZ)

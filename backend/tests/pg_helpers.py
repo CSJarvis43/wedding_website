@@ -55,6 +55,15 @@ def reset_schema(url: str) -> None:
 
 _tokens = itertools.count(1)
 
+# A complete, obviously fake address. Households hold all of it or none of it.
+FAKE_ADDRESS = {
+    "address_line1": "123 Example St",
+    "city": "Anytown",
+    "state": "NY",
+    "zip": "12345",
+    "address_submitted_at": "2027-01-01T00:00:00+00:00",
+}
+
 
 def _insert(conn: Connection, table: str, values: dict, *, returning_id: bool = True) -> int | None:
     columns = ", ".join(values)
@@ -73,7 +82,7 @@ def add_household(conn: Connection, **overrides) -> int:
         "household",
         {
             "display_name": "Jane Doe & John Smith",
-            "link_token": f"fake-token-{next(_tokens)}",
+            "link_token": f"fake-token-{next(_tokens):012d}",
         }
         | overrides,
     )

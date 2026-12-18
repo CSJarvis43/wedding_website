@@ -1,7 +1,9 @@
+import secrets
 from datetime import UTC, datetime
 
 import pytest
 from pg_helpers import (
+    FAKE_ADDRESS,
     add_admin_session,
     add_admin_user,
     add_event,
@@ -32,10 +34,10 @@ def test_household_defaults(conn):
 
 
 def test_duplicate_link_token_is_rejected(conn):
-    add_household(conn, link_token="fake-duplicate")
+    add_household(conn, link_token="fake-duplicate-link-token")
 
     with pytest.raises(IntegrityError):
-        add_household(conn, link_token="fake-duplicate")
+        add_household(conn, link_token="fake-duplicate-link-token")
 
 
 def test_link_token_and_display_name_are_required(conn):
@@ -52,29 +54,29 @@ def test_negative_plus_one_allowance_is_rejected(conn):
 
 @pytest.mark.parametrize("state", ["NY", "DC", "PR", "AA", "AE", "AP"])
 def test_valid_states_are_accepted(conn, state):
-    add_household(conn, state=state)
+    add_household(conn, **{**FAKE_ADDRESS, "state": state})
 
 
 @pytest.mark.parametrize("state", ["ZZ", "ny", "N"])
 def test_invalid_state_is_rejected(conn, state):
     with pytest.raises(IntegrityError):
-        add_household(conn, state=state)
+        add_household(conn, **{**FAKE_ADDRESS, "state": state})
 
 
 def test_state_longer_than_two_characters_is_rejected(conn):
     with pytest.raises(DataError):
-        add_household(conn, state="NYC")
+        add_household(conn, **{**FAKE_ADDRESS, "state": "NYC"})
 
 
 @pytest.mark.parametrize("zip_code", ["12345", "12345-6789"])
 def test_valid_zip_is_accepted(conn, zip_code):
-    add_household(conn, zip=zip_code)
+    add_household(conn, **{**FAKE_ADDRESS, "zip": zip_code})
 
 
 @pytest.mark.parametrize("zip_code", ["1234", "123456", "12345-678", "abcde", "12345 6789"])
 def test_invalid_zip_is_rejected(conn, zip_code):
     with pytest.raises(IntegrityError):
-        add_household(conn, zip=zip_code)
+        add_household(conn, **{**FAKE_ADDRESS, "zip": zip_code})
 
 
 def test_guest_defaults(conn):
@@ -319,3 +321,69 @@ def test_admin_session_needs_an_existing_admin_and_an_expiry(conn):
         add_admin_session(conn, 999_999)
     with pytest.raises(IntegrityError):
         add_admin_session(conn, admin_id, expires_at=None)
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["abcdefghijklmnopqrstuv", "ABC_def-123456789012345", "x" * 40, "seed-household-00000001"],
+)
+def test_valid_link_tokens_are_accepted(conn, token):
+    add_household(conn, link_token=token)
+
+
+def test_a_real_generated_link_token_is_accepted(conn):
+    for _ in range(50):
+        add_household(conn, link_token=secrets.token_urlsafe(16))
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["", "1", "short-token", "a" * 21, "has space in it 123456789", "slash/in/it/1234567890123"],
+)
+def test_weak_or_malformed_link_tokens_are_rejected(conn, token):
+    with pytest.raises(IntegrityError):
+        add_household(conn, link_token=token)
+
+
+def test_a_household_with_no_address_is_accepted(conn):
+    add_household(conn)
+
+
+def test_a_complete_address_is_accepted_and_line2_is_optional(conn):
+    add_household(conn, **FAKE_ADDRESS)
+    add_household(conn, **FAKE_ADDRESS, address_line2="Apt 4B")
+
+
+@pytest.mark.parametrize(
+    "missing", ["address_line1", "city", "state", "zip", "address_submitted_at"]
+)
+def test_a_partial_address_is_rejected(conn, missing):
+    with pytest.raises(IntegrityError):
+        add_household(conn, **{**FAKE_ADDRESS, missing: None})
+
+
+def test_an_address_line2_alone_is_rejected(conn):
+    with pytest.raises(IntegrityError):
+        add_household(conn, address_line2="Apt 4B")
+
+
+def test_a_submission_time_without_an_address_is_rejected(conn):
+    with pytest.raises(IntegrityError):
+        add_household(conn, address_submitted_at="2027-01-01T00:00:00+00:00")
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_photo_size_must_be_positive(conn, size):
+    with pytest.raises(IntegrityError):
+        add_photo(conn, add_household(conn), size_bytes=size)
+
+
+@pytest.mark.parametrize("content_type", ["image/jpeg", "image/png", "image/heic"])
+def test_image_content_types_are_accepted(conn, content_type):
+    add_photo(conn, add_household(conn), content_type=content_type)
+
+
+@pytest.mark.parametrize("content_type", ["application/pdf", "text/html", "", "images/png"])
+def test_non_image_content_types_are_rejected(conn, content_type):
+    with pytest.raises(IntegrityError):
+        add_photo(conn, add_household(conn), content_type=content_type)

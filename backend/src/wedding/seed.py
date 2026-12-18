@@ -39,7 +39,7 @@ ADDRESS = {
 
 
 def get_or_create_household(session: Session, number: int, display_name: str, **fields):
-    token = f"seed-household-{number}"
+    token = f"seed-household-{number:08d}"  # 22+ characters, as the schema requires
     household = session.exec(select(Household).where(Household.link_token == token)).first()
     if household is None:
         household = Household(display_name=display_name, link_token=token, **fields)

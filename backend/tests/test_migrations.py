@@ -51,9 +51,15 @@ def test_check_notices_a_changed_server_default(migrated_database, alembic_confi
 
 
 @pytest.mark.parametrize(
-    ("table", "column"), [("guest", "household_id"), ("photo", "household_id")]
+    ("table", "column"),
+    [
+        ("guest", "household_id"),
+        ("photo", "household_id"),
+        ("photo", "reviewed_by"),
+        ("admin_session", "admin_user_id"),
+    ],
 )
-def test_household_foreign_keys_are_indexed(migrated_database, table, column):
+def test_foreign_keys_that_cascade_are_indexed(migrated_database, table, column):
     engine = create_engine(migrated_database)
     try:
         indexes = inspect(engine).get_indexes(table)

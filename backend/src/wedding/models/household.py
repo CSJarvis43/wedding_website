@@ -17,6 +17,18 @@ class Household(SQLModel, table=True):
         CheckConstraint(f"state IN ({_STATE_LIST})", name="state_valid"),
         CheckConstraint("zip ~ '^[0-9]{5}(-[0-9]{4})?$'", name="zip_format"),
         CheckConstraint("plus_one_allowance >= 0", name="plus_one_allowance_nonneg"),
+        # The only credential on a guest's personal link: 22+ URL-safe characters, which is
+        # what secrets.token_urlsafe(16) produces. Rejects empty or guessable values.
+        CheckConstraint("link_token ~ '^[A-Za-z0-9_-]{22,}$'", name="link_token_format"),
+        # The address form requires every field but line 2, so a household holds a whole
+        # address (with the time it was submitted) or none of it.
+        CheckConstraint(
+            "(address_submitted_at IS NULL AND address_line1 IS NULL AND address_line2 IS NULL"
+            " AND city IS NULL AND state IS NULL AND zip IS NULL)"
+            " OR (address_submitted_at IS NOT NULL AND address_line1 IS NOT NULL"
+            " AND city IS NOT NULL AND state IS NOT NULL AND zip IS NOT NULL)",
+            name="address_all_or_nothing",
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True)
