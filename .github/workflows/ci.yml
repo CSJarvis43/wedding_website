@@ -29,6 +29,22 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    # Database tests run against a real Postgres. The credentials are throwaway
+    # values for this job's own container, not real secrets.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - id: detect
@@ -55,6 +71,8 @@ jobs:
       - if: steps.detect.outputs.present == 'true'
         working-directory: backend
         run: uv run pytest
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only@localhost:5432/wedding_test
 
   frontend:
     runs-on: ubuntu-latest
