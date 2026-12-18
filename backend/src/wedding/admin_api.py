@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlmodel import Session
+from sqlmodel import Session, col, func, select
 
 from wedding.auth import (
     SESSION_COOKIE,
@@ -17,7 +17,7 @@ from wedding.auth import (
     require_admin,
 )
 from wedding.db import get_session
-from wedding.models import AdminUser
+from wedding.models import AdminUser, Guest, Household
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -77,3 +77,29 @@ class Me(BaseModel):
 @router.get("/me")
 def me(admin: CurrentAdmin) -> Me:
     return Me(email=admin.email)
+
+
+class HouseholdSummary(BaseModel):
+    id: int
+    display_name: str
+    guest_count: int
+    has_address: bool
+
+
+@router.get("/households")
+def list_households(_admin: CurrentAdmin, session: DbSession) -> list[HouseholdSummary]:
+    """Every household not removed, by name, with its guest count (removed guests not counted)."""
+    guest_count = func.count(Guest.id)
+    rows = session.exec(
+        select(Household.id, Household.display_name, guest_count, Household.address_line1)
+        .outerjoin(Guest, (Guest.household_id == Household.id) & col(Guest.deleted_at).is_(None))
+        .where(col(Household.deleted_at).is_(None))
+        .group_by(Household.id)
+        .order_by(Household.display_name, Household.id)
+    )
+    return [
+        HouseholdSummary(
+            id=id_, display_name=name, guest_count=count, has_address=line1 is not None
+        )
+        for id_, name, count, line1 in rows
+    ]

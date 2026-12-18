@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 from wedding.auth import hash_password, hash_token, login_limiter, require_admin
 from wedding.db import get_session
 from wedding.main import app
-from wedding.models import AdminSession, AdminUser, AuditLog, Household
+from wedding.models import AdminSession, AdminUser, AuditLog, Guest, Household
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
@@ -233,3 +233,67 @@ def test_login_works_again_once_the_window_passes(client, admin, clock):
     clock.now += 15 * 60
 
     assert login(client).status_code == 204
+
+
+# Household list
+
+EARLIER = datetime(2027, 1, 1, tzinfo=UTC)
+ADDRESS = {
+    "address_line1": "123 Example St",
+    "city": "Anytown",
+    "state": "NY",
+    "zip": "12345",
+    "address_submitted_at": EARLIER,
+}
+
+
+def add_households(engine) -> dict[str, int]:
+    with Session(engine) as session:
+        roe = Household(display_name="Richard Roe", link_token="fake-token-000000000010")
+        does = Household(
+            display_name="Jane Doe & John Doe", link_token="fake-token-000000000011", **ADDRESS
+        )
+        gone = Household(
+            display_name="Mary Major", link_token="fake-token-000000000012", deleted_at=EARLIER
+        )
+        session.add_all([roe, does, gone])
+        session.flush()
+        session.add_all(
+            [
+                Guest(household_id=does.id, first_name="Jane", last_name="Doe"),
+                Guest(household_id=does.id, first_name="John", last_name="Doe"),
+                Guest(
+                    household_id=does.id,
+                    first_name="Sam",
+                    last_name="Sample",
+                    deleted_at=EARLIER,
+                ),
+                Guest(household_id=gone.id, first_name="Mary", last_name="Major"),
+            ]
+        )
+        session.commit()
+        return {"roe": roe.id, "does": does.id}
+
+
+def test_household_list_without_a_session_is_401(client, admin):
+    assert client.get("/api/admin/households").status_code == 401
+
+
+def test_household_list_shows_non_removed_households_with_guest_counts_and_address_status(
+    client, admin, engine
+):
+    ids = add_households(engine)
+    login(client)
+
+    response = client.get("/api/admin/households")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": ids["does"],
+            "display_name": "Jane Doe & John Doe",
+            "guest_count": 2,
+            "has_address": True,
+        },
+        {"id": ids["roe"], "display_name": "Richard Roe", "guest_count": 0, "has_address": False},
+    ]
