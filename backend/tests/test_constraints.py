@@ -1,5 +1,5 @@
 import pytest
-from pg_helpers import add_guest, add_household
+from pg_helpers import add_event, add_guest, add_household, add_invitee, add_rsvp
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 
@@ -93,3 +93,115 @@ def test_guest_names_are_required(conn):
         add_guest(conn, household_id, first_name=None)
     with pytest.raises(IntegrityError):
         add_guest(conn, household_id, last_name=None)
+
+
+def test_event_defaults(conn):
+    event_id = add_event(conn)
+
+    row = conn.execute(
+        text(
+            "select audience, allows_maybe, created_at, deleted_at, location, description "
+            "from event where id = :id"
+        ),
+        {"id": event_id},
+    ).one()
+    assert row.audience == "everyone"
+    assert row.allows_maybe is False
+    assert row.created_at is not None
+    assert (row.deleted_at, row.location, row.description) == (None, None, None)
+
+
+def test_event_stores_start_time_with_its_timezone_as_an_instant(conn):
+    event_id = add_event(conn, starts_at="2027-11-20T16:00:00-05:00")
+
+    starts_at = conn.execute(
+        text("select starts_at from event where id = :id"), {"id": event_id}
+    ).scalar_one()
+    assert starts_at.utcoffset() is not None
+    assert starts_at.isoformat().startswith(("2027-11-20T16:00", "2027-11-20T21:00"))
+
+
+@pytest.mark.parametrize("audience", ["everyone", "invited"])
+def test_valid_audiences_are_accepted(conn, audience):
+    add_event(conn, audience=audience)
+
+
+@pytest.mark.parametrize("audience", ["nobody", "Everyone", ""])
+def test_invalid_audience_is_rejected(conn, audience):
+    with pytest.raises(IntegrityError):
+        add_event(conn, audience=audience)
+
+
+@pytest.mark.parametrize(
+    "column", ["name", "starts_at", "rsvp_enabled", "allows_maybe", "audience"]
+)
+def test_event_required_fields(conn, column):
+    with pytest.raises(IntegrityError):
+        add_event(conn, **{column: None})
+
+
+@pytest.mark.parametrize("status", ["yes", "no", "maybe"])
+def test_valid_rsvp_statuses_are_accepted(conn, status):
+    guest_id = add_guest(conn, add_household(conn))
+
+    add_rsvp(conn, guest_id, add_event(conn), status=status)
+
+
+@pytest.mark.parametrize("status", ["probably", "YES", ""])
+def test_invalid_rsvp_status_is_rejected(conn, status):
+    guest_id = add_guest(conn, add_household(conn))
+
+    with pytest.raises(IntegrityError):
+        add_rsvp(conn, guest_id, add_event(conn), status=status)
+
+
+def test_rsvp_status_is_required(conn):
+    guest_id = add_guest(conn, add_household(conn))
+
+    with pytest.raises(IntegrityError):
+        add_rsvp(conn, guest_id, add_event(conn), status=None)
+
+
+def test_a_guest_has_one_answer_per_event(conn):
+    guest_id = add_guest(conn, add_household(conn))
+    event_id = add_event(conn)
+    add_rsvp(conn, guest_id, event_id, status="yes")
+
+    with pytest.raises(IntegrityError):
+        add_rsvp(conn, guest_id, event_id, status="no")
+
+
+def test_a_guest_can_answer_for_several_events(conn):
+    guest_id = add_guest(conn, add_household(conn))
+
+    add_rsvp(conn, guest_id, add_event(conn))
+    add_rsvp(conn, guest_id, add_event(conn, name="After party"))
+
+
+def test_an_answer_needs_an_existing_guest_and_event(conn):
+    guest_id = add_guest(conn, add_household(conn))
+    event_id = add_event(conn)
+
+    with pytest.raises(IntegrityError):
+        add_rsvp(conn, 999_999, event_id)
+    with pytest.raises(IntegrityError):
+        add_rsvp(conn, guest_id, 999_999)
+
+
+def test_a_guest_is_invited_to_an_event_once(conn):
+    guest_id = add_guest(conn, add_household(conn))
+    event_id = add_event(conn, audience="invited")
+    add_invitee(conn, event_id, guest_id)
+
+    with pytest.raises(IntegrityError):
+        add_invitee(conn, event_id, guest_id)
+
+
+def test_an_invite_needs_an_existing_guest_and_event(conn):
+    guest_id = add_guest(conn, add_household(conn))
+    event_id = add_event(conn, audience="invited")
+
+    with pytest.raises(IntegrityError):
+        add_invitee(conn, event_id, 999_999)
+    with pytest.raises(IntegrityError):
+        add_invitee(conn, 999_999, guest_id)

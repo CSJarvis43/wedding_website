@@ -1,5 +1,7 @@
 """Shared pieces for the table models: constraint naming and common column types."""
 
+from enum import Enum as PyEnum
+
 from sqlalchemy import Column, DateTime, text
 from sqlmodel import SQLModel
 
@@ -20,3 +22,12 @@ TIMESTAMPTZ = DateTime(timezone=True)
 def created_at_column() -> Column:
     """`created_at timestamptz not null default now()`."""
     return Column(TIMESTAMPTZ, nullable=False, server_default=text("now()"))
+
+
+def values_check(column: str, enum_class: type[PyEnum]) -> str:
+    """SQL for a CHECK limiting a text column to an enum's values (not a Postgres enum).
+
+    Adding a value later is a one-line constraint change instead of `ALTER TYPE`.
+    """
+    values = ", ".join(f"'{member.value}'" for member in enum_class)
+    return f"{column} IN ({values})"

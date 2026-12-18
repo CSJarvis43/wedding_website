@@ -43,12 +43,14 @@ def reset_schema(url: str) -> None:
 _tokens = itertools.count(1)
 
 
-def _insert(conn: Connection, table: str, values: dict) -> int:
+def _insert(conn: Connection, table: str, values: dict, *, returning_id: bool = True) -> int | None:
     columns = ", ".join(values)
     placeholders = ", ".join(f":{name}" for name in values)
-    return conn.execute(
-        text(f"insert into {table} ({columns}) values ({placeholders}) returning id"), values
-    ).scalar_one()
+    statement = f"insert into {table} ({columns}) values ({placeholders})"
+    if not returning_id:
+        conn.execute(text(statement), values)
+        return None
+    return conn.execute(text(f"{statement} returning id"), values).scalar_one()
 
 
 def add_household(conn: Connection, **overrides) -> int:
@@ -69,4 +71,31 @@ def add_guest(conn: Connection, household_id: int, **overrides) -> int:
         conn,
         "guest",
         {"household_id": household_id, "first_name": "Jane", "last_name": "Doe"} | overrides,
+    )
+
+
+def add_event(conn: Connection, **overrides) -> int:
+    return _insert(
+        conn,
+        "event",
+        {"name": "Wedding", "starts_at": "2027-11-20T16:00:00-05:00", "rsvp_enabled": True}
+        | overrides,
+    )
+
+
+def add_invitee(conn: Connection, event_id: int, guest_id: int) -> None:
+    _insert(
+        conn,
+        "event_invitee",
+        {"event_id": event_id, "guest_id": guest_id},
+        returning_id=False,
+    )
+
+
+def add_rsvp(conn: Connection, guest_id: int, event_id: int, **overrides) -> None:
+    _insert(
+        conn,
+        "rsvp_response",
+        {"guest_id": guest_id, "event_id": event_id, "status": "yes"} | overrides,
+        returning_id=False,
     )
