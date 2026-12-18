@@ -1,6 +1,7 @@
 """Table models. Importing this package registers every table on `SQLModel.metadata`."""
 
 from wedding.models.admin import AdminSession, AdminUser
+from wedding.models.audit import AuditAction, AuditLog
 from wedding.models.event import Audience, Event, EventInvitee
 from wedding.models.guest import Guest
 from wedding.models.household import Household
@@ -11,6 +12,8 @@ __all__ = [
     "AdminSession",
     "AdminUser",
     "Audience",
+    "AuditAction",
+    "AuditLog",
     "Event",
     "EventInvitee",
     "Guest",
