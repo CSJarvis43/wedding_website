@@ -1,12 +1,13 @@
 """Fill the local database with obviously fake data: `python -m wedding.seed`.
 
-Development only. Every name, address and token below is a placeholder, and the command refuses
-to run when APP_ENV is "production". It is safe to re-run: each row is looked up first and only
-created if missing.
+Development only. Every name, address and token below is a placeholder. The command runs only
+when APP_ENV is development or test and the database host is local. It is safe to re-run: each
+row is looked up first and only created if missing.
 """
 
 from datetime import UTC, datetime, timedelta, timezone
 
+from sqlalchemy.engine import make_url
 from sqlmodel import Session, select
 
 from wedding.db import get_engine
@@ -20,6 +21,11 @@ from wedding.models import (
     RsvpStatus,
 )
 from wedding.settings import get_settings
+
+# The seed writes rows, so it runs only in these environments and only against a local database.
+# "db" is the Postgres service name inside the Docker Compose network.
+SAFE_ENVIRONMENTS = {"development", "test"}
+LOCAL_HOSTS = {None, "localhost", "127.0.0.1", "::1", "db"}
 
 EST = timezone(timedelta(hours=-5))
 SEEDED_AT = datetime(2027, 1, 1, tzinfo=UTC)
@@ -159,9 +165,20 @@ def seed(session: Session) -> None:
     answer(session, alex, welcome, RsvpStatus.no)
 
 
+def is_local_host(host: str | None) -> bool:
+    return host in LOCAL_HOSTS
+
+
 def main() -> None:
-    if get_settings().app_env == "production":
-        raise SystemExit("Refusing to seed: APP_ENV is production. The seed is for local dev only.")
+    settings = get_settings()
+    if settings.app_env not in SAFE_ENVIRONMENTS:
+        raise SystemExit(
+            f"Refusing to seed: APP_ENV is {settings.app_env!r}. "
+            "The seed runs only when APP_ENV is development or test."
+        )
+    host = make_url(settings.database_url).host
+    if not is_local_host(host):
+        raise SystemExit(f"Refusing to seed a non-local database host ({host!r}).")
     with Session(get_engine()) as session:
         seed(session)
         session.commit()

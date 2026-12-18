@@ -71,7 +71,7 @@ docker compose exec backend alembic upgrade head
 
 ## Seed data
 
-To fill the local database with fake households, guests, events, and answers (development only, safe to re-run, refuses to run when `APP_ENV=production`):
+To fill the local database with fake households, guests, events, and answers (development only, safe to re-run, runs only when `APP_ENV` is `development` or `test`, and only against a local database):
 
 ```bash
 docker compose exec backend python -m wedding.seed

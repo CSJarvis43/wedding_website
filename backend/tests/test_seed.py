@@ -92,11 +92,27 @@ def test_seed_uses_only_fake_data(conn):
         assert all(part.strip() in FAKE_NAMES for part in display_name.split("&")), display_name
 
 
-def test_seed_refuses_to_run_in_production(conn, monkeypatch):
-    monkeypatch.setenv("APP_ENV", "production")
+@pytest.mark.parametrize("app_env", ["production", "Production", "prod", "staging", ""])
+def test_seed_refuses_any_environment_that_is_not_development_or_test(conn, monkeypatch, app_env):
+    monkeypatch.setenv("APP_ENV", app_env)
     get_settings.cache_clear()
 
-    with pytest.raises(SystemExit, match="production"):
+    with pytest.raises(SystemExit, match="Refusing to seed"):
         seed.main()
 
     assert counts(conn) == dict.fromkeys(TABLES, 0)
+
+
+@pytest.mark.parametrize("host", ["db.example.com", "10.0.0.5", "wedding-prod.internal"])
+def test_seed_refuses_a_database_on_a_non_local_host(monkeypatch, host):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DATABASE_URL", f"postgresql+psycopg://jane:pw@{host}:5432/wedding")
+    get_settings.cache_clear()
+
+    with pytest.raises(SystemExit, match="non-local"):
+        seed.main()
+
+
+@pytest.mark.parametrize("host", [None, "localhost", "127.0.0.1", "db"])
+def test_local_hosts_are_allowed_including_the_compose_db_service(host):
+    assert seed.is_local_host(host)
