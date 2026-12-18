@@ -2,15 +2,18 @@
 
 import hashlib
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 import pytest
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
-from wedding.auth import hash_password
+from wedding.auth import hash_password, hash_token, require_admin
+from wedding.db import get_session
 from wedding.main import app
-from wedding.models import AdminSession, AdminUser
+from wedding.models import AdminSession, AdminUser, AuditLog, Household
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
@@ -86,3 +89,63 @@ def test_wrong_password_and_unknown_email_get_the_same_401(client, admin, engine
     assert wrong_password.json() == unknown_email.json() == INVALID
     assert "set-cookie" not in wrong_password.headers
     assert sessions(engine) == []
+
+
+# The session check
+
+
+def store_session(engine, admin: AdminUser, token: str, expires_at: datetime) -> None:
+    with Session(engine) as session:
+        session.add(
+            AdminSession(id=hash_token(token), admin_user_id=admin.id, expires_at=expires_at)
+        )
+        session.commit()
+
+
+def test_me_without_a_session_cookie_is_401(client, admin):
+    assert client.get("/api/admin/me").status_code == 401
+
+
+def test_me_with_an_unknown_session_token_is_401(client, admin):
+    client.cookies.set("admin_session", "made-up-token")
+
+    assert client.get("/api/admin/me").status_code == 401
+
+
+def test_me_with_an_expired_session_is_401(client, admin, engine):
+    store_session(engine, admin, "expired-token", datetime.now(UTC) - timedelta(seconds=1))
+    client.cookies.set("admin_session", "expired-token")
+
+    assert client.get("/api/admin/me").status_code == 401
+
+
+def test_me_after_login_returns_the_admin_email(client, admin):
+    login(client)
+
+    response = client.get("/api/admin/me")
+
+    assert response.status_code == 200
+    assert response.json() == {"email": EMAIL}
+
+
+def test_changes_in_an_admin_request_are_logged_as_that_admin(migrated_database, admin, engine):
+    probe = FastAPI()
+
+    @probe.post("/probe")
+    def add_household(
+        _admin: Annotated[AdminUser, Depends(require_admin)],
+        session: Annotated[Session, Depends(get_session)],
+    ) -> None:
+        session.add(Household(display_name="Jane Doe", link_token="fake-token-000000000001"))
+        session.commit()
+
+    store_session(engine, admin, "valid-token", datetime.now(UTC) + timedelta(days=1))
+    with TestClient(probe, base_url="https://testserver") as client:
+        client.cookies.set("admin_session", "valid-token")
+        assert client.post("/probe").status_code == 200
+
+    with Session(engine) as session:
+        actors = session.exec(
+            select(AuditLog.actor).where(AuditLog.table_name == "household")
+        ).all()
+    assert actors == [f"admin:{admin.id}"]

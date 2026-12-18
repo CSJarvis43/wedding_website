@@ -6,12 +6,20 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from wedding.auth import SESSION_COOKIE, SESSION_LIFETIME, authenticate, create_session
+from wedding.auth import (
+    SESSION_COOKIE,
+    SESSION_LIFETIME,
+    authenticate,
+    create_session,
+    require_admin,
+)
 from wedding.db import get_session
+from wedding.models import AdminUser
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 DbSession = Annotated[Session, Depends(get_session)]
+CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 
 
 class LoginRequest(BaseModel):
@@ -35,3 +43,12 @@ def login(body: LoginRequest, session: DbSession, response: Response) -> None:
         httponly=True,
         samesite="strict",
     )
+
+
+class Me(BaseModel):
+    email: str
+
+
+@router.get("/me")
+def me(admin: CurrentAdmin) -> Me:
+    return Me(email=admin.email)

@@ -7,11 +7,15 @@ leaked database can't be replayed as a login.
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Cookie, Depends, HTTPException, status
 from sqlmodel import Session, select
 
+from wedding.audit import set_audit_actor
+from wedding.db import get_session
 from wedding.models import AdminSession, AdminUser
 
 SESSION_COOKIE = "admin_session"
@@ -62,3 +66,28 @@ def create_session(session: Session, admin: AdminUser) -> str:
         )
     )
     return token
+
+
+def require_admin(
+    session: Annotated[Session, Depends(get_session)],
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> AdminUser:
+    """FastAPI dependency: the logged-in admin, or 401.
+
+    It also marks the request's database session with the admin as the audit actor, so every
+    change an admin request makes is logged as `admin:<id>`.
+    """
+    admin = admin_for_token(session, token) if token else None
+    if admin is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not logged in")
+    set_audit_actor(session, f"admin:{admin.id}")
+    return admin
+
+
+def admin_for_token(session: Session, token: str) -> AdminUser | None:
+    """The admin whose unexpired session matches this cookie token, or None."""
+    return session.exec(
+        select(AdminUser)
+        .join(AdminSession)
+        .where(AdminSession.id == hash_token(token), AdminSession.expires_at > datetime.now(UTC))
+    ).first()
