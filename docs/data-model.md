@@ -245,7 +245,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 | an event | its `rsvp_response` and `event_invitee` rows |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
 
-Erasing a household also deletes its `audit_log` rows: those with its `household_id`, and those with no household that name any guest the log has recorded for it, including guests deleted earlier. A guest who moved to another household keeps their history there. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
+Erasing a household also deletes its `audit_log` rows: those with its `household_id`; every row naming one of its current guests, wherever it was logged, since they are the people being erased; and rows with no household naming any guest the log has recorded for it, including guests deleted earlier. A guest who moved out to another household earlier keeps their history there. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
 
 ## Personal data
 

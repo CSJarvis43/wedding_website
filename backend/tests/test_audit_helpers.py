@@ -179,3 +179,23 @@ def test_erasing_a_household_keeps_a_moved_guests_history_in_their_new_household
             {"k": kept_id, "g": guest_id},
         ).all()
         assert [(row.table_name, row.action) for row in surviving] == [("rsvp_response", "insert")]
+
+
+def test_erasing_a_household_purges_a_current_guests_rows_from_their_old_household(engine):
+    with Session(engine) as session:
+        old, erased = new_household(session), new_household(session)
+        guest = new_guest(session, old)
+        session.add(
+            RsvpResponse(guest_id=guest.id, event_id=new_event(session).id, status=RsvpStatus.yes)
+        )
+        session.flush()
+        guest.household_id = erased.id
+        session.commit()
+        erased_id, guest_id = erased.id, guest.id
+
+    with Session(engine) as session:
+        erase_household(session, erased_id)
+        session.commit()
+
+    with Session(engine) as session:
+        assert audit_rows_for(session, erased_id, [guest_id]) == 0

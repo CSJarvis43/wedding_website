@@ -401,3 +401,28 @@ def test_a_partial_flush_of_tracked_rows_is_refused(session):
     # SQLAlchemy has deprecated flushing a chosen subset of objects anyway.
     with pytest.warns(DeprecationWarning), pytest.raises(NotImplementedError):
         session.flush([guest])
+
+
+def test_updating_a_row_that_a_delete_in_the_same_flush_cascades_away(session):
+    guest = new_guest(session)
+    guest_id, household_id = guest.id, guest.household_id
+    session.commit()
+
+    household = session.get(Household, household_id)  # before the change: get() autoflushes
+    guest.dietary_notes = "Vegetarian"
+    session.delete(household)
+    session.flush()
+
+    assert ("guest", {"id": guest_id}, household_id) in deletes(session)
+    assert [row.action for row in audit_rows(session, "guest")] == ["insert", "delete"]
+
+
+def test_inserting_into_a_household_deleted_in_the_same_flush(session):
+    household = new_household(session)
+    session.commit()
+
+    session.add(Guest(household_id=household.id, first_name="Jane", last_name="Doe"))
+    session.delete(household)
+    session.flush()
+
+    assert ("household", {"id": household.id}, household.id) in deletes(session)

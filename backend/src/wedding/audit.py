@@ -48,13 +48,19 @@ def erase_household(session: Session, household_id: int) -> None:
     """Permanently delete a household and every audit row about it, for an erasure request.
 
     The delete goes through the ORM, so the callbacks log it and everything it cascades to.
-    The purge then removes rows with the household's `household_id`, and rows with no household
-    that name any guest the log has ever recorded for it. A guest who moved to another household
-    keeps their history there.
+    The purge then removes:
+    - every row with the household's `household_id`;
+    - every row naming one of its current guests, whatever household it was logged under, since
+      they are the people being erased;
+    - rows with no household naming any guest the log has ever recorded for it.
+    A guest who moved out to another household earlier keeps their history there.
 
     Only the database: deleting the household's photos from R2 comes first, in the caller.
     Doesn't commit, so the caller decides.
     """
+    current_guests = list(
+        session.execute(select(Guest.id).where(Guest.household_id == household_id)).scalars()
+    )
     household = session.get(Household, household_id)
     if household is not None:
         session.delete(household)
@@ -66,11 +72,13 @@ def erase_household(session: Session, household_id: int) -> None:
             "  where table_name = 'guest' and household_id = :h"
             ") "
             "delete from audit_log where household_id = :h"
+            " or (table_name = 'guest' and (row_pk ->> 'id')::int = any(:current))"
+            " or (row_pk ->> 'guest_id')::int = any(:current)"
             " or (household_id is null and ("
             "  (table_name = 'guest' and (row_pk ->> 'id')::int in (select id from guests))"
             "  or (row_pk ->> 'guest_id')::int in (select id from guests)))"
         ),
-        {"h": household_id},
+        {"h": household_id, "current": current_guests},
     )
 
 
@@ -222,14 +230,19 @@ def _after_flush(session: OrmSession, flush_context) -> None:
     pending = session.info.pop(PENDING_KEY, {"updates": [], "deletes": []})
     entries = []
 
+    # A row inserted or updated here can already be gone, removed by a cascade from a delete
+    # in the same flush. Its delete is logged from before_flush, with the values it had then.
     for table, obj in _tracked(session.new):
-        [row] = _rows(connection, table, _current_key(obj))
-        entries.append(
-            _entry(session, table, row, "insert", row, _household(connection, table, row))
-        )
+        for row in _rows(connection, table, _current_key(obj)):
+            entries.append(
+                _entry(session, table, row, "insert", row, _household(connection, table, row))
+            )
 
     for table, old, new_key, household_id in pending["updates"]:
-        [new] = _rows(connection, table, new_key)
+        new_rows = _rows(connection, table, new_key)
+        if not new_rows:
+            continue
+        [new] = new_rows
         diff = {key: [old[key], new[key]] for key in new if old[key] != new[key]}
         if diff:
             entries.append(_entry(session, table, new, "update", diff, household_id))
