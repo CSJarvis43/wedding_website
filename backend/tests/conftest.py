@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from pg_helpers import assert_is_test_database, create_database_if_missing, reset_schema
+from pg_helpers import (
+    assert_is_test_database,
+    create_database_if_missing,
+    reset_schema,
+    worktree_database_url,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine
 
@@ -23,7 +28,9 @@ class PostgresTestSettings(BaseSettings):
 
 @pytest.fixture(scope="session")
 def _test_database_url() -> str:
-    url = PostgresTestSettings().test_database_url
+    # TEST_DATABASE_URL is shared by every worktree, so each one gets its own database on the
+    # same server rather than wiping the others' schema mid-run.
+    url = worktree_database_url(PostgresTestSettings().test_database_url, BACKEND_DIR.parent)
     assert_is_test_database(url)
     create_database_if_missing(url)
     return url

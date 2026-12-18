@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from conftest import BACKEND_DIR, PostgresTestSettings
 from pg_helpers import assert_is_test_database, reset_schema, worktree_database_url
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import make_url
@@ -125,3 +126,11 @@ def test_the_derived_url_keeps_the_connection_details():
         "s3cret",
     )
     assert (derived.host, derived.port) == ("localhost", 5432)
+
+
+def test_the_fixture_database_is_private_to_this_worktree(test_database):
+    configured = PostgresTestSettings().test_database_url
+    expected = worktree_database_url(configured, BACKEND_DIR.parent)
+
+    assert make_url(test_database).database == make_url(expected).database
+    assert make_url(test_database).database != make_url(configured).database
