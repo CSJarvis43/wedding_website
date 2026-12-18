@@ -181,6 +181,18 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D14: Python version is pinned in backend/.python-version (2026-12-18)
+
+**Context:** The Python version was pinned in `mise.toml`, a root `.python-version`, and the Dockerfile, but `uv` only reads `.python-version` from the project directory (`backend/`). It ignored the root file, and since `requires-python` is `>=3.13`, it picked 3.14 locally and in CI while the Docker image used 3.13.
+
+**Decision:** The backend carries its own `backend/.python-version`. A backend test (`test_python_version.py`) fails if the running interpreter, the Dockerfile base image, `mise.toml`, or the root `.python-version` disagree with it.
+
+**Why:** The pin is where uv looks, so local runs, CI and the image all use one version, and drift fails loudly instead of showing up as a deploy-only bug.
+
+**Rejected:** Setting `UV_PYTHON` in CI and Compose (another place to keep in sync). An upper bound on `requires-python` (it is a compatibility range, not the pin, and still would not choose a patch version).
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)

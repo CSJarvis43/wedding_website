@@ -16,14 +16,25 @@ BACKEND = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND.parent
 
 
+IN_CONTAINER = Path("/.dockerenv").exists()
+
+
 def pinned_version() -> str:
-    return (BACKEND / ".python-version").read_text().strip()
+    pin_file = BACKEND / ".python-version"
+    assert pin_file.exists(), (
+        "backend/.python-version is missing. uv only reads .python-version from the project "
+        "directory, so without it uv ignores the repo-root pin and picks the newest Python."
+    )
+    return pin_file.read_text().strip()
 
 
 def test_interpreter_matches_the_backend_pin():
     running = ".".join(str(part) for part in sys.version_info[:3])
 
-    assert running == pinned_version()
+    assert running == pinned_version(), (
+        f"Running Python {running}, but the pin is {pinned_version()}. "
+        "Run `mise install`, then `rm -rf .venv && uv sync` in backend/."
+    )
 
 
 def test_dockerfile_base_image_matches_the_pin():
@@ -34,15 +45,21 @@ def test_dockerfile_base_image_matches_the_pin():
     assert match.group(1) == pinned_version()
 
 
-# The next two files live outside backend/, so they are absent when only backend/ is mounted
-# (inside the backend container).
-@pytest.mark.skipif(not (REPO_ROOT / "mise.toml").exists(), reason="repo root not available")
+# mise.toml and the root .python-version live outside backend/, so inside the backend
+# container (where only backend/ is mounted) they are absent and these tests skip. Anywhere
+# else a missing file is a failure, so the guard can't silently stop checking it.
+@pytest.mark.skipif(IN_CONTAINER, reason="repo root is not mounted in the container")
 def test_mise_matches_the_pin():
-    mise = tomllib.loads((REPO_ROOT / "mise.toml").read_text())
+    mise_file = REPO_ROOT / "mise.toml"
+    assert mise_file.exists(), "mise.toml is missing from the repo root"
+    mise = tomllib.loads(mise_file.read_text())
 
     assert mise["tools"]["python"] == pinned_version()
 
 
-@pytest.mark.skipif(not (REPO_ROOT / ".python-version").exists(), reason="repo root not available")
+@pytest.mark.skipif(IN_CONTAINER, reason="repo root is not mounted in the container")
 def test_root_python_version_matches_the_pin():
-    assert (REPO_ROOT / ".python-version").read_text().strip() == pinned_version()
+    root_pin = REPO_ROOT / ".python-version"
+    assert root_pin.exists(), ".python-version is missing from the repo root (mise reads it)"
+
+    assert root_pin.read_text().strip() == pinned_version()
