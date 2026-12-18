@@ -1,4 +1,6 @@
+import pytest
 from alembic import command
+from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, inspect
 
 CORE_TABLES = {
@@ -34,3 +36,28 @@ def test_downgrade_base_removes_them(migrated_database, alembic_config):
 def test_models_match_the_migration(migrated_database, alembic_config):
     # Raises if autogenerate would produce any change, i.e. models and migration disagree.
     command.check(alembic_config)
+
+
+def test_check_notices_a_changed_server_default(migrated_database, alembic_config):
+    engine = create_engine(migrated_database)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "alter table household alter column plus_one_allowance set default 5"
+        )
+    engine.dispose()
+
+    with pytest.raises(CommandError):
+        command.check(alembic_config)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"), [("guest", "household_id"), ("photo", "household_id")]
+)
+def test_household_foreign_keys_are_indexed(migrated_database, table, column):
+    engine = create_engine(migrated_database)
+    try:
+        indexes = inspect(engine).get_indexes(table)
+    finally:
+        engine.dispose()
+
+    assert [column] in [index["column_names"] for index in indexes]

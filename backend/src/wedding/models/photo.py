@@ -21,7 +21,7 @@ class Photo(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     # The uploader.
-    household_id: int = Field(foreign_key="household.id", ondelete="CASCADE")
+    household_id: int = Field(foreign_key="household.id", ondelete="CASCADE", index=True)
     # PII: it points to the photo.
     r2_key: str = Field(sa_type=Text, unique=True)
     content_type: str = Field(sa_type=Text)

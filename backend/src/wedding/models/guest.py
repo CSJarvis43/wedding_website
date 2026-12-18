@@ -12,7 +12,7 @@ class Guest(SQLModel, table=True):
     __tablename__ = "guest"
 
     id: int | None = Field(default=None, primary_key=True)
-    household_id: int = Field(foreign_key="household.id", ondelete="CASCADE")
+    household_id: int = Field(foreign_key="household.id", ondelete="CASCADE", index=True)
     # PII.
     first_name: str = Field(sa_type=Text)
     last_name: str = Field(sa_type=Text)

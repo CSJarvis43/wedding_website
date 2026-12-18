@@ -282,6 +282,13 @@ def test_duplicate_admin_email_is_rejected(conn):
         add_admin_user(conn, email="admin@example.com")
 
 
+def test_admin_email_must_be_lowercase(conn):
+    add_admin_user(conn, email="admin@example.com")
+
+    with pytest.raises(IntegrityError):
+        add_admin_user(conn, email="Admin2@Example.com")
+
+
 @pytest.mark.parametrize("column", ["email", "password_hash"])
 def test_admin_user_required_fields(conn, column):
     with pytest.raises(IntegrityError):
