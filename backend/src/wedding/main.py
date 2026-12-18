@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
+from wedding import admin_api
 from wedding.db import get_session
 from wedding.settings import get_settings
 
@@ -18,6 +19,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Wedding API", lifespan=lifespan)
+app.include_router(admin_api.router)
 
 
 @app.get("/api/health")
