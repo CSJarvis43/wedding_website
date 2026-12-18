@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
-from wedding.auth import hash_password, hash_token, require_admin
+from wedding.auth import hash_password, hash_token, login_limiter, require_admin
 from wedding.db import get_session
 from wedding.main import app
 from wedding.models import AdminSession, AdminUser, AuditLog, Household
@@ -35,6 +35,13 @@ def admin(engine) -> AdminUser:
         session.commit()
         session.refresh(admin)
         return admin
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    login_limiter.reset()
+    yield
+    login_limiter.reset()
 
 
 @pytest.fixture
@@ -179,3 +186,50 @@ def test_login_deletes_that_admins_expired_sessions(client, admin, engine):
 
     assert hash_token("expired-token") not in {s.id for s in sessions(engine)}
     assert len(sessions(engine)) == 1
+
+
+# Rate limiting
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch) -> FakeClock:
+    fake = FakeClock()
+    monkeypatch.setattr(login_limiter, "clock", fake)
+    return fake
+
+
+def test_the_sixth_failed_login_for_an_email_is_429_even_with_the_right_password(
+    client, admin, clock
+):
+    for _ in range(5):
+        assert login(client, password="not the password").status_code == 401
+
+    response = login(client)
+
+    assert response.status_code == 429
+    assert "set-cookie" not in response.headers
+
+
+def test_21_failed_logins_from_one_ip_are_429_whatever_the_email(client, admin, clock):
+    for n in range(20):
+        assert login(client, email=f"nobody{n}@example.com").status_code == 401
+
+    assert login(client, email="someone-new@example.com").status_code == 429
+
+
+def test_login_works_again_once_the_window_passes(client, admin, clock):
+    for _ in range(5):
+        login(client, password="not the password")
+    assert login(client).status_code == 429
+
+    clock.now += 15 * 60
+
+    assert login(client).status_code == 204

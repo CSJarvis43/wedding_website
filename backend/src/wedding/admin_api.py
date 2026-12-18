@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlmodel import Session
 
@@ -12,6 +12,8 @@ from wedding.auth import (
     authenticate,
     create_session,
     delete_session,
+    login_limiter,
+    normalize_email,
     require_admin,
 )
 from wedding.db import get_session
@@ -29,9 +31,16 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
-def login(body: LoginRequest, session: DbSession, response: Response) -> None:
-    admin = authenticate(session, body.email, body.password)
+def login(body: LoginRequest, request: Request, session: DbSession, response: Response) -> None:
+    email = normalize_email(body.email)
+    ip = request.client.host if request.client else "unknown"
+    if login_limiter.is_blocked(email, ip):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again later."
+        )
+    admin = authenticate(session, email, body.password)
     if admin is None:
+        login_limiter.record_failure(email, ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     token = create_session(session, admin)
     session.commit()

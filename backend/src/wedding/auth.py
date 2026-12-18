@@ -6,6 +6,7 @@ leaked database can't be replayed as a login.
 
 import hashlib
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -108,3 +109,43 @@ def admin_for_token(session: Session, token: str) -> AdminUser | None:
         .join(AdminSession)
         .where(AdminSession.id == hash_token(token), AdminSession.expires_at > datetime.now(UTC))
     ).first()
+
+
+class LoginRateLimiter:
+    """Counts failed logins per email and per client IP in fixed windows.
+
+    In memory: right for a single web instance, and a restart clears it. Only failures count,
+    and a success doesn't reset the IP's count.
+    """
+
+    WINDOW_SECONDS = 15 * 60
+    MAX_FAILURES_PER_EMAIL = 5
+    MAX_FAILURES_PER_IP = 20
+
+    def __init__(self) -> None:
+        self.clock = time.monotonic
+        self._windows: dict[str, tuple[float, int]] = {}  # key -> (window start, failures)
+
+    def reset(self) -> None:
+        self._windows.clear()
+
+    def is_blocked(self, email: str, ip: str) -> bool:
+        return (
+            self._failures(f"email:{email}") >= self.MAX_FAILURES_PER_EMAIL
+            or self._failures(f"ip:{ip}") >= self.MAX_FAILURES_PER_IP
+        )
+
+    def record_failure(self, email: str, ip: str) -> None:
+        for key in (f"email:{email}", f"ip:{ip}"):
+            start, _ = self._windows.get(key, (self.clock(), 0))
+            self._windows[key] = (start, self._failures(key) + 1)
+
+    def _failures(self, key: str) -> int:
+        start, failures = self._windows.get(key, (0.0, 0))
+        if self.clock() - start >= self.WINDOW_SECONDS:
+            self._windows.pop(key, None)
+            return 0
+        return failures
+
+
+login_limiter = LoginRateLimiter()
