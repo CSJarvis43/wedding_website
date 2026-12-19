@@ -56,6 +56,21 @@ describe('PhotoCollage', () => {
     expect(pane(container)).toHaveAttribute('data-paused')
   })
 
+  it('stops its drift from the paused marker, not a separate flag', () => {
+    const { container } = render(
+      <PhotoCollage photos={photos} direction="up" paused />,
+    )
+
+    // jsdom can't run CSS, so check the wiring: the track's animation is
+    // paused by a class keyed on the pane's data-paused attribute, which the
+    // other tests (and GuestLayout's) assert.
+    const track = container.querySelector('[data-slot="collage-track"]')!
+    expect(track.className).toContain(
+      'in-data-paused:[animation-play-state:paused]',
+    )
+    expect(pane(container)).toContainElement(track as HTMLElement)
+  })
+
   it('shows placeholder tiles when there are no photos', () => {
     const { container } = render(<PhotoCollage photos={[]} direction="up" />)
 

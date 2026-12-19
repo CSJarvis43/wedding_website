@@ -29,9 +29,10 @@ export function PhotoCollage({
       <div
         data-slot="collage-track"
         className={cn(
-          'flex flex-col will-change-transform motion-reduce:animate-none',
+          // Paused by the pane's data-paused attribute, so one source drives
+          // both the marker and the CSS that stops the drift.
+          'flex flex-col will-change-transform in-data-paused:[animation-play-state:paused] motion-reduce:animate-none',
           direction === 'up' ? 'animate-drift-up' : 'animate-drift-down',
-          paused && '[animation-play-state:paused]',
         )}
       >
         {[0, 1].map((copy) => (
