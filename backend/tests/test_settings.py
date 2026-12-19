@@ -51,3 +51,22 @@ def test_rejects_a_rsvp_deadline_without_a_timezone(monkeypatch):
 
     with pytest.raises(ValidationError, match="rsvp_deadline"):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("postgres://u:pw@host:5432/db", "postgresql+psycopg://u:pw@host:5432/db"),
+        ("postgresql://u:pw@host:5432/db", "postgresql+psycopg://u:pw@host:5432/db"),
+        ("postgresql+psycopg://u:pw@host:5432/db", "postgresql+psycopg://u:pw@host:5432/db"),
+        ("sqlite://", "sqlite://"),
+    ],
+)
+def test_database_url_uses_the_psycopg_3_driver(monkeypatch, given, expected):
+    # Render hands out plain postgresql:// URLs; SQLAlchemy would read that as psycopg2,
+    # which isn't installed.
+    monkeypatch.setenv("DATABASE_URL", given)
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("RSVP_DEADLINE", "2027-10-20T23:59:00-04:00")
+
+    assert Settings(_env_file=None).database_url == expected
