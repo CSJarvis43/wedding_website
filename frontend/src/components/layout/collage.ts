@@ -21,47 +21,50 @@ const PATTERNS: Pattern[] = [
   { left: [200, 180], right: [120, 260] },
 ]
 
-// One full cycle of the patterns, about 1,840px of tiles: taller than a pane.
-const CYCLE_TILES = PATTERNS.reduce((n, p) => n + ('wide' in p ? 1 : 4), 0)
+// The shortest one copy of the set may be, in px of tiles (gaps add more). A
+// pane is as tall as the screen, and once a copy is shorter than the pane the
+// loop shows a blank band; this covers a 4K monitor at 100% (2160px) with room
+// to spare.
+const MIN_COPY_HEIGHT = 3000
 
-// Arrange photos into collage groups. There are always at least one cycle's
-// worth of tiles: with no photos they are placeholders, and a short list
-// repeats, because a copy of the set shorter than the pane would leave a blank
-// band in the loop. `offset` rotates both the starting pattern and the
-// starting photo, so two panes built from one list don't mirror each other.
+// Arrange photos into collage groups, adding groups until every photo is used
+// and the copy is at least MIN_COPY_HEIGHT tall. With no photos the tiles are
+// placeholders; a short list repeats. `offset` rotates both the starting
+// pattern and the starting photo, so two panes built from one list don't
+// mirror each other.
 export function buildCollage(
   photos: CollagePhoto[],
   offset = 0,
 ): CollageGroup[] {
-  const count = Math.max(photos.length, CYCLE_TILES)
   const start = photos.length ? offset % photos.length : 0
   let used = 0
+  let height = 0
 
-  const tile = (height: number): CollageTile => {
+  const tile = (tileHeight: number): CollageTile => {
     const key = used
     used += 1
     return photos.length
       ? {
           key: `photo-${key}`,
-          height,
+          height: tileHeight,
           photo: photos[(start + key) % photos.length],
         }
-      : { key: `placeholder-${key}`, height }
+      : { key: `placeholder-${key}`, height: tileHeight }
   }
 
   const groups: CollageGroup[] = []
-  for (let i = 0; used < count; i++) {
+  for (let i = 0; used < photos.length || height < MIN_COPY_HEIGHT; i++) {
     const pattern = PATTERNS[(i + offset) % PATTERNS.length]
-    if ('wide' in pattern || count - used < 4) {
-      // Too few photos left to fill a pair: finish with full-width tiles.
-      const height = 'wide' in pattern ? pattern.wide : pattern.left[0]
-      groups.push({ kind: 'wide', tile: tile(height) })
+    if ('wide' in pattern) {
+      groups.push({ kind: 'wide', tile: tile(pattern.wide) })
+      height += pattern.wide
     } else {
       groups.push({
         kind: 'pair',
         left: pattern.left.map(tile),
         right: pattern.right.map(tile),
       })
+      height += pattern.left[0] + pattern.left[1]
     }
   }
   return groups

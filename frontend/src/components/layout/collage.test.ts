@@ -33,25 +33,24 @@ describe('buildCollage', () => {
     expect(tiles.every((t) => t.photo === undefined)).toBe(true)
   })
 
-  it('uses every photo exactly once when there are enough to fill it', () => {
-    for (const n of [15, 22]) {
-      const list = photos(n)
-      const used = tilesOf(buildCollage(list)).map((t) => t.photo?.src)
+  it('uses every photo at least once, from either pane', () => {
+    for (const n of [1, 3, 5, 7, 15, 22, 40]) {
+      for (const offset of [0, 2]) {
+        const list = photos(n)
+        const used = new Set(
+          tilesOf(buildCollage(list, offset)).map((t) => t.photo?.src),
+        )
 
-      expect(used.sort()).toEqual(list.map((p) => p.src).sort())
+        expect([...used].sort()).toEqual(list.map((p) => p.src).sort())
+      }
     }
   })
 
-  it('repeats a short list so the loop never runs out of photos', () => {
-    const full = heightOf(buildCollage([]))
-
-    for (const n of [1, 3, 5, 7]) {
-      const list = photos(n)
-      const groups = buildCollage(list)
-      const used = new Set(tilesOf(groups).map((t) => t.photo?.src))
-
-      expect(heightOf(groups)).toBeGreaterThanOrEqual(full)
-      expect([...used].sort()).toEqual(list.map((p) => p.src).sort())
+  it('makes each copy at least 3000px tall, so tall screens never see a gap', () => {
+    // The loop shows a blank band once one copy is shorter than the pane,
+    // which is as tall as the screen (2160px on a 4K monitor at 100%).
+    for (const n of [0, 1, 3, 7, 15, 22, 40]) {
+      expect(heightOf(buildCollage(photos(n)))).toBeGreaterThanOrEqual(3000)
     }
   })
 
