@@ -60,7 +60,8 @@ def authenticate(session: Session, email: str, password: str) -> AdminUser | Non
     """The admin with this email and password, or None. Takes as long either way.
 
     Raises PasswordCheckBusy when no password-check slot frees up in time. A correct password
-    stored with older argon2 parameters is re-hashed (the caller commits).
+    stored with older argon2 parameters is re-hashed (the caller commits). On success the
+    admin's row stays locked until the caller's transaction ends.
     """
     admin = session.exec(select(AdminUser).where(AdminUser.email == normalize_email(email))).first()
     if not password_check_slots.acquire(timeout=PASSWORD_CHECK_WAIT_SECONDS):
@@ -70,6 +71,14 @@ def authenticate(session: Session, email: str, password: str) -> AdminUser | Non
             verify_password(_DUMMY_HASH, password)
             return None
         if not verify_password(admin.password_hash, password):
+            return None
+        # Lock the row until the caller commits, and check the hash we verified is still the
+        # stored one. A password reset that landed during the slow check makes this login
+        # fail, and one that comes after waits for the commit and then ends its session.
+        current = session.exec(
+            select(AdminUser.password_hash).where(AdminUser.id == admin.id).with_for_update()
+        ).one_or_none()
+        if current != admin.password_hash:
             return None
         if _hasher.check_needs_rehash(admin.password_hash):
             admin.password_hash = hash_password(password)
