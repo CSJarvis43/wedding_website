@@ -1,0 +1,67 @@
+import { render } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import { PhotoCollage } from './PhotoCollage'
+
+const photos = [
+  { src: '/photos/1.webp' },
+  { src: '/photos/2.webp' },
+  { src: '/photos/3.webp' },
+]
+
+function pane(container: HTMLElement) {
+  return container.querySelector('[data-slot="photo-collage"]')!
+}
+
+describe('PhotoCollage', () => {
+  it('is decorative, hidden from assistive technology', () => {
+    const { container } = render(
+      <PhotoCollage photos={photos} direction="up" />,
+    )
+
+    expect(pane(container)).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('draws each photo twice, so the loop has no seam', () => {
+    const { container } = render(
+      <PhotoCollage photos={photos} direction="up" />,
+    )
+
+    for (const { src } of photos) {
+      expect(container.querySelectorAll(`img[src="${src}"]`)).toHaveLength(2)
+    }
+  })
+
+  it('gives photos empty alt text and lazy loading', () => {
+    const { container } = render(
+      <PhotoCollage photos={photos} direction="up" />,
+    )
+
+    const images = [...container.querySelectorAll('img')]
+    expect(images.length).toBeGreaterThan(0)
+    for (const img of images) {
+      expect(img).toHaveAttribute('alt', '')
+      expect(img).toHaveAttribute('loading', 'lazy')
+    }
+  })
+
+  it('marks its direction and whether it is paused', () => {
+    const { container, rerender } = render(
+      <PhotoCollage photos={photos} direction="down" />,
+    )
+    expect(pane(container)).toHaveAttribute('data-direction', 'down')
+    expect(pane(container)).not.toHaveAttribute('data-paused')
+
+    rerender(<PhotoCollage photos={photos} direction="down" paused />)
+    expect(pane(container)).toHaveAttribute('data-paused')
+  })
+
+  it('shows placeholder tiles when there are no photos', () => {
+    const { container } = render(<PhotoCollage photos={[]} direction="up" />)
+
+    expect(container.querySelectorAll('img')).toHaveLength(0)
+    expect(
+      container.querySelectorAll('[data-slot="collage-placeholder"]').length,
+    ).toBeGreaterThan(0)
+  })
+})
