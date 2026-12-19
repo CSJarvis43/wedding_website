@@ -61,9 +61,12 @@ export function apiPost<T = void>(path: string, body?: unknown): Promise<T> {
 }
 
 // Sends the file itself as the body (not multipart), so the server can cap it while
-// reading and never spool it to disk. The filename tells it CSV from XLSX.
+// reading and never spool it to disk. Only the extension goes in the URL, never the
+// filename: URLs end up in access logs, and a guest list's name can hold family names.
 export function apiUpload<T>(path: string, file: File): Promise<T> {
-  return request<T>(`${path}?filename=${encodeURIComponent(file.name)}`, {
+  const dot = file.name.lastIndexOf('.')
+  const format = dot === -1 ? '' : file.name.slice(dot + 1).toLowerCase()
+  return request<T>(`${path}?format=${encodeURIComponent(format)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: file,

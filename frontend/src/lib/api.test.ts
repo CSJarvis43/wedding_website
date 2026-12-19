@@ -65,20 +65,29 @@ describe('api', () => {
     expect((error as ApiError).detail).toBeUndefined()
   })
 
-  it('apiUpload posts the file as the body with its name in the query', async () => {
+  it('apiUpload posts the file as the body with only its type in the query', async () => {
     const fetchMock = stubFetch(Response.json({ ok: true }))
-    const file = new File(['a,b\n'], 'guest list.csv', { type: 'text/csv' })
+    const file = new File(['a,b\n'], 'Doe Family List.XLSX', {
+      type: 'text/csv',
+    })
 
     await expect(
       apiUpload('/api/admin/imports/guests/preview', file),
     ).resolves.toEqual({ ok: true })
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(
-      '/api/admin/imports/guests/preview?filename=guest%20list.csv',
-    )
+    // Never the filename: URLs end up in access logs.
+    expect(url).toBe('/api/admin/imports/guests/preview?format=xlsx')
     expect(init.method).toBe('POST')
     expect(init.body).toBe(file)
     expect(init.headers).toEqual({ 'Content-Type': 'application/octet-stream' })
     expect(init.credentials).toBe('same-origin')
+  })
+
+  it('apiUpload sends an empty format for a file without an extension', async () => {
+    const fetchMock = stubFetch(Response.json({}))
+
+    await apiUpload('/api/x', new File([''], 'guests'))
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/x?format=')
   })
 })

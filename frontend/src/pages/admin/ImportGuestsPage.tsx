@@ -326,7 +326,9 @@ export function ImportGuestsPage() {
         className="mt-8 flex max-w-[720px] flex-col gap-4 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault()
-          if (file) preview.mutate(file)
+          if (!file) return
+          confirm.reset()
+          preview.mutate(file)
         }}
       >
         <div className="flex flex-1 flex-col gap-2">

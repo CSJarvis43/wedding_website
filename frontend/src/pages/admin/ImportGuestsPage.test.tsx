@@ -6,7 +6,7 @@ import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
 const me = () => Response.json({ email: 'admin@example.com' })
-const PREVIEW_URL = '/api/admin/imports/guests/preview?filename=guests.csv'
+const PREVIEW_URL = '/api/admin/imports/guests/preview?format=csv'
 
 const rows = [
   {
@@ -355,5 +355,49 @@ describe('ImportGuestsPage', () => {
       'Nothing was imported. Row 2: Household is missing.',
     )
     expect(screen.getByRole('list', { name: 'Summary' })).toBeInTheDocument()
+  })
+
+  it('clears an earlier confirm result when previewing again', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json({ households_created: 1, guests_created: 3 }),
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+    await screen.findByText('Added 1 household and 3 guests.')
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+
+    await screen.findByRole('list', { name: 'Summary' })
+    expect(screen.queryByText('Added 1 household and 3 guests.')).toBeNull()
+  })
+
+  it('clears an earlier confirm error when previewing again', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json({ detail: 'Nothing was imported.' }, { status: 422 }),
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+    await screen.findByRole('alert')
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+
+    await screen.findByRole('list', { name: 'Summary' })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
