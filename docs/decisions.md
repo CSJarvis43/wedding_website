@@ -303,7 +303,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Context:** We want somewhere to try deploys and changes before the live site, without touching real guest data.
 
-**Decision:** `render.yaml` defines two stacks. **Production** is a static site, a web service and a paid Postgres, and deploys only when someone clicks Deploy, so a merge can't change the live site by accident. The **dev site** is the same shape on the free tier and redeploys when CI passes on `main`. It has its own database, `APP_ENV=staging` (so `/docs` stays on and the seed refuses to run), and an `X-Robots-Tag: noindex, nofollow` header. It is public by URL and holds fake data only. It starts empty, and an admin is created with `create_admin`.
+**Decision:** Two Blueprint files define two stacks, applied separately in Render. **Production** (`render.production.yaml`) is a static site, a web service and a paid Postgres, and deploys only when someone clicks Deploy, so a merge can't change the live site by accident. The **dev site** (`render.yaml`) is the same shape on the free tier and redeploys when CI passes on `main`. Production isn't applied until we're ready to pay for it, which keeps the cost at $0 until then. Each file is self-contained, and a test checks that nothing in one refers to the other. It has its own database, `APP_ENV=staging` (so `/docs` stays on and the seed refuses to run), and an `X-Robots-Tag: noindex, nofollow` header. It is public by URL and holds fake data only. It starts empty, and an admin is created with `create_admin`.
 
 **Why:** The dev stack costs nothing, and a separate database means it can't touch production data. Staying public by URL with `noindex` is enough for a site that holds only fake data.
 

@@ -1,0 +1,67 @@
+# Render Blueprint for PRODUCTION. Not applied yet: it creates paid resources, so apply it as
+# its own Blueprint (New > Blueprint, path render.production.yaml) when we're ready to pay for
+# them. Each Blueprint file is independent in Render, so a resource must only refer to others in
+# this same file. The dev site is in render.yaml. Decisions: D4, D20, D21 in docs/decisions.md.
+#
+# Production is a static frontend plus a Python API plus paid Postgres. The static site proxies
+# /api/* to its API, so the browser only ever talks to one origin (D20).
+#
+# It deploys only when someone clicks Deploy in the dashboard, so a merge can't change the live
+# site by accident. Once the domain works, step 5 of #49 adds it here and switches off the
+# static site's onrender.com address.
+#
+# This file holds no secrets. DATABASE_URL comes from the database.
+# backend/tests/test_render_yaml.py guards the invariants in both Blueprint files.
+
+services:
+  - type: web
+    name: cb-cj-27-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    staticPublishPath: dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.0
+    routes:
+      # Order matters: the /api rule must come before the catch-all.
+      - type: rewrite
+        source: /api/*
+        destination: https://cb-cj-27-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: cb-cj-27-api
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    rootDir: backend
+    buildCommand: uv sync --locked --no-dev
+    # Migrate before the new version starts. If it fails, the deploy stops and the old version
+    # keeps serving. Pre-deploy commands are paid-only, so the free dev API migrates on start.
+    preDeployCommand: uv run --no-sync alembic upgrade head
+    startCommand: >-
+      uv run --no-sync uvicorn wedding.main:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.16
+      - key: APP_ENV
+        value: production
+      - key: RSVP_DEADLINE
+        value: "2027-10-20T23:59:00-04:00"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cb-cj-27-db
+          property: connectionString
+
+databases:
+  - name: cb-cj-27-db
+    region: virginia
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
