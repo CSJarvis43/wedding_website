@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
@@ -56,6 +56,15 @@ export function HouseholdsPage() {
       >
         Households
       </SectionHeading>
+
+      <p className="mt-6">
+        <Link
+          to="/admin/import"
+          className="text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
+        >
+          Import guest list
+        </Link>
+      </p>
 
       {logout.isError && (
         <p

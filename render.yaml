@@ -1,4 +1,4 @@
-# Render Blueprint: production and a dev site. Decisions: D4, D18, D19 in docs/decisions.md.
+# Render Blueprint: production and a dev site. Decisions: D4, D20, D21 in docs/decisions.md.
 #
 # Each site is a static frontend plus a Python API plus Postgres. The static site proxies
 # /api/* to its API, so the browser only ever talks to one origin. That keeps the admin

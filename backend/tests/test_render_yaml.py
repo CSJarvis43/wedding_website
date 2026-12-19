@@ -87,7 +87,7 @@ def test_dev_backend_does_not_run_as_production(dev_backend):
 
 def test_backends_start_uvicorn_with_proxy_header_flags(backends):
     # Only checks the flags are present. It does not prove the login rate limit (D17) sees the
-    # real client IP: with a wildcard, a caller can send their own X-Forwarded-For. See D18.
+    # real client IP: with a wildcard, a caller can send their own X-Forwarded-For. See D20.
     for backend in backends:
         assert "--proxy-headers" in backend["startCommand"], backend["name"]
         assert "--forwarded-allow-ips" in backend["startCommand"], backend["name"]

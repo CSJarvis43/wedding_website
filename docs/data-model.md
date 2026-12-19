@@ -58,6 +58,7 @@ There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer chang
 
 - Addresses are US only. They live on `household` rather than in a separate table because each household has exactly one, and nothing else has an address.
 - A resubmission replaces the address and updates `address_submitted_at`. The address form never shows a stored address back.
+- The admin creates households and their guests in bulk with a guest list import (D18). It matches existing households and guests by cleaned name and only adds, never changes.
 
 ### guest
 

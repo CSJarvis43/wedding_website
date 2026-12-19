@@ -103,7 +103,7 @@ Use your real email only against your own database. It works in any environment,
 
 ## Deploying
 
-`render.yaml` defines everything on Render (D4, D18, D19): a production stack and a free-tier dev site, each a static site, a Python API and Postgres. Don't put real guest data on the dev site.
+`render.yaml` defines everything on Render (D4, D20, D21): a production stack and a free-tier dev site, each a static site, a Python API and Postgres. Don't put real guest data on the dev site.
 
 **First deploy.** In the Render dashboard choose New > Blueprint, connect this repo and apply `render.yaml`. Nothing in the file is secret, so there is nothing to type in. Then open each API service's shell and create an admin (see Admin accounts above). Check `https://<site>/api/health` and sign in at `/admin`.
 
