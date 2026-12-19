@@ -2,11 +2,15 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import create_engine, make_url, text
+from sqlalchemy.exc import OperationalError
+from sqlmodel import Session
 
-from wedding import create_admin
+from wedding import auth, create_admin
 from wedding.auth import SESSION_COOKIE, hash_password, hash_token, verify_password
+from wedding.db import get_engine
 from wedding.main import app
+from wedding.settings import get_settings
 
 PASSWORD = "correct horse battery"
 
@@ -181,3 +185,68 @@ def test_creating_an_existing_admin_points_to_reset(conn, monkeypatch):
 
     assert "--reset" in str(exit_info.value.code)
     assert verify_password(password_hash(conn, "admin@example.com"), PASSWORD)
+
+
+# A reset racing a login
+
+
+def test_a_login_fails_if_a_reset_lands_during_its_password_check(
+    conn, migrated_database, monkeypatch
+):
+    add_admin(conn, "admin@example.com")
+    real_verify = auth.verify_password
+
+    def verify_then_reset(stored, password):
+        result = real_verify(stored, password)
+        # The reset commits while this login is still hashing the old password.
+        conn.execute(
+            text("update admin_user set password_hash = :h"), {"h": hash_password(NEW_PASSWORD)}
+        )
+        return result
+
+    monkeypatch.setattr(auth, "verify_password", verify_then_reset)
+    engine = create_engine(migrated_database)
+    try:
+        with Session(engine) as session:
+            assert auth.authenticate(session, "admin@example.com", PASSWORD) is None
+    finally:
+        engine.dispose()
+    assert verify_password(password_hash(conn, "admin@example.com"), NEW_PASSWORD)
+
+
+def test_a_successful_login_holds_the_admin_row_until_it_commits(conn, migrated_database):
+    add_admin(conn, "admin@example.com")
+    engine = create_engine(migrated_database)
+    try:
+        with Session(engine) as session:
+            assert auth.authenticate(session, "admin@example.com", PASSWORD) is not None
+            # A reset would wait here, then end the session this login is about to create.
+            with pytest.raises(OperationalError, match="could not obtain lock"):
+                conn.execute(text("select id from admin_user for update nowait"))
+            session.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_reset_waits_for_a_login_holding_the_admin_row(conn, migrated_database, monkeypatch):
+    admin_id = add_admin(conn, "admin@example.com")
+    add_session(conn, admin_id, "admin-laptop")
+    before = password_hash(conn, "admin@example.com")
+    url = make_url(migrated_database).update_query_dict({"options": "-c lock_timeout=200"})
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    get_settings.cache_clear()
+    get_engine.cache_clear()
+    answer_prompts(monkeypatch, NEW_PASSWORD, NEW_PASSWORD)
+    holder = create_engine(migrated_database)
+    try:
+        with holder.connect() as login:
+            login.execute(text("select id from admin_user for update"))
+
+            with pytest.raises(OperationalError, match="lock timeout"):
+                create_admin.main(["admin@example.com", "--reset"])
+
+            login.rollback()
+    finally:
+        holder.dispose()
+    assert password_hash(conn, "admin@example.com") == before
+    assert session_owners(conn) == [admin_id]
