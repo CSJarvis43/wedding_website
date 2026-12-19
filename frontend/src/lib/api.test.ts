@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, apiGet, apiPost } from './api'
+import { ApiError, apiGet, apiPost, apiUpload } from './api'
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -44,5 +44,41 @@ describe('api', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(401)
+  })
+
+  it("keeps the server's detail message on an ApiError", async () => {
+    stubFetch(
+      Response.json({ detail: 'Missing columns: Last name.' }, { status: 422 }),
+    )
+
+    const error = await apiGet('/api/x').catch((e: unknown) => e)
+
+    expect((error as ApiError).detail).toBe('Missing columns: Last name.')
+  })
+
+  it('leaves detail undefined when the error body is not a JSON message', async () => {
+    stubFetch(new Response('Bad gateway', { status: 502 }))
+
+    const error = await apiGet('/api/x').catch((e: unknown) => e)
+
+    expect((error as ApiError).status).toBe(502)
+    expect((error as ApiError).detail).toBeUndefined()
+  })
+
+  it('apiUpload posts the file as the body with its name in the query', async () => {
+    const fetchMock = stubFetch(Response.json({ ok: true }))
+    const file = new File(['a,b\n'], 'guest list.csv', { type: 'text/csv' })
+
+    await expect(
+      apiUpload('/api/admin/imports/guests/preview', file),
+    ).resolves.toEqual({ ok: true })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(
+      '/api/admin/imports/guests/preview?filename=guest%20list.csv',
+    )
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(file)
+    expect(init.headers).toEqual({ 'Content-Type': 'application/octet-stream' })
+    expect(init.credentials).toBe('same-origin')
   })
 })

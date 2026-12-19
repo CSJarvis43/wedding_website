@@ -1,0 +1,332 @@
+import { useMutation } from '@tanstack/react-query'
+import { ArrowLeft, CircleAlert } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
+
+import { SectionHeading } from '@/components/layout/SectionHeading'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { ApiError, apiUpload } from '@/lib/api'
+import { useLoginRedirect } from '@/lib/useLoginRedirect'
+
+import { AdminLayout } from './AdminLayout'
+
+// The shapes returned by POST /api/admin/imports/guests/preview.
+export type GuestRow = {
+  row: number
+  household: string
+  first_name: string
+  last_name: string
+  nickname: string
+  plus_ones: string
+}
+
+type PlannedGuest = {
+  first_name: string
+  last_name: string
+  nickname: string | null
+  status: 'new' | 'existing'
+}
+
+type PlannedHousehold = {
+  id: number | null
+  name: string
+  status: 'new' | 'existing'
+  plus_one_allowance: number
+  note: string | null
+  guests: PlannedGuest[]
+}
+
+export type ImportPlan = {
+  households: PlannedHousehold[]
+  flagged: { row: number; message: string }[]
+  rows: GuestRow[]
+  counts: {
+    new_households: number
+    existing_households: number
+    new_guests: number
+    existing_guests: number
+    flagged_rows: number
+  }
+}
+
+const TEMPLATE_BASE = '/api/admin/imports/guests/template'
+
+const headerCell =
+  'px-4 py-3 text-left align-bottom text-xs font-medium tracking-caps text-sage-deep uppercase'
+const cell = 'px-4 py-3 align-top text-ink'
+const rowClass = 'border-b border-line hover:bg-lilac-wash'
+const textLink =
+  'text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+function guestName(guest: PlannedGuest) {
+  const nickname = guest.nickname ? ` “${guest.nickname}”` : ''
+  return `${guest.first_name}${nickname} ${guest.last_name}`
+}
+
+function errorMessage(error: unknown) {
+  if (error instanceof ApiError && error.detail) return error.detail
+  return "Couldn't preview the file. Try again."
+}
+
+function Alert({ children }: { children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
+    >
+      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+      {children}
+    </p>
+  )
+}
+
+function PreviewTable({
+  title,
+  columns,
+  children,
+}: {
+  title: string
+  columns: string[]
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section className="mt-10">
+      <h2 id={id} className="font-display text-2xl text-ink">
+        {title}
+      </h2>
+      <div className="mt-4 overflow-x-auto">
+        <table
+          aria-labelledby={id}
+          className="w-full border-collapse bg-surface text-[15px]"
+        >
+          <thead>
+            <tr className="border-b border-line">
+              {columns.map((column) => (
+                <th key={column} scope="col" className={headerCell}>
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function Preview({ plan }: { plan: ImportPlan }) {
+  const { counts } = plan
+  const toAdd = plan.households.filter((h) =>
+    h.guests.some((g) => g.status === 'new'),
+  )
+  const alreadyThere = plan.households.filter(
+    (h) =>
+      h.status === 'existing' &&
+      (h.note || h.guests.some((g) => g.status === 'existing')),
+  )
+  const nothingToAdd = counts.new_guests === 0
+
+  return (
+    <div className="mt-10">
+      <ul
+        aria-label="Summary"
+        className="flex flex-wrap gap-x-6 gap-y-2 border-y border-line py-4 text-ink"
+      >
+        <li>
+          {plural(counts.new_households, 'new household', 'new households')}
+        </li>
+        <li>{plural(counts.new_guests, 'new guest', 'new guests')}</li>
+        {counts.existing_guests > 0 && (
+          <li>
+            {plural(
+              counts.existing_guests,
+              'guest already on the list',
+              'guests already on the list',
+            )}
+          </li>
+        )}
+        {counts.flagged_rows > 0 && (
+          <li>{plural(counts.flagged_rows, 'row to fix', 'rows to fix')}</li>
+        )}
+      </ul>
+
+      {nothingToAdd && (
+        <p className="mt-6 text-ink-muted">
+          {plan.flagged.length > 0
+            ? 'Nothing to add yet. Fix the rows below and upload the file again.'
+            : 'Everything in this file is already on the list.'}
+        </p>
+      )}
+
+      {toAdd.length > 0 && (
+        <PreviewTable
+          title="To add"
+          columns={['Household', 'Status', 'Guests to add', 'Plus-ones']}
+        >
+          {toAdd.map((household) => (
+            <tr key={household.name} className={rowClass}>
+              <th scope="row" className={`${cell} text-left font-normal`}>
+                {household.name}
+              </th>
+              <td className={cell}>
+                {household.status === 'new'
+                  ? 'New household'
+                  : 'Adds to existing'}
+              </td>
+              <td className={cell}>
+                <ul>
+                  {household.guests
+                    .filter((g) => g.status === 'new')
+                    .map((guest) => (
+                      <li key={guestName(guest)}>{guestName(guest)}</li>
+                    ))}
+                </ul>
+              </td>
+              <td className={cell}>{household.plus_one_allowance}</td>
+            </tr>
+          ))}
+        </PreviewTable>
+      )}
+
+      {alreadyThere.length > 0 && (
+        <PreviewTable
+          title="Already on the list"
+          columns={['Household', 'Guests already there', 'Note']}
+        >
+          {alreadyThere.map((household) => (
+            <tr key={household.name} className={rowClass}>
+              <th scope="row" className={`${cell} text-left font-normal`}>
+                {household.name}
+              </th>
+              <td className={cell}>
+                <ul>
+                  {household.guests
+                    .filter((g) => g.status === 'existing')
+                    .map((guest) => (
+                      <li key={guestName(guest)}>{guestName(guest)}</li>
+                    ))}
+                </ul>
+              </td>
+              <td className={`${cell} text-ink-muted`}>{household.note}</td>
+            </tr>
+          ))}
+        </PreviewTable>
+      )}
+
+      {plan.flagged.length > 0 && (
+        <PreviewTable title="Rows to fix" columns={['Row', 'Problem']}>
+          {plan.flagged.map((flagged) => (
+            <tr key={flagged.row} className={rowClass}>
+              <th scope="row" className={`${cell} text-left font-normal`}>
+                {flagged.row}
+              </th>
+              <td className={cell}>{flagged.message}</td>
+            </tr>
+          ))}
+        </PreviewTable>
+      )}
+
+      <div className="mt-10">
+        <Button className="h-11 min-h-11" disabled={nothingToAdd}>
+          Add {plural(counts.new_households, 'household', 'households')} and{' '}
+          {plural(counts.new_guests, 'guest', 'guests')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+export function ImportGuestsPage() {
+  const fileInputId = useId()
+  const helpId = useId()
+  const [file, setFile] = useState<File | null>(null)
+  const preview = useMutation({
+    mutationFn: (upload: File) =>
+      apiUpload<ImportPlan>('/api/admin/imports/guests/preview', upload),
+  })
+  useLoginRedirect(preview.error)
+
+  return (
+    <AdminLayout
+      actions={
+        <Link
+          to="/admin"
+          className="inline-flex min-h-11 items-center gap-2 text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Households
+        </Link>
+      }
+    >
+      <SectionHeading
+        level={1}
+        className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
+      >
+        Import guest list
+      </SectionHeading>
+
+      <p className="mt-6 max-w-[720px] text-ink">
+        Fill in a template with one row per guest. Guests with the same
+        household name become one household. Uploading the same file again only
+        adds what&apos;s new. Download the{' '}
+        <a href={`${TEMPLATE_BASE}.csv`} download className={textLink}>
+          CSV template
+        </a>{' '}
+        or the{' '}
+        <a href={`${TEMPLATE_BASE}.xlsx`} download className={textLink}>
+          Excel template
+        </a>
+        .
+      </p>
+
+      <form
+        className="mt-8 flex max-w-[720px] flex-col gap-4 sm:flex-row sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (file) preview.mutate(file)
+        }}
+      >
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor={fileInputId}>Spreadsheet</Label>
+          <Input
+            id={fileInputId}
+            type="file"
+            accept=".csv,.xlsx"
+            aria-describedby={helpId}
+            className="h-11 py-2 text-[15px] file:mr-4 file:h-full file:border-0 file:bg-lilac-wash file:px-3 file:text-ink"
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null)
+              preview.reset()
+            }}
+          />
+          <p id={helpId} className="text-sm text-ink-muted">
+            CSV or XLSX, up to 1 MB and 1,000 rows.
+          </p>
+        </div>
+        <Button
+          type="submit"
+          variant="secondary"
+          className="h-11 min-h-11 sm:mb-7"
+          disabled={!file || preview.isPending}
+        >
+          Preview
+        </Button>
+      </form>
+
+      {preview.isPending && <p className="mt-6 text-ink-muted">Reading…</p>}
+      {preview.isError &&
+        !(
+          preview.error instanceof ApiError && preview.error.status === 401
+        ) && <Alert>{errorMessage(preview.error)}</Alert>}
+      {preview.data && <Preview plan={preview.data} />}
+    </AdminLayout>
+  )
+}
