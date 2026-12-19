@@ -1,7 +1,9 @@
-"""Guards on render.yaml, the Render Blueprint, so a bad deploy config fails in CI, not on Render.
+"""Guards on the Render Blueprints, so a bad deploy config fails in CI, not on Render.
 
-The Blueprint describes two stacks: production and a dev site. The two are told apart by what
-they do (APP_ENV), not by their names, so renaming a service doesn't break these tests.
+There are two Blueprint files, applied separately in Render: render.yaml is the dev site, and
+render.production.yaml is production, which isn't applied until we're ready to pay for it.
+Most checks run over both together. The two stacks are told apart by what they do (APP_ENV),
+not by their names, so renaming a service doesn't break these tests.
 """
 
 import re
@@ -14,12 +16,22 @@ import yaml
 from wedding.settings import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BLUEPRINT = REPO_ROOT / "render.yaml"
+DEV_BLUEPRINT = REPO_ROOT / "render.yaml"
+PRODUCTION_BLUEPRINT = REPO_ROOT / "render.production.yaml"
+
+
+def _load(path: Path) -> dict:
+    return yaml.safe_load(path.read_text())
 
 
 @pytest.fixture(scope="module")
 def blueprint() -> dict:
-    return yaml.safe_load(BLUEPRINT.read_text())
+    """Both files as one, for checks about the stacks as a whole."""
+    dev, production = _load(DEV_BLUEPRINT), _load(PRODUCTION_BLUEPRINT)
+    return {
+        "services": dev["services"] + production["services"],
+        "databases": dev["databases"] + production["databases"],
+    }
 
 
 def _services(blueprint: dict, runtime: str) -> list[dict]:
@@ -57,6 +69,44 @@ def _frontend_for(blueprint: dict, backend: dict) -> dict:
             if route["source"] == "/api/*" and host == f"{backend['name']}.onrender.com":
                 return site
     raise AssertionError(f"no static site proxies /api/* to {backend['name']}")
+
+
+@pytest.mark.parametrize("path", [DEV_BLUEPRINT, PRODUCTION_BLUEPRINT], ids=lambda p: p.name)
+def test_each_blueprint_is_self_contained(path):
+    # Each file is its own Blueprint in Render, so it can't refer to anything in the other.
+    blueprint = _load(path)
+    databases = {db["name"] for db in blueprint["databases"]}
+    backends = {s["name"] for s in blueprint["services"] if s["runtime"] == "python"}
+    for service in blueprint["services"]:
+        for var in service.get("envVars", []):
+            if "fromDatabase" in var:
+                assert var["fromDatabase"]["name"] in databases, service["name"]
+        for route in service.get("routes", []):
+            host = urlparse(route["destination"]).hostname
+            if host:
+                assert host.removesuffix(".onrender.com") in backends, service["name"]
+
+
+def test_the_dev_blueprint_holds_only_the_dev_stack():
+    # Applying render.yaml must not create anything that costs money.
+    blueprint = _load(DEV_BLUEPRINT)
+    assert {s["plan"] for s in blueprint["services"] if "plan" in s} == {"free"}
+    assert {db["plan"] for db in blueprint["databases"]} == {"free"}
+    for service in blueprint["services"]:
+        if service["runtime"] == "python":
+            assert _env(service)["APP_ENV"]["value"] != "production", service["name"]
+
+
+def test_the_production_blueprint_holds_only_production():
+    blueprint = _load(PRODUCTION_BLUEPRINT)
+    backends = [s for s in blueprint["services"] if s["runtime"] == "python"]
+    assert [_env(b)["APP_ENV"]["value"] for b in backends] == ["production"]
+
+
+def test_resource_names_are_unique_across_both_blueprints(blueprint):
+    # Render names must be unique, and the onrender.com hostnames come from them.
+    names = [r["name"] for r in blueprint["services"] + blueprint["databases"]]
+    assert len(names) == len(set(names))
 
 
 def test_every_required_setting_is_set_on_each_backend(backends):

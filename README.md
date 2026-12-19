@@ -109,9 +109,9 @@ docker compose exec backend python -m wedding.create_admin admin@example.com --r
 
 ## Deploying
 
-`render.yaml` defines everything on Render (D4, D20, D21): a production stack and a free-tier dev site, each a static site, a Python API and Postgres. Don't put real guest data on the dev site.
+Render is defined by two separate Blueprint files (D4, D20, D21), each a static site, a Python API and Postgres: `render.yaml` is the free-tier dev site, and `render.production.yaml` is production, which costs money and isn't applied until we're ready. Don't put real guest data on the dev site.
 
-**First deploy.** In the Render dashboard choose New > Blueprint, connect this repo and apply `render.yaml`. Nothing in the file is secret, so there is nothing to type in. Then open each API service's shell and create an admin (see Admin accounts above). Check `https://<site>/api/health` and sign in at `/admin`.
+**First deploy.** In the Render dashboard choose New > Blueprint, connect this repo, and apply `render.yaml` (the dev site). To go live later, make a second Blueprint with the path `render.production.yaml`. Nothing in either file is secret, so there is nothing to type in. Then open each API service's shell and create an admin (see Admin accounts above). Check `https://<site>/api/health` and sign in at `/admin`.
 
 **Updating.** The dev site redeploys by itself when CI passes on `main`. Production does not: after a merge, open the production static site and API in the dashboard and click Deploy on each. Deploy the API first if the change adds a migration.
 
