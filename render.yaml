@@ -17,7 +17,7 @@ services:
   # ---- Production ----
 
   - type: web
-    name: cj-cb-web
+    name: cb-cj-27-web
     runtime: static
     rootDir: frontend
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
@@ -30,13 +30,13 @@ services:
       # Order matters: the /api rule must come before the catch-all.
       - type: rewrite
         source: /api/*
-        destination: https://cj-cb-api.onrender.com/api/*
+        destination: https://cb-cj-27-api.onrender.com/api/*
       - type: rewrite
         source: /*
         destination: /index.html
 
   - type: web
-    name: cj-cb-api
+    name: cb-cj-27-api
     runtime: python
     region: virginia
     plan: 0.5c-512mb
@@ -59,13 +59,13 @@ services:
         value: "2027-10-20T23:59:00-04:00"
       - key: DATABASE_URL
         fromDatabase:
-          name: cj-cb-db
+          name: cb-cj-27-db
           property: connectionString
 
   # ---- Dev site (free tier, fake data only) ----
 
   - type: web
-    name: cj-cb-dev-web
+    name: cb-cj-27-dev-web
     runtime: static
     rootDir: frontend
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
@@ -81,13 +81,13 @@ services:
     routes:
       - type: rewrite
         source: /api/*
-        destination: https://cj-cb-dev-api.onrender.com/api/*
+        destination: https://cb-cj-27-dev-api.onrender.com/api/*
       - type: rewrite
         source: /*
         destination: /index.html
 
   - type: web
-    name: cj-cb-dev-api
+    name: cb-cj-27-dev-api
     runtime: python
     region: virginia
     plan: free
@@ -109,17 +109,17 @@ services:
         value: "2027-10-20T23:59:00-04:00"
       - key: DATABASE_URL
         fromDatabase:
-          name: cj-cb-dev-db
+          name: cb-cj-27-dev-db
           property: connectionString
 
 databases:
-  - name: cj-cb-db
+  - name: cb-cj-27-db
     region: virginia
     plan: 0.1c-256mb
     postgresMajorVersion: "17"
 
   # Free databases expire and have no backups. Never put real guest data here.
-  - name: cj-cb-dev-db
+  - name: cb-cj-27-dev-db
     region: virginia
     plan: free
     postgresMajorVersion: "17"
