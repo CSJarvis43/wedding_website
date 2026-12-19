@@ -1,9 +1,9 @@
 import { cn } from 'cn'
 
-// "A & B" in Bodoni Moda, with an italic ampersand (lilac-deep on the page,
-// lilac-light on the fig footer). Placeholders until the real initials land.
+// "Charlie & Catie" in Bodoni Moda, with an italic ampersand (lilac-deep on the page,
+// lilac-light on the fig footer).
 export function Monogram({
-  initials = ['A', 'B'],
+  initials = ['Charlie', 'Catie'],
   ampClassName = 'text-lilac-deep',
   className,
 }: {
