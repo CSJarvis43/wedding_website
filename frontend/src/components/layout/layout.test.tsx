@@ -44,9 +44,9 @@ describe('SiteHeader', () => {
   it('shows the placeholder monogram as a link home', () => {
     renderHeader()
 
-    const home = screen.getByRole('link', { name: 'A & B, home' })
+    const home = screen.getByRole('link', { name: 'Charlie & Catie, home' })
     expect(home).toHaveAttribute('href', '/')
-    expect(home).toHaveTextContent('A & B')
+    expect(home).toHaveTextContent('Charlie & Catie')
   })
 
   it('labels the home link from the initials it shows', () => {
@@ -88,12 +88,12 @@ describe('signature stripe colors', () => {
 
 describe('SiteFooter', () => {
   it('shows the date and place in a contentinfo landmark', () => {
-    render(<SiteFooter date="11.20.2027" location="[City, State]" />)
+    render(<SiteFooter date="11.20.2027" location="Berthoud, Colorado" />)
 
     const footer = screen.getByRole('contentinfo')
     expect(footer).toHaveTextContent('11.20.2027')
-    expect(footer).toHaveTextContent('[City, State]')
-    expect(footer).toHaveTextContent('A & B')
+    expect(footer).toHaveTextContent('Berthoud, Colorado')
+    expect(footer).toHaveTextContent('Charlie & Catie')
   })
 })
 

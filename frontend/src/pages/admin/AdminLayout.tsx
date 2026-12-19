@@ -29,7 +29,7 @@ export function AdminLayout({
       <main className="mx-auto w-full max-w-content flex-1 px-4 py-8 text-[15px] min-[480px]:px-6 md:py-12">
         {children}
       </main>
-      <SiteFooter date="11.20.2027" location="[City, State]" />
+      <SiteFooter date="11.20.2027" location="Berthoud, Colorado" />
     </div>
   )
 }

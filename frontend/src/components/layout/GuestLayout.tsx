@@ -87,7 +87,7 @@ export function GuestLayout() {
           </div>
         )}
       </div>
-      <SiteFooter date="11.20.2027" location="[City, State]" />
+      <SiteFooter date="11.20.2027" location="Berthoud, Colorado" />
     </div>
   )
 }

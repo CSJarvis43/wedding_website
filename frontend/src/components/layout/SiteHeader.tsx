@@ -12,7 +12,7 @@ export type NavLinkItem = { to: string; label: string }
 export function SiteHeader({
   links,
   rsvpTo,
-  initials = ['A', 'B'],
+  initials = ['Charlie', 'Catie'],
 }: {
   links: NavLinkItem[]
   rsvpTo: string

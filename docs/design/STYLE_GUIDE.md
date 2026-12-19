@@ -176,7 +176,7 @@ Signature details:
 Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this guide) and `frontend/src/components/layout/` (header, footer, section heading). Use them before writing a one-off. The shadcn style is `base-nova` in `frontend/components.json`, so components are built on **Base UI** primitives (D11). Don't change that style: it would switch the primitives to Radix. When you add a shadcn component (`pnpm dlx shadcn@latest add <name>`), restyle it to this guide in the same PR, and check the CLI left `index.css` and `components.json` alone.
 
 ### Header and nav
-- Monogram on the left: `A & B` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
+- Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
 - Links on the right in ink. RSVP is a small primary button in the nav.
 - The five-color signature stripe sits directly under the header on every page.
 
@@ -213,7 +213,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 
 ### Footer
 - Full-width `--color-fig` band with `--color-bg` text.
-- Monogram on the left with a `--color-lilac-light` ampersand; `11.20.2027 · [City, State]` on the right in tracked uppercase 12px.
+- Monogram on the left with a `--color-lilac-light` ampersand; `11.20.2027 · Berthoud, Colorado` on the right in tracked uppercase 12px.
 
 ---
 
