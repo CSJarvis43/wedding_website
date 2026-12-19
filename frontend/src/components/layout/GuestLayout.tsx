@@ -11,7 +11,7 @@ import { PhotoCollage } from './PhotoCollage'
 import { SiteFooter } from './SiteFooter'
 import { SiteHeader } from './SiteHeader'
 
-// The guest pages' frame (decision D18): the full-width header and stripe, the
+// The guest pages' frame (decision D19): the full-width header and stripe, the
 // page in the middle, and the fig footer. On desktop the page sits between two
 // photo-collage panes (20% each) that stay in view while it scrolls. Narrower
 // screens never mount the panes, so they never download the photos.
