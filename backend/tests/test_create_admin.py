@@ -133,3 +133,51 @@ def test_after_a_reset_old_session_cookies_are_rejected(conn, monkeypatch):
         assert client.get("/api/admin/me").status_code == 401
         client.cookies.set(SESSION_COOKIE, "other-laptop")
         assert client.get("/api/admin/me").status_code == 200
+
+
+def test_reset_of_an_unknown_email_exits_without_prompting(conn, monkeypatch):
+    other_id = add_admin(conn, OTHER)
+    add_session(conn, other_id, "other-laptop")
+    before = password_hash(conn, OTHER)
+
+    def no_prompt(prompt=""):
+        raise AssertionError("prompted for a password")
+
+    monkeypatch.setattr(create_admin, "getpass", no_prompt)
+
+    with pytest.raises(SystemExit) as exit_info:
+        create_admin.main(["nobody@example.com", "--reset"])
+
+    assert exit_info.value.code != 0
+    assert password_hash(conn, OTHER) == before
+    assert session_owners(conn) == [other_id]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [("short-pass1", "short-pass1"), (NEW_PASSWORD, "a different passphrase")],
+    ids=["too-short", "mismatched"],
+)
+def test_a_rejected_new_password_changes_nothing(conn, monkeypatch, answers):
+    admin_id = add_admin(conn, "admin@example.com")
+    add_session(conn, admin_id, "admin-laptop")
+    before = password_hash(conn, "admin@example.com")
+    answer_prompts(monkeypatch, *answers)
+
+    with pytest.raises(SystemExit) as exit_info:
+        create_admin.main(["admin@example.com", "--reset"])
+
+    assert exit_info.value.code != 0
+    assert password_hash(conn, "admin@example.com") == before
+    assert session_owners(conn) == [admin_id]
+
+
+def test_creating_an_existing_admin_points_to_reset(conn, monkeypatch):
+    add_admin(conn, "admin@example.com")
+    answer_prompts(monkeypatch, NEW_PASSWORD, NEW_PASSWORD)
+
+    with pytest.raises(SystemExit) as exit_info:
+        create_admin.main(["admin@example.com"])
+
+    assert "--reset" in str(exit_info.value.code)
+    assert verify_password(password_hash(conn, "admin@example.com"), PASSWORD)

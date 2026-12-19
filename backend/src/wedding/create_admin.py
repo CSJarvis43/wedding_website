@@ -32,7 +32,9 @@ def prompt_new_password() -> str:
 
 def create(session: Session, email: str) -> None:
     if session.exec(select(AdminUser).where(AdminUser.email == email)).first():
-        raise SystemExit(f"An admin with email {email!r} already exists.")
+        raise SystemExit(
+            f"An admin with email {email!r} already exists. Use --reset to change its password."
+        )
     password = prompt_new_password()
     session.add(AdminUser(email=email, password_hash=hash_password(password)))
     session.commit()
@@ -41,6 +43,8 @@ def create(session: Session, email: str) -> None:
 
 def reset(session: Session, email: str) -> None:
     admin = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
+    if admin is None:
+        raise SystemExit(f"There's no admin with email {email!r}.")
     password = prompt_new_password()
     admin.password_hash = hash_password(password)
     # Log out everywhere, in the same transaction: a stolen session stops working too.
