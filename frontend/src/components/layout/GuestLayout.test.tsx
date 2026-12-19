@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,12 +9,12 @@ import { stubMatchMedia } from '@/test/stubMatchMedia'
 
 import { GuestLayout } from './GuestLayout'
 
-function renderLayout() {
+function renderLayout(page: ReactNode = <p>Page content</p>) {
   const router = createMemoryRouter(
     [
       {
         element: <GuestLayout />,
-        children: [{ path: '/', element: <p>Page content</p> }],
+        children: [{ path: '/', element: page }],
       },
     ],
     { initialEntries: ['/'] },
@@ -95,5 +96,24 @@ describe('GuestLayout on narrow screens', () => {
     expect(panes(container)).toHaveLength(0)
     expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
     expect(screen.getByRole('main')).toHaveTextContent('Page content')
+  })
+})
+
+describe('crossing the desktop breakpoint', () => {
+  it('keeps the page mounted, so its state survives a resize or rotation', async () => {
+    const media = stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: false })
+    renderLayout(
+      <label>
+        Last name
+        <input />
+      </label>,
+    )
+    await userEvent.setup().type(screen.getByLabelText('Last name'), 'Doe')
+
+    act(() => media.set(DESKTOP, false))
+    expect(screen.getByLabelText('Last name')).toHaveValue('Doe')
+
+    act(() => media.set(DESKTOP, true))
+    expect(screen.getByLabelText('Last name')).toHaveValue('Doe')
   })
 })

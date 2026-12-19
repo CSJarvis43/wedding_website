@@ -28,8 +28,17 @@ export function GuestLayout() {
   return (
     <div className="flex min-h-svh flex-col">
       <SiteHeader links={guestNav} rsvpTo="/rsvp" />
-      {desktop ? (
-        <div className="grid flex-1 grid-cols-[20%_minmax(0,1fr)_20%] items-start">
+      {/* One wrapper and one <main> in both layouts, with the panes slotted
+          beside it on desktop only. Crossing the breakpoint (a resize, a tablet
+          rotating) then never remounts the page, so a half-filled form survives. */}
+      <div
+        className={
+          desktop
+            ? 'grid flex-1 grid-cols-[20%_minmax(0,1fr)_20%] items-start'
+            : 'flex flex-1 flex-col'
+        }
+      >
+        {desktop && (
           <div className="sticky top-0 flex h-svh flex-col border-r border-line">
             <div className="absolute inset-0">
               <PhotoCollage
@@ -57,9 +66,17 @@ export function GuestLayout() {
               </button>
             )}
           </div>
-          <main className="min-w-0 px-14 py-18">
-            <Outlet />
-          </main>
+        )}
+        <main
+          className={
+            desktop
+              ? 'min-w-0 px-14 py-18'
+              : 'w-full flex-1 px-4 py-12 min-[480px]:px-6'
+          }
+        >
+          <Outlet />
+        </main>
+        {desktop && (
           <div className="sticky top-0 h-svh border-l border-line">
             <PhotoCollage
               photos={collagePhotos}
@@ -68,12 +85,8 @@ export function GuestLayout() {
               paused={still}
             />
           </div>
-        </div>
-      ) : (
-        <main className="w-full flex-1 px-4 py-12 min-[480px]:px-6">
-          <Outlet />
-        </main>
-      )}
+        )}
+      </div>
       <SiteFooter date="11.20.2027" location="[City, State]" />
     </div>
   )
