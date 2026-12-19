@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -45,6 +46,44 @@ describe('GuestLayout on desktop', () => {
     expect(
       panes(container).map((p) => p.getAttribute('data-direction')),
     ).toEqual(['up', 'down'])
+  })
+})
+
+describe('pausing the photos', () => {
+  it('pauses and resumes both panes from one toggle', async () => {
+    stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: false })
+    const { container } = renderLayout()
+    const user = userEvent.setup()
+
+    const toggle = screen.getByRole('button', { name: 'Pause photos' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(panes(container).every((p) => !p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveAccessibleName('Play photos')
+    expect(panes(container).every((p) => p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(panes(container).every((p) => !p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+  })
+
+  it('keeps the panes still, with no toggle, when the user prefers reduced motion', () => {
+    stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: true })
+    const { container } = renderLayout()
+
+    expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
+    expect(panes(container)).toHaveLength(2)
+    expect(panes(container).every((p) => p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
   })
 })
 
