@@ -10,17 +10,22 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from openpyxl import Workbook
+from pydantic import BaseModel, Field
 
 from wedding.admin_api import CurrentAdmin, DbSession
 from wedding.guest_import import (
     OPTIONAL_COLUMNS,
     REQUIRED_COLUMNS,
+    GuestRow,
     ImportPlan,
+    apply_import,
+    lock_imports,
     plan_import,
     rows_from_spreadsheet,
 )
 from wedding.spreadsheets import (
     MAX_BYTES,
+    MAX_ROWS,
     SpreadsheetError,
     SpreadsheetTooLarge,
     parse_spreadsheet,
@@ -103,3 +108,38 @@ def preview_guest_import(
     except SpreadsheetError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     return plan_import(session, rows_from_spreadsheet(rows))
+
+
+class ConfirmRequest(BaseModel):
+    rows: list[GuestRow] = Field(max_length=MAX_ROWS)
+
+
+class ConfirmResult(BaseModel):
+    households_created: int
+    guests_created: int
+
+
+@router.post("/guests")
+def confirm_guest_import(
+    _admin: CurrentAdmin, session: DbSession, body: ConfirmRequest
+) -> ConfirmResult:
+    """Create the households and guests for rows from a preview, all or nothing.
+
+    The rows are planned again here, so anything created since the preview is skipped,
+    not duplicated, and confirming twice creates nothing the second time.
+    """
+    lock_imports(session)
+    plan = plan_import(session, body.rows)
+    if plan.flagged:
+        problems = " ".join(f"Row {f.row}: {f.message}" for f in plan.flagged[:5])
+        more = len(plan.flagged) - 5
+        if more > 0:
+            problems += f" And {more} more."
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Nothing was imported. {problems}",
+        )
+    households, guests = apply_import(session, plan)
+    session.commit()
+    return ConfirmResult(households_created=households, guests_created=guests)

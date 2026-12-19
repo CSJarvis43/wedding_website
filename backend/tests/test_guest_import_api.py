@@ -2,17 +2,18 @@
 
 import csv
 import io
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 from sqlalchemy import create_engine
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from wedding.auth import hash_token
 from wedding.main import app
-from wedding.models import AdminSession, AdminUser, Guest, Household
+from wedding.models import AdminSession, AdminUser, AuditLog, Guest, Household
 from wedding.spreadsheets import MAX_BYTES, MAX_ROWS
 
 TEMPLATE_HEADER = ["Household", "First name", "Last name", "Nickname", "Plus-ones"]
@@ -201,3 +202,121 @@ def test_an_unusable_file_is_422_with_a_message(admin_client, engine, filename, 
 def test_preview_needs_a_filename(admin_client):
     response = admin_client.post(PREVIEW, content=make_csv([UPLOAD_HEADER, *UPLOAD_ROWS]))
     assert response.status_code == 422
+
+
+# Confirm
+
+CONFIRM = "/api/admin/imports/guests"
+
+
+def guest_row(n, household, first, last, nickname="", plus_ones=""):
+    return {
+        "row": n,
+        "household": household,
+        "first_name": first,
+        "last_name": last,
+        "nickname": nickname,
+        "plus_ones": plus_ones,
+    }
+
+
+ROWS = [
+    guest_row(2, "The Doe Family", "Jane", "Doe", plus_ones="1"),
+    guest_row(3, "The Doe Family", "John", "Doe", nickname="Johnny"),
+    guest_row(4, "Richard Roe", "Richard", "Roe"),
+]
+
+
+def households_in_db(engine) -> list[Household]:
+    with Session(engine) as session:
+        return list(session.exec(select(Household).order_by(Household.id)))
+
+
+def guests_in_db(engine) -> list[tuple[int, str, str, str | None]]:
+    with Session(engine) as session:
+        rows = session.exec(
+            select(Guest.household_id, Guest.first_name, Guest.last_name, Guest.nickname).order_by(
+                Guest.id
+            )
+        )
+        return [tuple(row) for row in rows]
+
+
+def test_confirm_requires_an_admin_session(client, engine):
+    assert client.post(CONFIRM, json={"rows": ROWS}).status_code == 401
+    assert table_counts(engine) == (0, 0)
+
+
+def test_confirm_creates_the_households_and_guests(admin_client, engine):
+    response = admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    assert response.status_code == 200
+    assert response.json() == {"households_created": 2, "guests_created": 3}
+    doe, roe = households_in_db(engine)
+    assert (doe.display_name, doe.plus_one_allowance) == ("The Doe Family", 1)
+    assert (roe.display_name, roe.plus_one_allowance) == ("Richard Roe", 0)
+    assert guests_in_db(engine) == [
+        (doe.id, "Jane", "Doe", None),
+        (doe.id, "John", "Doe", "Johnny"),
+        (roe.id, "Richard", "Roe", None),
+    ]
+
+
+def test_each_new_household_gets_its_own_link_token(admin_client, engine):
+    admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    tokens = [h.link_token for h in households_in_db(engine)]
+    assert len(set(tokens)) == 2
+    assert all(re.fullmatch(r"[A-Za-z0-9_-]{22,}", token) for token in tokens)
+
+
+def test_confirming_the_same_rows_again_creates_nothing(admin_client, engine):
+    admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    response = admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    assert response.json() == {"households_created": 0, "guests_created": 0}
+    assert table_counts(engine) == (2, 3)
+
+
+def test_rows_for_an_existing_household_add_only_its_new_guests(admin_client, engine):
+    admin_client.post(CONFIRM, json={"rows": ROWS[:1]})
+
+    response = admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    assert response.json() == {"households_created": 1, "guests_created": 2}
+    assert table_counts(engine) == (2, 3)
+
+
+def test_one_invalid_row_saves_nothing(admin_client, engine):
+    rows = [*ROWS, guest_row(5, "", "Nobody", "Here")]
+
+    response = admin_client.post(CONFIRM, json={"rows": rows})
+
+    assert response.status_code == 422
+    assert "Row 5: Household is missing." in response.json()["detail"]
+    assert table_counts(engine) == (0, 0)
+
+
+def test_too_many_rows_is_422(admin_client, engine):
+    rows = [guest_row(n, "H", "Jane", f"Doe{n}") for n in range(2, MAX_ROWS + 3)]
+
+    response = admin_client.post(CONFIRM, json={"rows": rows})
+
+    assert response.status_code == 422
+    assert table_counts(engine) == (0, 0)
+
+
+def test_every_created_row_is_audited_as_the_admin(admin_client, engine, admin):
+    admin_client.post(CONFIRM, json={"rows": ROWS})
+
+    with Session(engine) as session:
+        entries = session.exec(
+            select(AuditLog.table_name, AuditLog.action, AuditLog.actor).where(
+                col(AuditLog.table_name).in_(["household", "guest"])
+            )
+        ).all()
+    assert sorted(entries) == sorted(
+        [("household", "insert", f"admin:{admin.id}")] * 2
+        + [("guest", "insert", f"admin:{admin.id}")] * 3
+    )

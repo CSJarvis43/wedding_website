@@ -5,12 +5,13 @@ same rows again before creating anything, so a household or guest added in
 between is never duplicated.
 """
 
+import secrets
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, select, text
 
 from wedding.models import Guest, Household
 from wedding.names import clean_name
@@ -189,6 +190,46 @@ def plan_import(session: Session, rows: list[GuestRow]) -> ImportPlan:
             flagged_rows=len(flagged),
         ),
     )
+
+
+def lock_imports(session: Session) -> None:
+    """Hold an advisory lock until the transaction ends, so two confirms can't both create
+    the same household (display names aren't unique in the database)."""
+    session.exec(text("SELECT pg_advisory_xact_lock(hashtext('wedding.guest_import'))"))
+
+
+def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
+    """Create the plan's new households and guests. Returns (households, guests) created.
+
+    Adds to the session without committing; the caller commits once.
+    """
+    households_created = guests_created = 0
+    for planned in plan.households:
+        new_guests = [g for g in planned.guests if g.status == "new"]
+        if planned.status == "new":
+            household = Household(
+                display_name=planned.name,
+                link_token=secrets.token_urlsafe(16),
+                plus_one_allowance=planned.plus_one_allowance,
+            )
+            session.add(household)
+            session.flush()
+            households_created += 1
+            household_id = household.id
+        else:
+            household_id = planned.id
+        for guest in new_guests:
+            session.add(
+                Guest(
+                    household_id=household_id,
+                    first_name=guest.first_name,
+                    last_name=guest.last_name,
+                    nickname=guest.nickname,
+                )
+            )
+            guests_created += 1
+    session.flush()
+    return households_created, guests_created
 
 
 def _check(r: GuestRow) -> tuple[list[str], int | None]:
