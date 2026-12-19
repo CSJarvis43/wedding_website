@@ -263,6 +263,24 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D19: Page layout: content between drifting photo collages (2026-12-18)
+
+**Context:** The couple wanted their photos around every guest page, not just in a hero image. That conflicts with two parts of D12: motion was "subtle fades only", and the home page had a two-column hero with a framed 600px portrait. The layout was worked out in a mockup (the PageLayout card in the claude.ai design system) before building it (#47).
+
+**Decision:**
+- **Desktop guest pages (1024px and up)** use three columns: a 20% side pane, the page, and another 20% pane. The header, signature stripe and fig footer stay full width. The panes are sticky, so they stay in view while the page scrolls.
+- **Each pane is a collage of the couple's photos** that drifts slowly: the left pane up, the right pane down, one loop every 90s. The photo set is drawn twice, so the loop has no seam. The two panes start at different photos.
+- **Motion rules:** a "Pause photos" toggle (`aria-pressed`) at the bottom of the left pane pauses both panes (WCAG 2.2.2). Hovering doesn't pause them. Under `prefers-reduced-motion` the panes stand still and the toggle isn't shown. Everything else on the site stays fades only.
+- **Phones and admin pages** get a single column with no collage. The layout decides in JS (`useMediaQuery`), so phones never mount the panes or download the photos.
+- **The home hero drops the framed portrait.** The names carry it, and the collages provide the photos.
+- **Photos** are served from R2 under their own path, apart from guest uploads (D5), and never committed to this public repo. Until then the panes show placeholder tiles.
+
+**Why:** The collage makes every page feel like the couple's without competing with the content, and 90s is slow enough to read beside. Pinning the panes keeps them in view on long pages. A pause control is required for motion that starts on its own and runs beside content. With collages on both sides, a framed portrait in the middle would be one photo too many, and would squeeze the names into the narrower middle column.
+
+**Rejected:** Pausing on hover (the couple didn't want it, and it's no substitute for a toggle that works by keyboard). A collage on phones (20% of a 360px screen is too narrow for a photo). Keeping the framed portrait, side by side or stacked under the names. Hiding the panes with CSS alone (it can't be tested, and phones would still download the photos). Committing the photos to the repo.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)
