@@ -257,8 +257,9 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Risks to check on the dev site:**
 - Rewrite destinations are the backends' public `onrender.com` URLs. If Render adds a suffix because a name is taken, the URL in `render.yaml` must match it. `test_render_yaml.py` checks that each rewrite points at the backend named in the file, not that Render kept the name.
-- D17's per-IP login limit needs the real client IP. Both backends start Uvicorn with `--proxy-headers --forwarded-allow-ips='*'`. Whether the static site's proxy hop passes the client IP through is unconfirmed. If every login looks like it's from one IP, the 20-failures-per-IP limit becomes a shared limit, and this needs revisiting.
-- Migrations run in the start command (`alembic upgrade head`), because a pre-deploy command is paid-only and the dev site is on the free tier.
+- D17's per-IP login limit needs the real client IP. Both backends start Uvicorn with `--proxy-headers --forwarded-allow-ips='*'`. Whether the static site's proxy hop passes the client IP through is unconfirmed. If every login looks like it's from one IP, the 20-failures-per-IP limit becomes a shared limit.
+- **Known limitation:** with `*`, Uvicorn trusts any `X-Forwarded-For`, and the API is reachable directly at its `onrender.com` URL, so a caller can send a made-up IP and dodge the per-IP limit. The per-email limit (5 failures per 15 minutes) still holds. Trusting only Render's proxy would instead put everyone in one shared bucket, so the right setting has to be measured on the dev site first. Tighten it in a follow-up, and make `test_render_yaml.py` check the value then.
+- Production migrates in a pre-deploy command, so a failed migration stops the deploy and the old version keeps serving. The free dev API can't use one (paid-only), so it runs `alembic upgrade head` in its start command.
 
 ---
 

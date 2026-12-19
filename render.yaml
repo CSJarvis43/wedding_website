@@ -42,9 +42,10 @@ services:
     plan: 0.5c-512mb
     rootDir: backend
     buildCommand: uv sync --locked --no-dev
-    # A pre-deploy command is paid-only, so migrations run here to keep both stacks identical.
+    # Migrate before the new version starts. If it fails, the deploy stops and the old version
+    # keeps serving. Pre-deploy commands are paid-only, so the free dev API migrates on start.
+    preDeployCommand: uv run --no-sync alembic upgrade head
     startCommand: >-
-      uv run --no-sync alembic upgrade head &&
       uv run --no-sync uvicorn wedding.main:app --host 0.0.0.0 --port $PORT
       --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /api/health

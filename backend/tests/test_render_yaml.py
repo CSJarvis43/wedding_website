@@ -85,18 +85,29 @@ def test_dev_backend_does_not_run_as_production(dev_backend):
     assert _env(dev_backend)["APP_ENV"]["value"] == "staging"
 
 
-def test_backends_trust_the_proxy_for_the_client_ip(backends):
-    # The login rate limit counts failures per client IP (D17), so it needs the real one.
+def test_backends_start_uvicorn_with_proxy_header_flags(backends):
+    # Only checks the flags are present. It does not prove the login rate limit (D17) sees the
+    # real client IP: with a wildcard, a caller can send their own X-Forwarded-For. See D18.
     for backend in backends:
         assert "--proxy-headers" in backend["startCommand"], backend["name"]
         assert "--forwarded-allow-ips" in backend["startCommand"], backend["name"]
 
 
-def test_backends_run_migrations_before_starting(backends):
-    # A pre-deploy command is paid-only, so the free dev service can't use one.
-    for backend in backends:
-        migrate = backend["startCommand"].index("alembic upgrade head")
-        assert migrate < backend["startCommand"].index("uvicorn"), backend["name"]
+MIGRATE = "alembic upgrade head"
+
+
+def test_paid_backend_migrates_in_a_pre_deploy_command(production_backend):
+    # A failed migration then stops the deploy and the old version keeps serving.
+    assert MIGRATE in production_backend["preDeployCommand"]
+    assert MIGRATE not in production_backend["startCommand"]
+
+
+def test_free_backend_migrates_in_its_start_command(dev_backend):
+    # A pre-deploy command is paid-only, so the free dev service migrates as it starts.
+    assert "preDeployCommand" not in dev_backend
+    command = dev_backend["startCommand"]
+    assert MIGRATE in command
+    assert command.index(MIGRATE) < command.index("uvicorn")
 
 
 def test_backends_pin_the_same_python_as_the_repo(backends):
