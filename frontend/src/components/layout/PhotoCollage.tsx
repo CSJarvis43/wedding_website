@@ -1,3 +1,5 @@
+import { cn } from 'cn'
+
 import { buildCollage, type CollagePhoto, type CollageTile } from './collage'
 
 // One side pane of the guest layout: a collage of the couple's photos that
@@ -24,7 +26,14 @@ export function PhotoCollage({
       aria-hidden="true"
       className="h-full overflow-hidden"
     >
-      <div data-slot="collage-track" className="flex flex-col">
+      <div
+        data-slot="collage-track"
+        className={cn(
+          'flex flex-col will-change-transform motion-reduce:animate-none',
+          direction === 'up' ? 'animate-drift-up' : 'animate-drift-down',
+          paused && '[animation-play-state:paused]',
+        )}
+      >
         {[0, 1].map((copy) => (
           <div key={copy} className="flex flex-col gap-3 px-3 py-1.5">
             {groups.map((group, i) =>
