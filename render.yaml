@@ -1,0 +1,125 @@
+# Render Blueprint: production and a dev site. Decisions: D4, D20, D21 in docs/decisions.md.
+#
+# Each site is a static frontend plus a Python API plus Postgres. The static site proxies
+# /api/* to its API, so the browser only ever talks to one origin. That keeps the admin
+# session cookie (Secure, SameSite=Strict, Path=/api) working and needs no CORS settings.
+#
+# Production deploys only when someone clicks Deploy in the dashboard. Dev redeploys on every
+# commit to main that passes CI. The dev site is on the free tier: its web service sleeps when
+# idle and its database expires, so it holds fake data only and is never pointed at real
+# guest data.
+#
+# render.yaml holds no secrets. DATABASE_URL comes from the database. Anything secret later
+# gets `sync: false` and is typed into the dashboard.
+# backend/tests/test_render_yaml.py guards the invariants in this file.
+
+services:
+  # ---- Production ----
+
+  - type: web
+    name: cj-cb-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    staticPublishPath: dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.0
+    routes:
+      # Order matters: the /api rule must come before the catch-all.
+      - type: rewrite
+        source: /api/*
+        destination: https://cj-cb-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: cj-cb-api
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    rootDir: backend
+    buildCommand: uv sync --locked --no-dev
+    # Migrate before the new version starts. If it fails, the deploy stops and the old version
+    # keeps serving. Pre-deploy commands are paid-only, so the free dev API migrates on start.
+    preDeployCommand: uv run --no-sync alembic upgrade head
+    startCommand: >-
+      uv run --no-sync uvicorn wedding.main:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.16
+      - key: APP_ENV
+        value: production
+      - key: RSVP_DEADLINE
+        value: "2027-10-20T23:59:00-04:00"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cj-cb-db
+          property: connectionString
+
+  # ---- Dev site (free tier, fake data only) ----
+
+  - type: web
+    name: cj-cb-dev-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.0
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://cj-cb-dev-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: cj-cb-dev-api
+    runtime: python
+    region: virginia
+    plan: free
+    rootDir: backend
+    buildCommand: uv sync --locked --no-dev
+    startCommand: >-
+      uv run --no-sync alembic upgrade head &&
+      uv run --no-sync uvicorn wedding.main:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.16
+      # Not "production", so /docs stays on. The seed only runs for development and test.
+      - key: APP_ENV
+        value: staging
+      - key: RSVP_DEADLINE
+        value: "2027-10-20T23:59:00-04:00"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cj-cb-dev-db
+          property: connectionString
+
+databases:
+  - name: cj-cb-db
+    region: virginia
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
+
+  # Free databases expire and have no backups. Never put real guest data here.
+  - name: cj-cb-dev-db
+    region: virginia
+    plan: free
+    postgresMajorVersion: "17"

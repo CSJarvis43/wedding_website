@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/src/wedding/settings.py -> repo root, where .env lives.
@@ -16,6 +16,16 @@ class Settings(BaseSettings):
     app_env: str
     # When guests can no longer change their answers. Must include a timezone.
     rsvp_deadline: AwareDatetime
+
+    @field_validator("database_url")
+    @classmethod
+    def use_psycopg_3_driver(cls, url: str) -> str:
+        # Render gives out postgres:// or postgresql:// URLs, which SQLAlchemy reads as psycopg2.
+        # Only psycopg 3 is installed, so name it. Any other URL is left alone.
+        for scheme in ("postgres://", "postgresql://"):
+            if url.startswith(scheme):
+                return "postgresql+psycopg://" + url[len(scheme) :]
+        return url
 
 
 @lru_cache

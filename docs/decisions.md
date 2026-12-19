@@ -263,6 +263,59 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D19: Page layout: content between drifting photo collages (2026-12-18)
+
+**Context:** The couple wanted their photos around every guest page, not just in a hero image. That conflicts with two parts of D12: motion was "subtle fades only", and the home page had a two-column hero with a framed 600px portrait. The layout was worked out in a mockup (the PageLayout card in the claude.ai design system) before building it (#47).
+
+**Decision:**
+- **Desktop guest pages (1024px and up)** use three columns: a 20% side pane, the page, and another 20% pane. The header, signature stripe and fig footer stay full width. The panes are sticky, so they stay in view while the page scrolls.
+- **Each pane is a collage of the couple's photos** that drifts slowly: the left pane up, the right pane down, one loop every 90s. The photo set is drawn twice, so the loop has no seam. The two panes start at different photos.
+- **Motion rules:** a "Pause photos" toggle (`aria-pressed`) at the bottom of the left pane pauses both panes (WCAG 2.2.2). Hovering doesn't pause them. Under `prefers-reduced-motion` the panes stand still and the toggle isn't shown. Everything else on the site stays fades only.
+- **Phones and admin pages** get a single column with no collage. The layout decides in JS (`useMediaQuery`), so phones never mount the panes or download the photos.
+- **The home hero drops the framed portrait.** The names carry it, and the collages provide the photos.
+- **Photos** are served from R2 under their own path, apart from guest uploads (D5), and never committed to this public repo. Until then the panes show placeholder tiles.
+
+**Why:** The collage makes every page feel like the couple's without competing with the content, and 90s is slow enough to read beside. Pinning the panes keeps them in view on long pages. A pause control is required for motion that starts on its own and runs beside content. With collages on both sides, a framed portrait in the middle would be one photo too many, and would squeeze the names into the narrower middle column.
+
+**Rejected:** Pausing on hover (the couple didn't want it, and it's no substitute for a toggle that works by keyboard). A collage on phones (20% of a 360px screen is too narrow for a photo). Keeping the framed portrait, side by side or stacked under the names. Hiding the panes with CSS alone (it can't be tested, and phones would still download the photos). Committing the photos to the repo.
+
+---
+
+## D20: One origin: the static site proxies /api to the backend (2026-12-18)
+
+**Context:** D4 put the frontend and the API on separate Render services, so the browser could reach them on different hosts. The frontend already calls relative `/api/...` paths (`credentials: 'same-origin'`), and D17's admin cookie is `Secure`, `SameSite=Strict` and `Path=/api`.
+
+**Decision:** Each static site has a Render rewrite rule that proxies `/api/*` to its own backend service, followed by a catch-all that serves `index.html` for the SPA's other routes (`render.yaml`). The browser only ever sees one origin, the site's own domain. The backend has no CORS settings and no cookie-domain setting.
+
+**Why:** It's what the frontend and the cookie already assume, and it keeps `SameSite=Strict` meaningful. It adds no code and no settings.
+
+**Rejected:** An `api.` subdomain: it needs CORS, `credentials: 'include'` and a cookie scoped to the parent domain, which loosens the cookie's protection for no benefit. Serving the frontend from the backend: it breaks the static-site split in D1 and the constitution's "no Node server" intent.
+
+**Risks to check on the dev site:**
+- Rewrite destinations are the backends' public `onrender.com` URLs. If Render adds a suffix because a name is taken, the URL in `render.yaml` must match it. `test_render_yaml.py` checks that each rewrite points at the backend named in the file, not that Render kept the name.
+- D17's per-IP login limit needs the real client IP. Both backends start Uvicorn with `--proxy-headers --forwarded-allow-ips='*'`. Whether the static site's proxy hop passes the client IP through is unconfirmed. If every login looks like it's from one IP, the 20-failures-per-IP limit becomes a shared limit.
+- **Known limitation:** with `*`, Uvicorn trusts any `X-Forwarded-For`, and the API is reachable directly at its `onrender.com` URL, so a caller can send a made-up IP and dodge the per-IP limit. The per-email limit (5 failures per 15 minutes) still holds. Trusting only Render's proxy would instead put everyone in one shared bucket, so the right setting has to be measured on the dev site first. Tighten it in a follow-up, and make `test_render_yaml.py` check the value then.
+- Production migrates in a pre-deploy command, so a failed migration stops the deploy and the old version keeps serving. The free dev API can't use one (paid-only), so it runs `alembic upgrade head` in its start command.
+
+---
+
+## D21: A dev site on Render's free tier, with its own database (2026-12-18)
+
+**Context:** We want somewhere to try deploys and changes before the live site, without touching real guest data.
+
+**Decision:** `render.yaml` defines two stacks. **Production** is a static site, a web service and a paid Postgres, and deploys only when someone clicks Deploy, so a merge can't change the live site by accident. The **dev site** is the same shape on the free tier and redeploys when CI passes on `main`. It has its own database, `APP_ENV=staging` (so `/docs` stays on and the seed refuses to run), and an `X-Robots-Tag: noindex, nofollow` header. It is public by URL and holds fake data only. It starts empty, and an admin is created with `create_admin`.
+
+**Why:** The dev stack costs nothing, and a separate database means it can't touch production data. Staying public by URL with `noindex` is enough for a site that holds only fake data.
+
+**Costs (to confirm on render.com/pricing before provisioning):** the dev site is $0. Production is an always-on `0.5c-512mb` web service (about $7/mo) plus a `0.1c-256mb` Postgres (about $6/mo), so about $13/mo. A second always-on dev stack would roughly double that.
+
+**Free-tier limits:** the dev web service sleeps when idle, so the first request after a gap is slow. Free Postgres expires (Render's docs and third-party sources disagree on 30 or 90 days), has no backups, and each workspace gets only one, so production can never be the free one. When it expires, dev needs a fresh database. If that gets tedious, move dev to a paid plan.
+
+**Rejected:** Preview environments for every PR: more to configure, and nothing needs them yet. A password-gated dev site: it holds only fake data, so the extra setup isn't worth it.
+
+---
+
 ## Still open
 
+- Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
 - Registry (links to external registries vs a built-in fund)
