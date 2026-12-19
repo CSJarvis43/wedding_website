@@ -100,3 +100,9 @@ uv run python -m wedding.create_admin admin@example.com
 ```
 
 Use your real email only against your own database. It works in any environment, including production on Render's shell. Sessions last 14 days, and failed logins are rate-limited (D17).
+
+If a password is forgotten or may have leaked, set a new one with `--reset`. It asks for the new password twice and logs that admin out everywhere, so any stolen session stops working too. The other admin isn't affected:
+
+```bash
+docker compose exec backend python -m wedding.create_admin admin@example.com --reset
+```
