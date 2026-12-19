@@ -1,10 +1,12 @@
 """`python -m wedding.create_admin <email>` creates one of the admin accounts."""
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from wedding import create_admin
-from wedding.auth import verify_password
+from wedding.auth import SESSION_COOKIE, hash_password, hash_token, verify_password
+from wedding.main import app
 
 PASSWORD = "correct horse battery"
 
@@ -57,3 +59,77 @@ def test_refuses_a_password_shorter_than_12_characters(conn, monkeypatch):
 
     assert exit_info.value.code != 0
     assert admins(conn) == []
+
+
+# --reset
+
+NEW_PASSWORD = "a brand new passphrase"
+OTHER = "other@example.com"
+
+
+def add_admin(conn, email: str, password: str = PASSWORD) -> int:
+    return conn.execute(
+        text("insert into admin_user (email, password_hash) values (:e, :h) returning id"),
+        {"e": email, "h": hash_password(password)},
+    ).scalar_one()
+
+
+def add_session(conn, admin_id: int, token: str) -> None:
+    conn.execute(
+        text(
+            "insert into admin_session (id, admin_user_id, expires_at)"
+            " values (:id, :admin, now() + interval '1 day')"
+        ),
+        {"id": hash_token(token), "admin": admin_id},
+    )
+
+
+def password_hash(conn, email: str) -> str:
+    return conn.execute(
+        text("select password_hash from admin_user where email = :e"), {"e": email}
+    ).scalar_one()
+
+
+def session_owners(conn) -> list[int]:
+    return sorted(conn.execute(text("select admin_user_id from admin_session")).scalars())
+
+
+def test_reset_sets_a_new_password(conn, monkeypatch):
+    add_admin(conn, "admin@example.com")
+    answer_prompts(monkeypatch, NEW_PASSWORD, NEW_PASSWORD)
+
+    create_admin.main(["ADMIN@example.com", "--reset"])
+
+    stored = password_hash(conn, "admin@example.com")
+    assert verify_password(stored, NEW_PASSWORD)
+    assert not verify_password(stored, PASSWORD)
+
+
+def test_reset_ends_only_that_admins_sessions(conn, monkeypatch, capsys):
+    admin_id = add_admin(conn, "admin@example.com")
+    other_id = add_admin(conn, OTHER)
+    add_session(conn, admin_id, "admin-laptop")
+    add_session(conn, admin_id, "admin-phone")
+    add_session(conn, other_id, "other-laptop")
+    answer_prompts(monkeypatch, NEW_PASSWORD, NEW_PASSWORD)
+
+    create_admin.main(["admin@example.com", "--reset"])
+
+    assert session_owners(conn) == [other_id]
+    assert "ended 2 sessions" in capsys.readouterr().out
+
+
+def test_after_a_reset_old_session_cookies_are_rejected(conn, monkeypatch):
+    admin_id = add_admin(conn, "admin@example.com")
+    other_id = add_admin(conn, OTHER)
+    add_session(conn, admin_id, "admin-laptop")
+    add_session(conn, other_id, "other-laptop")
+    answer_prompts(monkeypatch, NEW_PASSWORD, NEW_PASSWORD)
+
+    create_admin.main(["admin@example.com", "--reset"])
+
+    with TestClient(app, base_url="https://testserver") as client:
+        client.cookies.set(SESSION_COOKIE, "admin-laptop")
+        assert client.get("/api/admin/me").status_code == 401
+        client.cookies.set(SESSION_COOKIE, "other-laptop")
+        assert client.get("/api/admin/me").status_code == 200
