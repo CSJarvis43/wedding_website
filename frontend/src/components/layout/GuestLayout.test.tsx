@@ -1,0 +1,60 @@
+import { render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { DESKTOP, REDUCED_MOTION } from '@/lib/mediaQueries'
+import { stubMatchMedia } from '@/test/stubMatchMedia'
+
+import { GuestLayout } from './GuestLayout'
+
+function renderLayout() {
+  const router = createMemoryRouter(
+    [
+      {
+        element: <GuestLayout />,
+        children: [{ path: '/', element: <p>Page content</p> }],
+      },
+    ],
+    { initialEntries: ['/'] },
+  )
+  return render(<RouterProvider router={router} />)
+}
+
+function panes(container: HTMLElement) {
+  return [...container.querySelectorAll('[data-slot="photo-collage"]')]
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('GuestLayout on desktop', () => {
+  it('puts the page in main between the header and the footer', () => {
+    stubMatchMedia({ [DESKTOP]: true })
+    renderLayout()
+
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveTextContent('Page content')
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
+  })
+
+  it('shows a collage on each side, drifting in opposite directions', () => {
+    stubMatchMedia({ [DESKTOP]: true })
+    const { container } = renderLayout()
+
+    expect(
+      panes(container).map((p) => p.getAttribute('data-direction')),
+    ).toEqual(['up', 'down'])
+  })
+})
+
+describe('GuestLayout on narrow screens', () => {
+  it('drops the collage panes and keeps the page', () => {
+    stubMatchMedia({ [DESKTOP]: false, [REDUCED_MOTION]: false })
+    const { container } = renderLayout()
+
+    expect(panes(container)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
+    expect(screen.getByRole('main')).toHaveTextContent('Page content')
+  })
+})
