@@ -95,13 +95,17 @@ async def read_upload(request: Request) -> bytes:
 def preview_guest_import(
     _admin: CurrentAdmin,
     session: DbSession,
-    filename: Annotated[str, Query(min_length=1, max_length=255)],
+    file_format: Annotated[str, Query(alias="format", max_length=10)],
     data: Annotated[bytes, Depends(read_upload)],
 ) -> ImportPlan:
-    """Plan an import from an uploaded .csv or .xlsx. Saves nothing."""
+    """Plan an import from an uploaded file, `?format=csv` or `xlsx`. Saves nothing.
+
+    Only the type is sent, never the filename: URLs end up in access logs, and a
+    guest list's filename can hold family names.
+    """
     try:
         rows = parse_spreadsheet(
-            filename, data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
+            f"upload.{file_format}", data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
         )
     except SpreadsheetTooLarge as error:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(error)) from None
@@ -129,7 +133,7 @@ def confirm_guest_import(
     not duplicated, and confirming twice creates nothing the second time.
     """
     lock_imports(session)
-    plan = plan_import(session, body.rows)
+    plan = plan_import(session, body.rows, lock=True)
     if plan.flagged:
         problems = " ".join(f"Row {f.row}: {f.message}" for f in plan.flagged[:5])
         more = len(plan.flagged) - 5

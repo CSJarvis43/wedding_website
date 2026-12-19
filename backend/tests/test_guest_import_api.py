@@ -123,7 +123,9 @@ def make_xlsx(rows) -> bytes:
 
 
 def preview(client, filename, content):
-    return client.post(PREVIEW, params={"filename": filename}, content=content)
+    # Only the file type is sent: a filename in the URL would end up in access logs.
+    file_format = filename.rsplit(".", 1)[-1] if "." in filename else ""
+    return client.post(PREVIEW, params={"format": file_format}, content=content)
 
 
 def table_counts(engine) -> tuple[int, int]:
@@ -174,7 +176,7 @@ def test_a_streamed_upload_without_a_length_is_still_capped(admin_client):
         for _ in range(MAX_BYTES // 10_000 + 2):
             yield b"a" * 10_000
 
-    response = admin_client.post(PREVIEW, params={"filename": "guests.csv"}, content=chunks())
+    response = admin_client.post(PREVIEW, params={"format": "csv"}, content=chunks())
     assert response.status_code == 413
 
 
@@ -199,7 +201,7 @@ def test_an_unusable_file_is_422_with_a_message(admin_client, engine, filename, 
     assert table_counts(engine) == (0, 0)
 
 
-def test_preview_needs_a_filename(admin_client):
+def test_preview_needs_a_format(admin_client):
     response = admin_client.post(PREVIEW, content=make_csv([UPLOAD_HEADER, *UPLOAD_ROWS]))
     assert response.status_code == 422
 

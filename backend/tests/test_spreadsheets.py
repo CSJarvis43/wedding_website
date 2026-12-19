@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 import zipfile
 
 import pytest
@@ -125,6 +126,28 @@ def test_blank_rows_are_skipped_but_row_numbers_still_count():
     for name, data in [("g.csv", make_csv(rows)), ("g.xlsx", make_xlsx(rows))]:
         parsed = parse(name, data)
         assert [r.number for r in parsed] == [2, 5]
+
+
+def with_dimension(xlsx: bytes, ref: str) -> bytes:
+    """Rewrite the sheet's recorded size, as some exporters get it wrong."""
+    source = zipfile.ZipFile(io.BytesIO(xlsx))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data, count = re.subn(
+                    rb'<dimension ref="[^"]*"', f'<dimension ref="{ref}"'.encode(), data
+                )
+                assert count == 1
+            target.writestr(info, data)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("ref", ["A1:E1", "A1:E9000"])
+def test_xlsx_rows_are_read_whatever_size_the_sheet_records(ref):
+    data = with_dimension(make_xlsx([HEADER, *DATA]), ref)
+    assert parse("guests.xlsx", data) == EXPECTED
 
 
 def test_xlsx_numbers_become_plain_text():

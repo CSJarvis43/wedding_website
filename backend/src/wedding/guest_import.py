@@ -21,6 +21,9 @@ REQUIRED_COLUMNS = ("Household", "First name", "Last name")
 OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
 MAX_NAME_LENGTH = 200
 MAX_PLUS_ONES = 10
+# Control, format (zero-width, text-direction), private-use, surrogate and unassigned
+# characters: invisible or deceptive in a name, and NUL breaks Postgres text.
+_HIDDEN_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Cn"}
 
 
 class GuestRow(BaseModel):
@@ -95,7 +98,12 @@ class _Group:
     plus_ones: dict[int, int] = field(default_factory=dict)  # row -> value given
 
 
-def plan_import(session: Session, rows: list[GuestRow]) -> ImportPlan:
+def plan_import(session: Session, rows: list[GuestRow], *, lock: bool = False) -> ImportPlan:
+    """Validate the rows and compare them with the database. Saves nothing.
+
+    With `lock`, the matched households are locked until the transaction ends, so one
+    removed while a confirm runs can't receive its new guests.
+    """
     flagged: dict[int, str] = {}
     groups: dict[str, _Group] = {}
 
@@ -110,24 +118,26 @@ def plan_import(session: Session, rows: list[GuestRow]) -> ImportPlan:
             group.plus_ones[r.row] = plus_ones
 
     for group in groups.values():
-        if len(set(group.plus_ones.values())) > 1:
-            message = f"Plus-ones differ between the rows for “{group.name}”."
-            for r in group.rows:
-                flagged[r.row] = message
-            group.rows = []
-            continue
+        # Repeats first, so a stale copy of a row can't make its household's plus-ones
+        # look inconsistent.
         seen: dict[tuple[str, str], int] = {}
         kept = []
         for r in group.rows:
             key = (clean_name(r.first_name), clean_name(r.last_name))
             if key in seen:
                 flagged[r.row] = f"Repeats row {seen[key]}."
+                group.plus_ones.pop(r.row, None)
             else:
                 seen[key] = r.row
                 kept.append(r)
         group.rows = kept
+        if len(set(group.plus_ones.values())) > 1:
+            message = f"Plus-ones differ between the rows for “{group.name}”."
+            for r in group.rows:
+                flagged[r.row] = message
+            group.rows = []
 
-    existing = _existing_households(session, list(groups))
+    existing = _existing_households(session, list(groups), lock=lock)
     known_guests = _existing_guests(session, [h.id for h in existing.values()])
 
     households: list[PlannedHousehold] = []
@@ -246,7 +256,7 @@ def _check(r: GuestRow) -> tuple[list[str], int | None]:
                 problems.append(f"{label} is missing.")
         elif len(value) > MAX_NAME_LENGTH:
             problems.append(f"{label} is longer than {MAX_NAME_LENGTH} characters.")
-        elif any(unicodedata.category(ch) == "Cc" for ch in value):
+        elif any(unicodedata.category(ch) in _HIDDEN_CATEGORIES for ch in value):
             problems.append(f"{label} contains characters that aren't allowed.")
         elif label == "Household" and not clean_name(value):
             problems.append("Household needs a letter or number.")
@@ -260,7 +270,9 @@ def _check(r: GuestRow) -> tuple[list[str], int | None]:
     return problems, plus_ones
 
 
-def _existing_households(session: Session, keys: list[str]) -> dict[str, Household]:
+def _existing_households(
+    session: Session, keys: list[str], *, lock: bool = False
+) -> dict[str, Household]:
     """Non-removed households by cleaned name, for the names in the file."""
     if not keys:
         return {}
@@ -273,6 +285,20 @@ def _existing_households(session: Session, keys: list[str]) -> dict[str, Househo
         key = clean_name(household.display_name)
         if key in wanted and key not in found:
             found[key] = household
+    if lock and found:
+        # FOR UPDATE waits for a concurrent change and re-checks the WHERE clause, so a
+        # household removed in the meantime drops out here.
+        still_there = set(
+            session.exec(
+                select(Household.id)
+                .where(
+                    col(Household.id).in_([h.id for h in found.values()]),
+                    col(Household.deleted_at).is_(None),
+                )
+                .with_for_update()
+            )
+        )
+        found = {key: h for key, h in found.items() if h.id in still_there}
     return found
 
 

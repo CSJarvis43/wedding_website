@@ -89,6 +89,9 @@ def _xlsx_lines(data: bytes) -> Iterator[list[str]]:
         raise unreadable from None
     try:
         sheet = workbook.worksheets[0]
+        # Read the rows that are there, not the size the file records, which some
+        # exporters get wrong (too small silently drops rows).
+        sheet.reset_dimensions()
         for values in sheet.iter_rows(max_col=MAX_COLUMNS, values_only=True):
             yield [_cell_text(value) for value in values]
     except SpreadsheetError:

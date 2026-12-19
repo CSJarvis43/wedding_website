@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
 from wedding.guest_import import GuestRow, plan_import, rows_from_spreadsheet
@@ -108,6 +109,8 @@ def test_rows_group_into_new_households_in_file_order(session):
         ({"first_name": "x" * 201}, "First name is longer than 200 characters"),
         ({"nickname": "x" * 201}, "Nickname is longer than 200 characters"),
         ({"last_name": "Doe\x00"}, "Last name contains characters that aren't allowed"),
+        ({"first_name": "Jane\u200b"}, "First name contains characters that aren't allowed"),
+        ({"household": "Doe\u202eFamily"}, "Household contains characters that aren't allowed"),
         ({"plus_ones": "two"}, "Plus-ones must be a whole number from 0 to 10"),
         ({"plus_ones": "1.5"}, "Plus-ones must be a whole number from 0 to 10"),
         ({"plus_ones": "-1"}, "Plus-ones must be a whole number from 0 to 10"),
@@ -177,6 +180,23 @@ def test_a_repeated_guest_in_a_household_is_flagged(session):
     assert [(f.row, f.message) for f in plan.flagged] == [(3, "Repeats row 2.")]
     assert [g.first_name for g in plan.households[0].guests] == ["Jane"]
     assert [r.row for r in plan.rows] == [2]
+
+
+def test_a_repeat_with_different_plus_ones_flags_only_the_repeat(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe", plus_ones="1"),
+            row(3, "The Doe Family", "Jane", "Doe", plus_ones="2"),
+            row(4, "The Doe Family", "John", "Doe", plus_ones="1"),
+        ],
+    )
+
+    assert [(f.row, f.message) for f in plan.flagged] == [(3, "Repeats row 2.")]
+    [household] = plan.households
+    assert household.plus_one_allowance == 1
+    assert [g.first_name for g in household.guests] == ["Jane", "John"]
+    assert [r.row for r in plan.rows] == [2, 4]
 
 
 def test_the_same_name_in_different_households_is_allowed(session):
@@ -252,3 +272,31 @@ def test_an_existing_households_allowance_is_kept_and_a_different_value_noted(se
     assert doe.note == "Plus-ones stays at 2. The file says 3."
     assert roe.plus_one_allowance == 1
     assert roe.note is None
+
+
+def test_planning_with_lock_holds_the_matched_households_until_the_transaction_ends(
+    session, migrated_database
+):
+    doe = add_household(session, "The Doe Family")
+    roe = add_household(session, "Richard Roe", token="b" * 22)
+
+    plan_import(session, [row(2, "The Doe Family", "John", "Doe")], lock=True)
+
+    other = create_engine(migrated_database)
+    try:
+        with other.connect() as connection:
+            # A removal racing the import has to wait for it.
+            with pytest.raises(OperationalError, match="could not obtain lock"):
+                connection.execute(
+                    text("SELECT id FROM household WHERE id = :id FOR UPDATE NOWAIT"),
+                    {"id": doe.id},
+                )
+            connection.rollback()
+            # Households the file doesn't touch stay free.
+            connection.execute(
+                text("SELECT id FROM household WHERE id = :id FOR UPDATE NOWAIT"),
+                {"id": roe.id},
+            )
+    finally:
+        session.rollback()
+        other.dispose()
