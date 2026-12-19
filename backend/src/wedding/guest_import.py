@@ -1,0 +1,252 @@
+"""Plan a guest list import: validate rows and compare them with the database.
+
+Planning saves nothing. The preview shows the plan, and confirming plans the
+same rows again before creating anything, so a household or guest added in
+between is never duplicated.
+"""
+
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, select
+
+from wedding.models import Guest, Household
+from wedding.names import clean_name
+from wedding.spreadsheets import Row
+
+REQUIRED_COLUMNS = ("Household", "First name", "Last name")
+OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
+MAX_NAME_LENGTH = 200
+MAX_PLUS_ONES = 10
+
+
+class GuestRow(BaseModel):
+    """One guest row as it came from the spreadsheet (trimmed text)."""
+
+    row: int
+    # Loose bounds on the request size; plan_import applies the real limits.
+    household: str = Field(max_length=1000)
+    first_name: str = Field(max_length=1000)
+    last_name: str = Field(max_length=1000)
+    nickname: str = Field(default="", max_length=1000)
+    plus_ones: str = Field(default="", max_length=1000)
+
+
+class PlannedGuest(BaseModel):
+    first_name: str
+    last_name: str
+    nickname: str | None
+    status: Literal["new", "existing"]
+
+
+class PlannedHousehold(BaseModel):
+    id: int | None
+    name: str
+    status: Literal["new", "existing"]
+    plus_one_allowance: int
+    note: str | None
+    guests: list[PlannedGuest]
+
+
+class FlaggedRow(BaseModel):
+    row: int
+    message: str
+
+
+class Counts(BaseModel):
+    new_households: int
+    existing_households: int
+    new_guests: int
+    existing_guests: int
+    flagged_rows: int
+
+
+class ImportPlan(BaseModel):
+    households: list[PlannedHousehold]
+    flagged: list[FlaggedRow]
+    # The valid rows, for the confirm request.
+    rows: list[GuestRow]
+    counts: Counts
+
+
+def rows_from_spreadsheet(rows: list[Row]) -> list[GuestRow]:
+    return [
+        GuestRow(
+            row=r.number,
+            household=r.values["Household"],
+            first_name=r.values["First name"],
+            last_name=r.values["Last name"],
+            nickname=r.values.get("Nickname", ""),
+            plus_ones=r.values.get("Plus-ones", ""),
+        )
+        for r in rows
+    ]
+
+
+@dataclass
+class _Group:
+    """The valid rows that share a cleaned household name."""
+
+    name: str
+    rows: list[GuestRow] = field(default_factory=list)
+    plus_ones: dict[int, int] = field(default_factory=dict)  # row -> value given
+
+
+def plan_import(session: Session, rows: list[GuestRow]) -> ImportPlan:
+    flagged: dict[int, str] = {}
+    groups: dict[str, _Group] = {}
+
+    for r in rows:
+        problems, plus_ones = _check(r)
+        if problems:
+            flagged[r.row] = " ".join(problems)
+            continue
+        group = groups.setdefault(clean_name(r.household), _Group(name=r.household))
+        group.rows.append(r)
+        if plus_ones is not None:
+            group.plus_ones[r.row] = plus_ones
+
+    for group in groups.values():
+        if len(set(group.plus_ones.values())) > 1:
+            message = f"Plus-ones differ between the rows for “{group.name}”."
+            for r in group.rows:
+                flagged[r.row] = message
+            group.rows = []
+            continue
+        seen: dict[tuple[str, str], int] = {}
+        kept = []
+        for r in group.rows:
+            key = (clean_name(r.first_name), clean_name(r.last_name))
+            if key in seen:
+                flagged[r.row] = f"Repeats row {seen[key]}."
+            else:
+                seen[key] = r.row
+                kept.append(r)
+        group.rows = kept
+
+    existing = _existing_households(session, list(groups))
+    known_guests = _existing_guests(session, [h.id for h in existing.values()])
+
+    households: list[PlannedHousehold] = []
+    valid_rows: list[GuestRow] = []
+    for key, group in groups.items():
+        if not group.rows:
+            continue
+        valid_rows.extend(group.rows)
+        given = next(iter(group.plus_ones.values()), None)
+        match = existing.get(key)
+        guests_there = known_guests.get(match.id, set()) if match else set()
+        guests = [
+            PlannedGuest(
+                first_name=r.first_name,
+                last_name=r.last_name,
+                nickname=r.nickname or None,
+                status="existing"
+                if (clean_name(r.first_name), clean_name(r.last_name)) in guests_there
+                else "new",
+            )
+            for r in group.rows
+        ]
+        if match:
+            note = None
+            if given is not None and given != match.plus_one_allowance:
+                note = f"Plus-ones stays at {match.plus_one_allowance}. The file says {given}."
+            households.append(
+                PlannedHousehold(
+                    id=match.id,
+                    name=match.display_name,
+                    status="existing",
+                    plus_one_allowance=match.plus_one_allowance,
+                    note=note,
+                    guests=guests,
+                )
+            )
+        else:
+            households.append(
+                PlannedHousehold(
+                    id=None,
+                    name=group.name,
+                    status="new",
+                    plus_one_allowance=given or 0,
+                    note=None,
+                    guests=guests,
+                )
+            )
+
+    valid_rows.sort(key=lambda r: r.row)
+    all_guests = [g for h in households for g in h.guests]
+    return ImportPlan(
+        households=households,
+        flagged=[FlaggedRow(row=n, message=m) for n, m in sorted(flagged.items())],
+        rows=valid_rows,
+        counts=Counts(
+            new_households=sum(h.status == "new" for h in households),
+            existing_households=sum(h.status == "existing" for h in households),
+            new_guests=sum(g.status == "new" for g in all_guests),
+            existing_guests=sum(g.status == "existing" for g in all_guests),
+            flagged_rows=len(flagged),
+        ),
+    )
+
+
+def _check(r: GuestRow) -> tuple[list[str], int | None]:
+    """Return the row's problems and its plus-ones value (None when blank)."""
+    problems = []
+    for label, value, required in (
+        ("Household", r.household, True),
+        ("First name", r.first_name, True),
+        ("Last name", r.last_name, True),
+        ("Nickname", r.nickname, False),
+    ):
+        if not value:
+            if required:
+                problems.append(f"{label} is missing.")
+        elif len(value) > MAX_NAME_LENGTH:
+            problems.append(f"{label} is longer than {MAX_NAME_LENGTH} characters.")
+        elif any(unicodedata.category(ch) == "Cc" for ch in value):
+            problems.append(f"{label} contains characters that aren't allowed.")
+        elif label == "Household" and not clean_name(value):
+            problems.append("Household needs a letter or number.")
+
+    plus_ones = None
+    if r.plus_ones:
+        if r.plus_ones.isascii() and r.plus_ones.isdigit() and int(r.plus_ones) <= MAX_PLUS_ONES:
+            plus_ones = int(r.plus_ones)
+        else:
+            problems.append(f"Plus-ones must be a whole number from 0 to {MAX_PLUS_ONES}.")
+    return problems, plus_ones
+
+
+def _existing_households(session: Session, keys: list[str]) -> dict[str, Household]:
+    """Non-removed households by cleaned name, for the names in the file."""
+    if not keys:
+        return {}
+    wanted = set(keys)
+    found: dict[str, Household] = {}
+    households = session.exec(
+        select(Household).where(col(Household.deleted_at).is_(None)).order_by(Household.id)
+    )
+    for household in households:
+        key = clean_name(household.display_name)
+        if key in wanted and key not in found:
+            found[key] = household
+    return found
+
+
+def _existing_guests(session: Session, household_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
+    """Cleaned (first, last) names of non-removed guests, by household."""
+    if not household_ids:
+        return {}
+    guests = session.exec(
+        select(Guest).where(
+            col(Guest.household_id).in_(household_ids), col(Guest.deleted_at).is_(None)
+        )
+    )
+    found: dict[int, set[tuple[str, str]]] = {}
+    for guest in guests:
+        found.setdefault(guest.household_id, set()).add(
+            (clean_name(guest.first_name), clean_name(guest.last_name))
+        )
+    return found
