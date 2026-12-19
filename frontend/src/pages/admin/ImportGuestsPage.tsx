@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CircleAlert } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -7,7 +7,7 @@ import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ApiError, apiUpload } from '@/lib/api'
+import { ApiError, apiPost, apiUpload } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
@@ -69,9 +69,15 @@ function guestName(guest: PlannedGuest) {
   return `${guest.first_name}${nickname} ${guest.last_name}`
 }
 
-function errorMessage(error: unknown) {
+type ConfirmResult = { households_created: number; guests_created: number }
+
+function errorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.detail) return error.detail
-  return "Couldn't preview the file. Try again."
+  return fallback
+}
+
+function isUnauthorized(error: unknown) {
+  return error instanceof ApiError && error.status === 401
 }
 
 function Alert({ children }: { children: ReactNode }) {
@@ -122,7 +128,17 @@ function PreviewTable({
   )
 }
 
-function Preview({ plan }: { plan: ImportPlan }) {
+function Preview({
+  plan,
+  onConfirm,
+  confirming,
+  confirmError,
+}: {
+  plan: ImportPlan
+  onConfirm: () => void
+  confirming: boolean
+  confirmError: unknown
+}) {
   const { counts } = plan
   const toAdd = plan.households.filter((h) =>
     h.guests.some((g) => g.status === 'new'),
@@ -234,8 +250,18 @@ function Preview({ plan }: { plan: ImportPlan }) {
         </PreviewTable>
       )}
 
+      {confirmError != null && !isUnauthorized(confirmError) && (
+        <Alert>
+          {errorMessage(confirmError, "Couldn't add the guests. Try again.")}
+        </Alert>
+      )}
+
       <div className="mt-10">
-        <Button className="h-11 min-h-11" disabled={nothingToAdd}>
+        <Button
+          className="h-11 min-h-11"
+          disabled={nothingToAdd || confirming}
+          onClick={onConfirm}
+        >
           Add {plural(counts.new_households, 'household', 'households')} and{' '}
           {plural(counts.new_guests, 'guest', 'guests')}
         </Button>
@@ -252,7 +278,16 @@ export function ImportGuestsPage() {
     mutationFn: (upload: File) =>
       apiUpload<ImportPlan>('/api/admin/imports/guests/preview', upload),
   })
-  useLoginRedirect(preview.error)
+  const queryClient = useQueryClient()
+  const confirm = useMutation({
+    mutationFn: (rows: GuestRow[]) =>
+      apiPost<ConfirmResult>('/api/admin/imports/guests', { rows }),
+    onSuccess: () => {
+      preview.reset()
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'households'] })
+    },
+  })
+  useLoginRedirect(preview.error ?? confirm.error)
 
   return (
     <AdminLayout
@@ -305,6 +340,7 @@ export function ImportGuestsPage() {
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null)
               preview.reset()
+              confirm.reset()
             }}
           />
           <p id={helpId} className="text-sm text-ink-muted">
@@ -322,11 +358,33 @@ export function ImportGuestsPage() {
       </form>
 
       {preview.isPending && <p className="mt-6 text-ink-muted">Reading…</p>}
-      {preview.isError &&
-        !(
-          preview.error instanceof ApiError && preview.error.status === 401
-        ) && <Alert>{errorMessage(preview.error)}</Alert>}
-      {preview.data && <Preview plan={preview.data} />}
+      {preview.isError && !isUnauthorized(preview.error) && (
+        <Alert>
+          {errorMessage(preview.error, "Couldn't preview the file. Try again.")}
+        </Alert>
+      )}
+      {confirm.data && (
+        <div className="mt-10 border-y border-line py-4" role="status">
+          <p className="text-ink">
+            Added{' '}
+            {plural(confirm.data.households_created, 'household', 'households')}{' '}
+            and {plural(confirm.data.guests_created, 'guest', 'guests')}.
+          </p>
+          <p className="mt-2">
+            <Link to="/admin" className={textLink}>
+              Back to households
+            </Link>
+          </p>
+        </div>
+      )}
+      {preview.data && (
+        <Preview
+          plan={preview.data}
+          onConfirm={() => confirm.mutate(preview.data.rows)}
+          confirming={confirm.isPending}
+          confirmError={confirm.error}
+        />
+      )}
     </AdminLayout>
   )
 }

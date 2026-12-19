@@ -283,4 +283,77 @@ describe('ImportGuestsPage', () => {
       await screen.findByRole('link', { name: 'Import guest list' }),
     ).toHaveAttribute('href', '/admin/import')
   })
+
+  it('confirms with the valid rows and says what was created', async () => {
+    let households = [] as {
+      id: number
+      display_name: string
+      guest_count: number
+      has_address: boolean
+    }[]
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () => {
+        households = [
+          {
+            id: 1,
+            display_name: 'The Doe Family',
+            guest_count: 2,
+            has_address: false,
+          },
+        ]
+        return Response.json({ households_created: 1, guests_created: 3 })
+      },
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+
+    expect(
+      await screen.findByText('Added 1 household and 3 guests.'),
+    ).toBeInTheDocument()
+    const [, init] = fetchMock.mock.calls.find(
+      ([url]) => url === '/api/admin/imports/guests',
+    )!
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ rows })
+    expect(screen.queryByRole('list', { name: 'Summary' })).toBeNull()
+
+    await user.click(screen.getByRole('link', { name: 'Back to households' }))
+    expect(
+      await screen.findByRole('row', { name: /The Doe Family/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the preview and shows the message when confirming fails', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json(
+          { detail: 'Nothing was imported. Row 2: Household is missing.' },
+          { status: 422 },
+        ),
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nothing was imported. Row 2: Household is missing.',
+    )
+    expect(screen.getByRole('list', { name: 'Summary' })).toBeInTheDocument()
+  })
 })
