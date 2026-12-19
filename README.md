@@ -100,3 +100,14 @@ uv run python -m wedding.create_admin admin@example.com
 ```
 
 Use your real email only against your own database. It works in any environment, including production on Render's shell. Sessions last 14 days, and failed logins are rate-limited (D17).
+
+## Deploying
+
+`render.yaml` defines everything on Render (D4, D18, D19): a production stack and a free-tier dev site, each a static site, a Python API and Postgres. Don't put real guest data on the dev site.
+
+**First deploy.** In the Render dashboard choose New > Blueprint, connect this repo and apply `render.yaml`. Nothing in the file is secret, so there is nothing to type in. Then open each API service's shell and create an admin (see Admin accounts above). Check `https://<site>/api/health` and sign in at `/admin`.
+
+**Updating.** The dev site redeploys by itself when CI passes on `main`. Production does not: after a merge, open the production static site and API in the dashboard and click Deploy on each. Deploy the API first if the change adds a migration.
+
+**Domain.** Add the custom domain to the production static site in the dashboard, then create the DNS records Render shows. HTTPS is issued automatically once the records resolve.
+

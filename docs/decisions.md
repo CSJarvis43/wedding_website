@@ -245,6 +245,40 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D18: One origin: the static site proxies /api to the backend (2026-12-18)
+
+**Context:** D4 put the frontend and the API on separate Render services, so the browser could reach them on different hosts. The frontend already calls relative `/api/...` paths (`credentials: 'same-origin'`), and D17's admin cookie is `Secure`, `SameSite=Strict` and `Path=/api`.
+
+**Decision:** Each static site has a Render rewrite rule that proxies `/api/*` to its own backend service, followed by a catch-all that serves `index.html` for the SPA's other routes (`render.yaml`). The browser only ever sees one origin, the site's own domain. The backend has no CORS settings and no cookie-domain setting.
+
+**Why:** It's what the frontend and the cookie already assume, and it keeps `SameSite=Strict` meaningful. It adds no code and no settings.
+
+**Rejected:** An `api.` subdomain: it needs CORS, `credentials: 'include'` and a cookie scoped to the parent domain, which loosens the cookie's protection for no benefit. Serving the frontend from the backend: it breaks the static-site split in D1 and the constitution's "no Node server" intent.
+
+**Risks to check on the dev site:**
+- Rewrite destinations are the backends' public `onrender.com` URLs. If Render adds a suffix because a name is taken, the URL in `render.yaml` must match it. `test_render_yaml.py` checks that each rewrite points at the backend named in the file, not that Render kept the name.
+- D17's per-IP login limit needs the real client IP. Both backends start Uvicorn with `--proxy-headers --forwarded-allow-ips='*'`. Whether the static site's proxy hop passes the client IP through is unconfirmed. If every login looks like it's from one IP, the 20-failures-per-IP limit becomes a shared limit, and this needs revisiting.
+- Migrations run in the start command (`alembic upgrade head`), because a pre-deploy command is paid-only and the dev site is on the free tier.
+
+---
+
+## D19: A dev site on Render's free tier, with its own database (2026-12-18)
+
+**Context:** We want somewhere to try deploys and changes before the live site, without touching real guest data.
+
+**Decision:** `render.yaml` defines two stacks. **Production** is a static site, a web service and a paid Postgres, and deploys only when someone clicks Deploy, so a merge can't change the live site by accident. The **dev site** is the same shape on the free tier and redeploys when CI passes on `main`. It has its own database, `APP_ENV=staging` (so `/docs` stays on and the seed refuses to run), and an `X-Robots-Tag: noindex, nofollow` header. It is public by URL and holds fake data only. It starts empty, and an admin is created with `create_admin`.
+
+**Why:** The dev stack costs nothing, and a separate database means it can't touch production data. Staying public by URL with `noindex` is enough for a site that holds only fake data.
+
+**Costs (to confirm on render.com/pricing before provisioning):** the dev site is $0. Production is an always-on `0.5c-512mb` web service (about $7/mo) plus a `0.1c-256mb` Postgres (about $6/mo), so about $13/mo. A second always-on dev stack would roughly double that.
+
+**Free-tier limits:** the dev web service sleeps when idle, so the first request after a gap is slow. Free Postgres expires (Render's docs and third-party sources disagree on 30 or 90 days), has no backups, and each workspace gets only one, so production can never be the free one. When it expires, dev needs a fresh database. If that gets tedious, move dev to a paid plan.
+
+**Rejected:** Preview environments for every PR: more to configure, and nothing needs them yet. A password-gated dev site: it holds only fake data, so the extra setup isn't worth it.
+
+---
+
 ## Still open
 
+- Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
 - Registry (links to external registries vs a built-in fund)
