@@ -245,6 +245,24 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D18: Admin imports: upload, preview, then confirm (2026-12-18)
+
+**Context:** The guest list lives in a spreadsheet (#43), and some addresses were collected through Postable (#44). Both need a bulk import into the admin, where a mistake would put wrong guest data on the site, and running the same file twice must not duplicate anything.
+
+**Decision:**
+- **Two steps, no server state.** Uploading a file returns a preview and saves nothing. The preview lists what would be created, what's already there and the rows to fix, with spreadsheet row numbers. Confirming sends back the valid rows as JSON. The server validates and plans them again from scratch, then creates everything in one transaction. Any invalid row rejects the whole confirm. An advisory lock stops two confirms from racing.
+- **Uploads stay in memory.** The file is the raw request body, with only its type in the query (`?format=csv`; a filename in the URL would land in access logs), not multipart: Starlette spools multipart files over 1 MiB to a temporary file before any size check could run. The body is read from the stream and refused past 1 MB (413). Files are never written to disk or logged.
+- **Limits:** CSV (UTF-8, with or without a BOM) or XLSX (first sheet only, read with `openpyxl` in read-only mode), 1 MB, 1,000 data rows. An XLSX that would unzip past 20 MB is refused, and reading stops after 5,000 rows or 100 columns, blank ones included.
+- **Columns** match by header, ignoring case and order; other columns are ignored. Each import serves its own template (CSV and XLSX) with fake example rows.
+- **"Already there"** compares names with `clean_name()` (casefold, strip accents, keep only letters and digits), the same rule as the name lookup. Imports only add: they never change or remove an existing row, and a differing value (such as plus-ones) is shown as a note instead.
+- **Shared pieces** for the next import: `wedding/spreadsheets.py` (parsing and limits), `wedding/names.py`, and the preview → confirm shape in `wedding/imports_api.py`.
+
+**Why:** A preview catches a wrong file or a typo before it's on the site, and nothing needs to be undone. Sending the rows back instead of keeping the upload on the server means no stored guest data to clean up, and re-planning on confirm means a household added in between is skipped rather than duplicated. Adding only, by cleaned name, makes re-uploading an edited file safe.
+
+**Rejected:** Keeping the parsed upload on the server between preview and confirm (stores guest data and needs cleanup). Re-uploading the file on confirm (what's saved could differ from the approved preview). Editing flagged rows in the browser (a much bigger page; fixing the spreadsheet and re-uploading is safe). Free-form column mapping (one template is simpler). Matching renamed households ("&" vs "and"): a rename creates a second household, visible in the list, to be fixed once households can be edited.
+
+---
+
 ## Still open
 
 - Registry (links to external registries vs a built-in fund)

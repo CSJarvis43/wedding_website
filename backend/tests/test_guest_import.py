@@ -1,0 +1,302 @@
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
+from sqlmodel import Session
+
+from wedding.guest_import import GuestRow, plan_import, rows_from_spreadsheet
+from wedding.models import Guest, Household
+from wedding.spreadsheets import Row
+
+TOKEN = "a" * 22
+
+
+@pytest.fixture
+def session(migrated_database):
+    engine = create_engine(migrated_database)
+    with Session(engine) as session:
+        yield session
+    engine.dispose()
+
+
+def row(n, household, first, last, nickname="", plus_ones=""):
+    return GuestRow(
+        row=n,
+        household=household,
+        first_name=first,
+        last_name=last,
+        nickname=nickname,
+        plus_ones=plus_ones,
+    )
+
+
+def add_household(session, name, guests=(), allowance=0, token=TOKEN, deleted=False):
+    household = Household(
+        display_name=name,
+        link_token=token,
+        plus_one_allowance=allowance,
+        deleted_at=datetime.now(UTC) if deleted else None,
+    )
+    session.add(household)
+    session.flush()
+    for first, last, *rest in guests:
+        session.add(
+            Guest(
+                household_id=household.id,
+                first_name=first,
+                last_name=last,
+                deleted_at=datetime.now(UTC) if rest and rest[0] == "deleted" else None,
+            )
+        )
+    session.commit()
+    return household
+
+
+def test_rows_from_spreadsheet_maps_columns():
+    rows = [
+        Row(
+            2,
+            {
+                "Household": "The Doe Family",
+                "First name": "Jane",
+                "Last name": "Doe",
+                "Nickname": "JJ",
+                "Plus-ones": "1",
+            },
+        )
+    ]
+    assert rows_from_spreadsheet(rows) == [row(2, "The Doe Family", "Jane", "Doe", "JJ", "1")]
+
+
+def test_rows_group_into_new_households_in_file_order(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe", plus_ones="1"),
+            row(3, "Richard Roe", "Richard", "Roe"),
+            row(4, "the doe family", "John", "Doe", nickname="Johnny"),
+        ],
+    )
+
+    assert [(h.name, h.status, h.plus_one_allowance) for h in plan.households] == [
+        ("The Doe Family", "new", 1),
+        ("Richard Roe", "new", 0),
+    ]
+    doe = plan.households[0]
+    assert [(g.first_name, g.last_name, g.nickname, g.status) for g in doe.guests] == [
+        ("Jane", "Doe", None, "new"),
+        ("John", "Doe", "Johnny", "new"),
+    ]
+    assert plan.flagged == []
+    assert [r.row for r in plan.rows] == [2, 3, 4]
+    assert plan.counts.model_dump() == {
+        "new_households": 2,
+        "existing_households": 0,
+        "new_guests": 3,
+        "existing_guests": 0,
+        "flagged_rows": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ({"household": ""}, "Household is missing"),
+        ({"first_name": ""}, "First name is missing"),
+        ({"last_name": ""}, "Last name is missing"),
+        ({"household": "-- & --"}, "Household needs a letter or number"),
+        ({"first_name": "x" * 201}, "First name is longer than 200 characters"),
+        ({"nickname": "x" * 201}, "Nickname is longer than 200 characters"),
+        ({"last_name": "Doe\x00"}, "Last name contains characters that aren't allowed"),
+        ({"first_name": "Jane\u200b"}, "First name contains characters that aren't allowed"),
+        ({"household": "Doe\u202eFamily"}, "Household contains characters that aren't allowed"),
+        ({"plus_ones": "two"}, "Plus-ones must be a whole number from 0 to 10"),
+        ({"plus_ones": "1.5"}, "Plus-ones must be a whole number from 0 to 10"),
+        ({"plus_ones": "-1"}, "Plus-ones must be a whole number from 0 to 10"),
+        ({"plus_ones": "11"}, "Plus-ones must be a whole number from 0 to 10"),
+    ],
+)
+def test_invalid_rows_are_flagged_with_their_row_number(session, bad, message):
+    good = row(2, "Richard Roe", "Richard", "Roe")
+    fields = row(3, "The Doe Family", "Jane", "Doe").model_dump() | bad
+
+    plan = plan_import(session, [good, GuestRow(**fields)])
+
+    assert [(f.row, f.message) for f in plan.flagged] == [(3, message + ".")]
+    assert [r.row for r in plan.rows] == [2]
+    assert [h.name for h in plan.households] == ["Richard Roe"]
+    assert plan.counts.flagged_rows == 1
+
+
+def test_a_row_with_several_problems_lists_them_all(session):
+    plan = plan_import(session, [row(2, "", "", "Doe", plus_ones="x")])
+
+    assert [f.message for f in plan.flagged] == [
+        "Household is missing. First name is missing."
+        " Plus-ones must be a whole number from 0 to 10."
+    ]
+
+
+def test_conflicting_plus_ones_flag_every_row_of_that_household(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe", plus_ones="1"),
+            row(3, "The Doe Family", "John", "Doe", plus_ones="2"),
+            row(4, "The Doe Family", "Baby", "Doe"),
+            row(5, "Richard Roe", "Richard", "Roe"),
+        ],
+    )
+
+    assert [f.row for f in plan.flagged] == [2, 3, 4]
+    assert all("Plus-ones" in f.message for f in plan.flagged)
+    assert [h.name for h in plan.households] == ["Richard Roe"]
+    assert [r.row for r in plan.rows] == [5]
+
+
+def test_blank_plus_ones_do_not_conflict_with_a_given_value(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe"),
+            row(3, "The Doe Family", "John", "Doe", plus_ones="2"),
+        ],
+    )
+
+    assert plan.flagged == []
+    assert plan.households[0].plus_one_allowance == 2
+
+
+def test_a_repeated_guest_in_a_household_is_flagged(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe"),
+            row(3, "The Doe Family", "JANE", "doe"),
+        ],
+    )
+
+    assert [(f.row, f.message) for f in plan.flagged] == [(3, "Repeats row 2.")]
+    assert [g.first_name for g in plan.households[0].guests] == ["Jane"]
+    assert [r.row for r in plan.rows] == [2]
+
+
+def test_a_repeat_with_different_plus_ones_flags_only_the_repeat(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe", plus_ones="1"),
+            row(3, "The Doe Family", "Jane", "Doe", plus_ones="2"),
+            row(4, "The Doe Family", "John", "Doe", plus_ones="1"),
+        ],
+    )
+
+    assert [(f.row, f.message) for f in plan.flagged] == [(3, "Repeats row 2.")]
+    [household] = plan.households
+    assert household.plus_one_allowance == 1
+    assert [g.first_name for g in household.guests] == ["Jane", "John"]
+    assert [r.row for r in plan.rows] == [2, 4]
+
+
+def test_the_same_name_in_different_households_is_allowed(session):
+    plan = plan_import(
+        session,
+        [row(2, "The Doe Family", "Jane", "Doe"), row(3, "Jane Doe", "Jane", "Doe")],
+    )
+
+    assert plan.flagged == []
+    assert plan.counts.new_households == 2
+
+
+def test_an_existing_household_matches_ignoring_case_accents_and_punctuation(session):
+    existing = add_household(session, "The O'Brien-José Family", guests=[("Jane", "O'Brien")])
+
+    plan = plan_import(
+        session,
+        [
+            row(2, "the obrien jose family", "jane", "obrien"),
+            row(3, "THE O BRIEN JOSE FAMILY", "John", "O'Brien"),
+        ],
+    )
+
+    [household] = plan.households
+    assert (household.status, household.id, household.name) == (
+        "existing",
+        existing.id,
+        "The O'Brien-José Family",
+    )
+    assert [(g.first_name, g.status) for g in household.guests] == [
+        ("jane", "existing"),
+        ("John", "new"),
+    ]
+    assert plan.counts.model_dump() == {
+        "new_households": 0,
+        "existing_households": 1,
+        "new_guests": 1,
+        "existing_guests": 1,
+        "flagged_rows": 0,
+    }
+
+
+def test_removed_households_and_guests_do_not_count_as_existing(session):
+    add_household(session, "Richard Roe", guests=[("Richard", "Roe")], deleted=True)
+    add_household(session, "The Doe Family", guests=[("Jane", "Doe", "deleted")], token="b" * 22)
+
+    plan = plan_import(
+        session,
+        [row(2, "Richard Roe", "Richard", "Roe"), row(3, "The Doe Family", "Jane", "Doe")],
+    )
+
+    assert [(h.name, h.status) for h in plan.households] == [
+        ("Richard Roe", "new"),
+        ("The Doe Family", "existing"),
+    ]
+    assert plan.households[1].guests[0].status == "new"
+
+
+def test_an_existing_households_allowance_is_kept_and_a_different_value_noted(session):
+    add_household(session, "The Doe Family", allowance=2)
+    add_household(session, "Richard Roe", allowance=1, token="b" * 22)
+
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe", plus_ones="3"),
+            row(3, "Richard Roe", "Richard", "Roe"),
+        ],
+    )
+
+    doe, roe = plan.households
+    assert doe.plus_one_allowance == 2
+    assert doe.note == "Plus-ones stays at 2. The file says 3."
+    assert roe.plus_one_allowance == 1
+    assert roe.note is None
+
+
+def test_planning_with_lock_holds_the_matched_households_until_the_transaction_ends(
+    session, migrated_database
+):
+    doe = add_household(session, "The Doe Family")
+    roe = add_household(session, "Richard Roe", token="b" * 22)
+
+    plan_import(session, [row(2, "The Doe Family", "John", "Doe")], lock=True)
+
+    other = create_engine(migrated_database)
+    try:
+        with other.connect() as connection:
+            # A removal racing the import has to wait for it.
+            with pytest.raises(OperationalError, match="could not obtain lock"):
+                connection.execute(
+                    text("SELECT id FROM household WHERE id = :id FOR UPDATE NOWAIT"),
+                    {"id": doe.id},
+                )
+            connection.rollback()
+            # Households the file doesn't touch stay free.
+            connection.execute(
+                text("SELECT id FROM household WHERE id = :id FOR UPDATE NOWAIT"),
+                {"id": roe.id},
+            )
+    finally:
+        session.rollback()
+        other.dispose()
