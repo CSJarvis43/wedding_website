@@ -53,6 +53,28 @@
 /* Flat: no shadows anywhere. */
 @theme {
   --shadow-*: initial;
+
+  /* The guest layout's photo panes (D19): one loop every 90s, the two panes in
+     opposite directions. The track holds its tiles twice, so -50% is a seamless loop. */
+  --animate-drift-up: drift-up 90s linear infinite;
+  --animate-drift-down: drift-down 90s linear infinite;
+
+  @keyframes drift-up {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(-50%);
+    }
+  }
+  @keyframes drift-down {
+    from {
+      transform: translateY(-50%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
 }
 
 /* shadcn's semantic variables point at the guide's tokens. */

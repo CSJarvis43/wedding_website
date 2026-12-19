@@ -28,3 +28,4 @@ Closes #
 - [ ] Every text/background pairing is in the contrast table
 - [ ] Works at 360px wide with no horizontal scroll
 - [ ] Visible focus states, 44px touch targets, labelled form fields
+- [ ] Motion is subtle fades only; the photo collage keeps its pause toggle and stands still under reduced motion

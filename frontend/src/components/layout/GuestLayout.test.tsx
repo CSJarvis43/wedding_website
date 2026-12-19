@@ -1,0 +1,119 @@
+import { act, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { DESKTOP, REDUCED_MOTION } from '@/lib/mediaQueries'
+import { stubMatchMedia } from '@/test/stubMatchMedia'
+
+import { GuestLayout } from './GuestLayout'
+
+function renderLayout(page: ReactNode = <p>Page content</p>) {
+  const router = createMemoryRouter(
+    [
+      {
+        element: <GuestLayout />,
+        children: [{ path: '/', element: page }],
+      },
+    ],
+    { initialEntries: ['/'] },
+  )
+  return render(<RouterProvider router={router} />)
+}
+
+function panes(container: HTMLElement) {
+  return [...container.querySelectorAll('[data-slot="photo-collage"]')]
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('GuestLayout on desktop', () => {
+  it('puts the page in main between the header and the footer', () => {
+    stubMatchMedia({ [DESKTOP]: true })
+    renderLayout()
+
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveTextContent('Page content')
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
+  })
+
+  it('shows a collage on each side, drifting in opposite directions', () => {
+    stubMatchMedia({ [DESKTOP]: true })
+    const { container } = renderLayout()
+
+    expect(
+      panes(container).map((p) => p.getAttribute('data-direction')),
+    ).toEqual(['up', 'down'])
+  })
+})
+
+describe('pausing the photos', () => {
+  it('pauses and resumes both panes from one toggle', async () => {
+    stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: false })
+    const { container } = renderLayout()
+    const user = userEvent.setup()
+
+    const toggle = screen.getByRole('button', { name: 'Pause photos' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(panes(container).every((p) => !p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveAccessibleName('Play photos')
+    expect(panes(container).every((p) => p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(panes(container).every((p) => !p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+  })
+
+  it('keeps the panes still, with no toggle, when the user prefers reduced motion', () => {
+    stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: true })
+    const { container } = renderLayout()
+
+    expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
+    expect(panes(container)).toHaveLength(2)
+    expect(panes(container).every((p) => p.hasAttribute('data-paused'))).toBe(
+      true,
+    )
+  })
+})
+
+describe('GuestLayout on narrow screens', () => {
+  it('drops the collage panes and keeps the page', () => {
+    stubMatchMedia({ [DESKTOP]: false, [REDUCED_MOTION]: false })
+    const { container } = renderLayout()
+
+    expect(panes(container)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
+    expect(screen.getByRole('main')).toHaveTextContent('Page content')
+  })
+})
+
+describe('crossing the desktop breakpoint', () => {
+  it('keeps the page mounted, so its state survives a resize or rotation', async () => {
+    const media = stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: false })
+    renderLayout(
+      <label>
+        Last name
+        <input />
+      </label>,
+    )
+    await userEvent.setup().type(screen.getByLabelText('Last name'), 'Doe')
+
+    act(() => media.set(DESKTOP, false))
+    expect(screen.getByLabelText('Last name')).toHaveValue('Doe')
+
+    act(() => media.set(DESKTOP, true))
+    expect(screen.getByLabelText('Last name')).toHaveValue('Doe')
+  })
+})

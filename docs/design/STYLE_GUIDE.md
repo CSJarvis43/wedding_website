@@ -45,7 +45,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 |---|---|---|
 | `--color-terracotta` | `#A9573A` | Date line, text links, secondary buttons, RSVP deadline |
 | `--color-terracotta-deep` | `#7E3F28` | Terracotta text on the apricot wash (event times, labels) |
-| `--color-marigold` | `#D19A45` | Short title rules and the hero photo frame. **Not for text.** |
+| `--color-marigold` | `#D19A45` | Short title rules. **Not for text.** |
 | `--color-fig` | `#6B2D3E` | Footer background, final "Send RSVP" button, error marker |
 | `--color-fig-hover` | `#7D3A4C` | Final "Send RSVP" button hover |
 | `--color-apricot-wash` | `#F4E2D3` | Schedule band, invitation-code panel, Questions card |
@@ -105,6 +105,14 @@ Safe text pairings:
 | bg on fig-hover | 7.4 |
 | lilac-light on fig | 6.6 |
 
+Control borders (3 or more):
+
+| Border on background | Ratio |
+|---|---|
+| field-border on surface (fields) | 3.9 |
+| field-border on bg ("Pause photos" toggle) | 3.5 |
+| field-border on lilac-wash (toggle hover) | 3.2 |
+
 Rules that follow from this:
 
 - `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
@@ -150,12 +158,13 @@ Signature details:
 
 ## 3. Layout and spacing
 
-- **Content width:** `max-width: 1200px`, centered, with 24px side padding (16px under 480px). The RSVP form column is at most 720px of readable width.
+- **Content width:** `max-width: 1200px`, centered, with 24px side padding (16px under 480px). The RSVP form column is at most 720px of readable width. On desktop guest pages the content is the middle column of the page layout below.
+- **Page layout (guest pages, D19):** on desktop (1024px and up), three columns: a 20% photo-collage pane, the page, and another 20% pane (`GuestLayout`). The header with its stripe and the fig footer stay full width. The panes are sticky, so they stay in view while the page scrolls, and a 1px `--color-line` hairline separates each from the page. Phones and admin pages get a single column with no collage.
 - **Spacing scale (px):** 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 72, 88. Section padding is 72px top and bottom on desktop, 48px on mobile.
 - **Corners:** square. `border-radius: 0` on buttons, inputs, cards and photos. This is part of the look. `--radius` is 0, so `rounded-sm` through `rounded-4xl` all resolve to 0. Don't add them, and never use `rounded-full` or an arbitrary radius.
 - **Rules:** 1px hairlines in `--color-line`. A short 80px × 2px marigold rule sits under hero and page titles.
 - **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
-- **Hero:** two columns (text, then a tall 600px portrait photo) that stack below 900px.
+- **Hero:** one column with no photo: the date line, the couple's names, the reply-by line and the RSVP / Plan your trip buttons. The collage panes carry the photos (D19).
 - **Schedule:** full-width apricot band with three event columns. Each event's 2px top border rotates sage, marigold, lilac.
 - **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile.
 - **Mobile first:** everything must work at 360px wide with no horizontal scroll. The nav wraps (or collapses to a menu) and never overflows.
@@ -194,7 +203,13 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 
 ### Photos
 - Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption.
-- The hero photo gets a 1px marigold frame with 14px inset.
+
+### Photo collage
+- Each desktop guest page has a collage of the couple's photos in both side panes (`PhotoCollage`): full-width tiles alternating with pairs of stacked columns of matched height, so there are no gaps. 12px gaps, square tiles.
+- The left pane drifts up and the right pane drifts down, one loop every 90s, starting at different photos.
+- A "Pause photos" toggle sits at the bottom of the left pane: a real `<button aria-pressed>` with a lucide pause/play icon, Jost 12px uppercase tracked in ink, a `--color-bg` fill, a 1px `--color-field-border` border and 44px tall. Hover fills it with `--color-lilac-wash`. It pauses both panes. Hovering the panes doesn't.
+- The panes are decorative: `aria-hidden`, with `alt=""` on their photos, lazy-loaded.
+- Photos are served from R2 under their own path and never committed to the repo.
 
 ### Footer
 - Full-width `--color-fig` band with `--color-bg` text.
@@ -223,7 +238,7 @@ The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and i
 - Touch targets at least 44 × 44px.
 - Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">`, forms built from `<label>`, `<fieldset>` and `<legend>`.
 - Icons are stroke icons in `currentColor`: inline SVG, or lucide (the project's icon library, `iconLibrary` in `components.json`, which draws stroke icons). Icon-only buttons have an `aria-label`. No emoji in the UI.
-- Respect `prefers-reduced-motion`; animation, if any, is subtle fades only.
+- Respect `prefers-reduced-motion`. Animation is subtle fades only, with one exception: the photo collage's drift (D19). It has a visible pause toggle (WCAG 2.2.2), and under `prefers-reduced-motion` it stands still and the toggle isn't shown.
 
 ---
 
@@ -234,6 +249,7 @@ Tokens are defined once, in `frontend/src/index.css`, using Tailwind v4 `@theme`
 - `--radius` is 0, so the `rounded-*` scale is square, and the shadow scale is reset, so `shadow-*` classes do nothing.
 - shadcn's semantic variables are mapped onto the tokens (see "shadcn/ui variables" in section 1).
 - `.signature-stripe` draws the five-segment stripe with hard color stops (five solid blocks, not a gradient).
+- `animate-drift-up` and `animate-drift-down` (90s, linear, infinite) move the collage tracks. They're only for the photo collage.
 - The default focus ring is set globally on `:focus-visible`.
 - There is no `.dark` theme.
 
@@ -254,4 +270,5 @@ Copy into the PR description for any UI change (it is also in the PR template):
 - [ ] Every text/background pairing is in the contrast table
 - [ ] Works at 360px wide with no horizontal scroll
 - [ ] Visible focus states, 44px touch targets, labelled form fields
+- [ ] Motion is subtle fades only; the photo collage keeps its pause toggle and stands still under reduced motion
 - [ ] Placeholder copy only; no real guest data
