@@ -22,13 +22,19 @@ describe('PhotoCollage', () => {
     expect(pane(container)).toHaveAttribute('aria-hidden', 'true')
   })
 
-  it('draws each photo twice, so the loop has no seam', () => {
+  it('draws the set twice, so the loop has no seam', () => {
     const { container } = render(
       <PhotoCollage photos={photos} direction="up" />,
     )
 
+    const track = container.querySelector('[data-slot="collage-track"]')!
+    const copies = [...track.children].map((copy) =>
+      [...copy.querySelectorAll('img')].map((img) => img.getAttribute('src')),
+    )
+    expect(copies).toHaveLength(2)
+    expect(copies[1]).toEqual(copies[0])
     for (const { src } of photos) {
-      expect(container.querySelectorAll(`img[src="${src}"]`)).toHaveLength(2)
+      expect(copies[0]).toContain(src)
     }
   })
 
