@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CircleAlert } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -7,10 +7,20 @@ import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ApiError, apiPost, apiUpload } from '@/lib/api'
+import { apiPost, apiUpload } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import {
+  cell,
+  errorMessage,
+  headerCell,
+  isUnauthorized,
+  plural,
+  rowClass,
+  textLink,
+} from './importHelpers'
+import { Alert } from './importParts'
 
 // The shapes returned by POST /api/admin/imports/guests/preview.
 export type GuestRow = {
@@ -53,44 +63,12 @@ export type ImportPlan = {
 
 const TEMPLATE_BASE = '/api/admin/imports/guests/template'
 
-const headerCell =
-  'px-4 py-3 text-left align-bottom text-xs font-medium tracking-caps text-sage-deep uppercase'
-const cell = 'px-4 py-3 align-top text-ink'
-const rowClass = 'border-b border-line hover:bg-lilac-wash'
-const textLink =
-  'text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`
-}
-
 function guestName(guest: PlannedGuest) {
   const nickname = guest.nickname ? ` “${guest.nickname}”` : ''
   return `${guest.first_name}${nickname} ${guest.last_name}`
 }
 
 type ConfirmResult = { households_created: number; guests_created: number }
-
-function errorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiError && error.detail) return error.detail
-  return fallback
-}
-
-function isUnauthorized(error: unknown) {
-  return error instanceof ApiError && error.status === 401
-}
-
-function Alert({ children }: { children: ReactNode }) {
-  return (
-    <p
-      role="alert"
-      className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
 
 function PreviewTable({
   title,
