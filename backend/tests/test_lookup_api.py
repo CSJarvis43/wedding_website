@@ -4,11 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from wedding.guest_auth import link_limiter, lookup_limiter
 from wedding.main import app
-from wedding.models import Guest, Household
+from wedding.models import AuditLog, Guest, Household
 
 DOE_TOKEN = "fake-token-000000000001"
 ROE_TOKEN = "fake-token-000000000002"
@@ -205,3 +205,33 @@ def test_typed_names_are_never_logged(client, households, caplog):
     logged = caplog.text + " ".join(str(r.args) for r in caplog.records)
     for typed in (TYPED_FIRST, TYPED_LAST, "Jane", "Smith"):
         assert typed not in logged
+
+
+# Session
+
+ADDRESS = {
+    "line1": "123 Example St",
+    "line2": None,
+    "city": "Anytown",
+    "state": "CO",
+    "zip": "80513",
+}
+
+
+def test_after_a_lookup_the_guest_can_read_their_household_and_save_an_address(
+    client, households, engine
+):
+    assert lookup(client).status_code == 204
+
+    me = client.get("/api/household/me")
+    assert me.status_code == 200
+    assert me.json()["display_name"] == "The Doe Family"
+
+    assert client.put("/api/household/address", json=ADDRESS).status_code == 204
+    with Session(engine) as session:
+        actors = session.exec(
+            select(AuditLog.actor).where(
+                AuditLog.table_name == "household", AuditLog.action == "update"
+            )
+        ).all()
+    assert actors == [f"household:{households['doe']}"]
