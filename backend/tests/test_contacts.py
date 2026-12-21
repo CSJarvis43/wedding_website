@@ -1,6 +1,9 @@
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from wedding.contacts import normalize_email, normalize_phone
+from wedding.contacts import ContactIn, normalize_email, normalize_phone
+from wedding.main import app
 
 
 def test_an_email_is_trimmed_and_lowercased():
@@ -128,3 +131,63 @@ def test_a_phone_error_never_contains_the_value(value):
 
     assert str(value) not in str(caught.value)
     assert "555" not in str(caught.value)
+
+
+# ContactIn and apply_contact
+
+
+def test_contact_in_holds_the_normalized_values():
+    contact = ContactIn(email=" A@Example.com ", phone="(202) 555-0100")
+
+    assert contact.email == "a@example.com"
+    assert contact.phone == "+12025550100"
+
+
+def test_contact_in_defaults_to_none_and_blank_strings_become_none():
+    assert ContactIn().model_dump() == {"email": None, "phone": None}
+    assert ContactIn(email="  ", phone="").model_dump() == {"email": None, "phone": None}
+
+
+def test_a_bad_email_fails_on_the_email_field_without_echoing_it():
+    with pytest.raises(ValidationError) as caught:
+        ContactIn(email="not-an-email-0001", phone="(202) 555-0100")
+
+    assert [e["loc"] for e in caught.value.errors()] == [("email",)]
+    assert "not-an-email-0001" not in caught.value.errors(include_input=False).__str__()
+
+
+def test_a_bad_phone_fails_on_the_phone_field_without_echoing_it():
+    with pytest.raises(ValidationError) as caught:
+        ContactIn(email="guest@example.com", phone="12345")
+
+    assert [e["loc"] for e in caught.value.errors()] == [("phone",)]
+    assert "12345" not in caught.value.errors(include_input=False).__str__()
+
+
+@pytest.fixture
+def contact_probe(monkeypatch):
+    """A throwaway route that takes a ContactIn, to check what a 422 contains."""
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("APP_ENV", "test")
+
+    def probe(body: ContactIn) -> None:
+        return None
+
+    app.add_api_route("/api/test-contact-probe", probe, methods=["PUT"], status_code=204)
+    yield
+    app.router.routes[:] = [
+        r for r in app.router.routes if getattr(r, "path", "") != "/api/test-contact-probe"
+    ]
+
+
+def test_a_422_for_a_bad_contact_does_not_echo_what_was_sent(contact_probe):
+    body = {"email": "fake-secret-0001@bad", "phone": "fake-secret-0002"}
+    with TestClient(app) as client:
+        response = client.put("/api/test-contact-probe", json=body)
+
+    assert response.status_code == 422
+    errors = response.json()["detail"]
+    assert {tuple(e["loc"]) for e in errors} == {("body", "email"), ("body", "phone")}
+    for error in errors:
+        assert set(error) == {"loc", "type"}
+    assert "fake-secret" not in response.text

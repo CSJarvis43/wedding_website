@@ -10,7 +10,9 @@ import unicodedata
 from typing import Any
 
 import phonenumbers
+from pydantic import BaseModel, field_validator
 
+from wedding.models import Guest
 from wedding.names import has_hidden_characters
 
 MAX_EMAIL_LENGTH = 254
@@ -67,3 +69,32 @@ def normalize_phone(value: Any) -> str | None:
     if number.extension or not phonenumbers.is_valid_number(number):
         raise ValueError("must be a valid phone number")
     return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
+
+
+class ContactIn(BaseModel):
+    """A guest's contact details as a writer sends them. Both are optional.
+
+    Field-named errors, as `AddressIn` gives, so a spreadsheet row can say which cell is wrong.
+    """
+
+    email: str | None = None
+    phone: str | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _email(cls, value: Any) -> str | None:
+        return normalize_email(value)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _phone(cls, value: Any) -> str | None:
+        return normalize_phone(value)
+
+
+def apply_contact(guest: Guest, contact: ContactIn) -> None:
+    """Set the guest's email and phone (None clears them). Doesn't commit.
+
+    Done on the ORM object, so the audit log (D15) records it.
+    """
+    guest.email = contact.email
+    guest.phone = contact.phone
