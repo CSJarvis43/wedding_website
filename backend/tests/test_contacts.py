@@ -2,8 +2,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from wedding.contacts import ContactIn, normalize_email, normalize_phone
+from wedding.contacts import ContactIn, apply_contact, normalize_email, normalize_phone
 from wedding.main import app
+from wedding.models import Guest
 
 
 def test_an_email_is_trimmed_and_lowercased():
@@ -162,6 +163,16 @@ def test_a_bad_phone_fails_on_the_phone_field_without_echoing_it():
 
     assert [e["loc"] for e in caught.value.errors()] == [("phone",)]
     assert "12345" not in caught.value.errors(include_input=False).__str__()
+
+
+def test_apply_contact_sets_and_clears_both_fields():
+    guest = Guest(household_id=1, first_name="Jane", last_name="Doe")
+
+    apply_contact(guest, ContactIn(email="guest@example.com", phone="202-555-0100"))
+    assert (guest.email, guest.phone) == ("guest@example.com", "+12025550100")
+
+    apply_contact(guest, ContactIn())
+    assert (guest.email, guest.phone) == (None, None)
 
 
 @pytest.fixture

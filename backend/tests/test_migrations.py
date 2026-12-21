@@ -1,5 +1,6 @@
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, inspect
 
@@ -98,3 +99,44 @@ def test_downgrade_to_0001_removes_only_the_audit_log(migrated_database, alembic
     command.downgrade(alembic_config, "0001")
 
     assert table_names(migrated_database) == CORE_TABLES - {"audit_log"}
+
+
+def guest_columns(url: str) -> dict[str, bool]:
+    """Column name -> nullable, for the guest table."""
+    engine = create_engine(url)
+    try:
+        return {c["name"]: c["nullable"] for c in inspect(engine).get_columns("guest")}
+    finally:
+        engine.dispose()
+
+
+def guest_check_names(url: str) -> set[str]:
+    engine = create_engine(url)
+    try:
+        return {c["name"] for c in inspect(engine).get_check_constraints("guest")}
+    finally:
+        engine.dispose()
+
+
+GUEST_CONTACT_CHECKS = {"ck_guest_email_lowercase", "ck_guest_email_length", "ck_guest_phone_e164"}
+
+
+def test_0003_is_the_head_and_adds_nullable_contact_columns(migrated_database, alembic_config):
+    assert ScriptDirectory.from_config(alembic_config).get_current_head() == "0003"
+    columns = guest_columns(migrated_database)
+    assert columns["email"] is True
+    assert columns["phone"] is True
+    assert guest_check_names(migrated_database) >= GUEST_CONTACT_CHECKS
+
+
+def test_downgrade_to_0002_removes_the_contact_columns_and_checks(
+    migrated_database, alembic_config
+):
+    command.downgrade(alembic_config, "0002")
+
+    assert not {"email", "phone"} & set(guest_columns(migrated_database))
+    assert not GUEST_CONTACT_CHECKS & guest_check_names(migrated_database)
+
+    command.upgrade(alembic_config, "head")
+
+    assert {"email", "phone"} <= set(guest_columns(migrated_database))
