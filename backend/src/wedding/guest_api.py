@@ -9,7 +9,13 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from wedding.db import get_session
-from wedding.guest_auth import COOKIE_LIFETIME, GUEST_COOKIE, household_for_token
+from wedding.guest_auth import (
+    COOKIE_LIFETIME,
+    GUEST_COOKIE,
+    household_for_token,
+    require_household,
+)
+from wedding.models import Household
 
 router = APIRouter(prefix="/api/household", tags=["household"])
 logger = logging.getLogger(__name__)
@@ -45,3 +51,15 @@ def open_link(body: OpenLink, request: Request, session: DbSession, response: Re
         httponly=True,
         samesite="strict",
     )
+
+
+CurrentHousehold = Annotated[Household, Depends(require_household)]
+
+
+class HouseholdMe(BaseModel):
+    display_name: str
+
+
+@router.get("/me")
+def me(household: CurrentHousehold) -> HouseholdMe:
+    return HouseholdMe(display_name=household.display_name)

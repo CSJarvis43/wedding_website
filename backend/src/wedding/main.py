@@ -45,11 +45,12 @@ def swagger_docs() -> HTMLResponse:
 
 
 @app.middleware("http")
-async def no_store_admin_responses(request: Request, call_next):
-    # Admin responses carry guest data. Never let a browser or shared cache keep them, so the
-    # back button on a shared computer can't show them after logout. Errors included.
+async def no_store_private_responses(request: Request, call_next):
+    # Admin and household responses carry guest data (and a link's cookie). Never let a browser
+    # or shared cache keep them, so the back button on a shared computer can't show them after
+    # logout. Errors included.
     response = await call_next(request)
-    if request.url.path.startswith("/api/admin"):
+    if request.url.path.startswith(("/api/admin", "/api/household")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

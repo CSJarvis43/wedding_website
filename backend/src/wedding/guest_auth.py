@@ -7,9 +7,13 @@ resetting the token (#66) ends every old link and cookie at once.
 
 import re
 from datetime import timedelta
+from typing import Annotated
 
+from fastapi import Cookie, Depends, HTTPException, status
 from sqlmodel import Session, col, select
 
+from wedding.audit import set_audit_actor
+from wedding.db import get_session
 from wedding.models import Household
 from wedding.models.household import LINK_TOKEN_PATTERN
 
@@ -34,3 +38,20 @@ def household_for_token(session: Session, token: str) -> Household | None:
     return session.exec(
         select(Household).where(Household.link_token == token, col(Household.deleted_at).is_(None))
     ).first()
+
+
+def require_household(
+    session: Annotated[Session, Depends(get_session)],
+    token: Annotated[str | None, Cookie(alias=GUEST_COOKIE)] = None,
+) -> Household:
+    """FastAPI dependency: the household this request's link cookie belongs to, or 401.
+
+    A cookie that is missing, malformed, or matches no active household (including after the
+    link was reset or the household removed) is a 401. It also marks the request's database
+    session with the household as the audit actor, so its changes are logged as `household:<id>`.
+    """
+    household = household_for_token(session, token) if token else None
+    if household is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
+    set_audit_actor(session, f"household:{household.id}")
+    return household
