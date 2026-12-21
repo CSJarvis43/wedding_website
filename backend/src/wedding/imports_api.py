@@ -24,11 +24,15 @@ from wedding.guest_import import (
     rows_from_spreadsheet,
 )
 from wedding.postable_import import (
+    ApplyResult,
+    ConfirmRow,
     HouseholdIndex,
+    ImportRejected,
     PostablePlan,
     RowPlan,
     SourceRow,
     UnknownHousehold,
+    apply_postable,
     parse_postable,
     plan_postable,
     plan_row,
@@ -191,3 +195,21 @@ def resolve_postable_row(_admin: CurrentAdmin, session: DbSession, body: Resolve
         return plan_row(HouseholdIndex.load(session), body.row, body.household_id)
     except UnknownHousehold:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That household wasn't found.") from None
+
+
+class PostableConfirmRequest(BaseModel):
+    rows: list[ConfirmRow] = Field(max_length=MAX_ROWS)
+
+
+@router.post("/postable")
+def confirm_postable_import(
+    _admin: CurrentAdmin, session: DbSession, body: PostableConfirmRequest
+) -> ApplyResult:
+    """Save the rows the admin reviewed, all or nothing. They are checked again here."""
+    try:
+        result = apply_postable(session, body.rows)
+    except ImportRejected as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    session.commit()
+    return result

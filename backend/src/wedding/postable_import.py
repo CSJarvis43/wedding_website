@@ -13,8 +13,9 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session, col, select
 
-from wedding.addresses import AddressIn
-from wedding.contacts import ContactIn
+from wedding.addresses import AddressIn, apply_address
+from wedding.contacts import ContactIn, apply_contact
+from wedding.guest_import import lock_imports
 from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_NAMES
 from wedding.names import clean_name
@@ -623,3 +624,153 @@ def plan_postable(session: Session, rows: list[SourceRow]) -> PostablePlan:
         rows_flagged=sum(bool(p.flags) for p in plans),
         rows_total=len(plans),
     )
+
+
+# Confirming
+
+
+class ConfirmPerson(BaseModel):
+    guest_id: int
+    email: str | None = Field(default=None, max_length=_LOOSE)
+    phone: str | None = Field(default=None, max_length=_LOOSE)
+    use_new_email: bool = False
+    use_new_phone: bool = False
+
+
+class ConfirmRow(BaseModel):
+    """What the admin reviewed for one row. Not the file: no names except Names Together, and
+    only when "use Postable's name" is ticked."""
+
+    row: int
+    household_id: int
+    address: SourceAddress | None = None
+    use_new_address: bool = False
+    use_postable_name: bool = False
+    names_together: str = Field(default="", max_length=_LOOSE)
+    people: list[ConfirmPerson] = Field(default_factory=list, max_length=2)
+
+
+class ApplyResult(BaseModel):
+    addresses_saved: int
+    names_changed: int
+    contacts_saved: int
+    rows_applied: int
+
+
+class ImportRejected(ValueError):
+    """Some sent value is invalid or stale. The message names rows and fields, never values."""
+
+
+@dataclass
+class _Checked:
+    row: ConfirmRow
+    address: AddressIn | None
+    contacts: list[tuple[ConfirmPerson, ContactCheck]]
+
+
+def _problem(row: int, text: str) -> str:
+    return f"Row {row}: {text}"
+
+
+def _check_row(row: ConfirmRow, problems: list[str]) -> _Checked:
+    address = None
+    if row.address is not None:
+        check = check_address(row.address)
+        address = check.address
+        problems.extend(_problem(row.row, f"address {e.field} {e.message}") for e in check.errors)
+    contacts = []
+    for person in row.people:
+        check = check_contact(person.email or "", person.phone or "")
+        problems.extend(_problem(row.row, f"{e.field} {e.message}") for e in check.errors)
+        contacts.append((person, check))
+    return _Checked(row, address, contacts)
+
+
+def _same_address(household: Household, address: AddressIn) -> bool:
+    return (
+        household.address_line1 == address.line1
+        and household.address_line2 == address.line2
+        and household.city == address.city
+        and household.state == address.state
+        and household.zip == address.zip
+    )
+
+
+def _keep_or_replace(stored: str | None, new: str | None, use_new: bool) -> str | None:
+    """The new value fills a blank, and replaces a stored one only when picked. A blank new
+    value never clears anything."""
+    if new is None:
+        return stored
+    if stored is None or use_new:
+        return new
+    return stored
+
+
+def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
+    """Save the reviewed rows. Nothing is written until every row has passed its checks.
+
+    Everything is judged again from scratch, as the preview did. Goes through the ORM so the
+    audit log (D15) records each change with the admin as actor. Doesn't commit.
+    """
+    lock_imports(session)
+    problems: list[str] = []
+    checked = [_check_row(row, problems) for row in rows]
+    if problems:
+        raise ImportRejected(_join_problems(problems))
+
+    households = {
+        h.id: h
+        for h in session.exec(
+            select(Household)
+            .where(col(Household.id).in_({r.household_id for r in rows}))
+            .where(col(Household.deleted_at).is_(None))
+            .with_for_update()
+        )
+    }
+    guest_ids = {p.guest_id for r in rows for p in r.people}
+    guests = {
+        g.id: g
+        for g in session.exec(
+            select(Guest)
+            .where(col(Guest.id).in_(guest_ids))
+            .where(col(Guest.deleted_at).is_(None))
+            .with_for_update()
+        )
+    }
+
+    result = {"addresses_saved": 0, "names_changed": 0, "contacts_saved": 0, "rows_applied": 0}
+    for item in checked:
+        row = item.row
+        household = households[row.household_id]
+        changed = False
+        if (
+            item.address is not None
+            and not _same_address(household, item.address)
+            and (household.address_line1 is None or row.use_new_address)
+        ):
+            apply_address(household, item.address)
+            result["addresses_saved"] += 1
+            changed = True
+        name = row.names_together.strip()
+        if row.use_postable_name and name != household.display_name:
+            household.display_name = name
+            result["names_changed"] += 1
+            changed = True
+        for person, contact in item.contacts:
+            guest = guests[person.guest_id]
+            email = _keep_or_replace(guest.email, contact.email, person.use_new_email)
+            phone = _keep_or_replace(guest.phone, contact.phone, person.use_new_phone)
+            if (email, phone) != (guest.email, guest.phone):
+                apply_contact(guest, ContactIn(email=email, phone=phone))
+                result["contacts_saved"] += 1
+                changed = True
+        result["rows_applied"] += changed
+    session.flush()
+    return ApplyResult(**result)
+
+
+def _join_problems(problems: list[str]) -> str:
+    text = " ".join(problems[:5])
+    if len(problems) > 5:
+        text += f" And {len(problems) - 5} more."
+    return f"Nothing was imported. {text}"
