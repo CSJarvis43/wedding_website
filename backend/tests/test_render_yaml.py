@@ -136,11 +136,16 @@ def test_dev_backend_does_not_run_as_production(dev_backend):
 
 
 def test_backends_start_uvicorn_with_proxy_header_flags(backends):
-    # Only checks the flags are present. It does not prove the login rate limit (D17) sees the
-    # real client IP: with a wildcard, a caller can send their own X-Forwarded-For. See D20.
+    # D17's login rate limit reads the client IP Uvicorn derives from X-Forwarded-For. A wildcard
+    # trusts any caller's header, so the list must name networks (Render's), not "*". See D20.
     for backend in backends:
-        assert "--proxy-headers" in backend["startCommand"], backend["name"]
-        assert "--forwarded-allow-ips" in backend["startCommand"], backend["name"]
+        command = backend["startCommand"]
+        assert "--proxy-headers" in command, backend["name"]
+        match = re.search(r"--forwarded-allow-ips[= ]'?([^'\s]+)'?", command)
+        assert match, backend["name"]
+        trusted = [item for item in match.group(1).split(",") if item]
+        assert trusted, backend["name"]
+        assert "*" not in trusted, backend["name"]
 
 
 MIGRATE = "alembic upgrade head"
