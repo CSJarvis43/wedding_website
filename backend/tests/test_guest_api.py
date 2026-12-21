@@ -229,6 +229,13 @@ def test_the_21st_failed_open_from_an_ip_is_429_even_with_a_valid_token(client, 
     assert "set-cookie" not in response.headers
 
 
+def test_an_over_long_token_counts_as_a_failure(client, household, clock):
+    for _ in range(20):
+        assert open_link(client, "a" * 201).status_code == 404
+
+    assert open_link(client).status_code == 429
+
+
 def test_successful_opens_do_not_count(client, household, clock):
     for _ in range(25):
         assert open_link(client).status_code == 204

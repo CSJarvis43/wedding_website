@@ -87,6 +87,10 @@ describe('OpenLinkPage', () => {
       "We couldn't find that link. If you copied it, check that it's complete, or contact us.",
     )
     expect(router.state.location.pathname).toBe(`/h/${TOKEN}`)
+    // Retrying a link that doesn't exist can't help.
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
   })
 
   it('asks the guest to wait on a 429', async () => {
@@ -98,6 +102,10 @@ describe('OpenLinkPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Too many tries. Wait a few minutes and try again.',
     )
+    // A button here would invite hammering the limit.
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
   })
 
   it('offers Try again after a server error, and posts again', async () => {
