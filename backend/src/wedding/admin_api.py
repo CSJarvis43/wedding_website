@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -20,6 +21,7 @@ from wedding.auth import (
     require_admin,
 )
 from wedding.db import get_session
+from wedding.links import HOUSEHOLD_PAGES, household_link
 from wedding.models import AdminUser, Guest, Household
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -132,3 +134,71 @@ def list_households(_admin: CurrentAdmin, session: DbSession) -> list[HouseholdS
         )
         for id_, name, count, line1 in rows
     ]
+
+
+class GuestDetail(BaseModel):
+    first_name: str
+    last_name: str
+    nickname: str | None
+    added_by_household: bool
+
+
+class AddressDetail(BaseModel):
+    line1: str
+    line2: str | None
+    city: str
+    state: str
+    zip: str
+
+
+class HouseholdDetail(BaseModel):
+    id: int
+    display_name: str
+    plus_one_allowance: int
+    guests: list[GuestDetail]
+    address: AddressDetail | None
+    address_submitted_at: datetime | None
+    # One entry per page in HOUSEHOLD_PAGES. These carry the household's secret token, so they
+    # are only ever sent from this admin-only endpoint.
+    links: dict[str, str]
+
+
+@router.get("/households/{household_id}")
+def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+    household = session.exec(
+        select(Household).where(Household.id == household_id, col(Household.deleted_at).is_(None))
+    ).first()
+    if household is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
+    guests = session.exec(
+        select(Guest)
+        .where(Guest.household_id == household.id, col(Guest.deleted_at).is_(None))
+        .order_by(col(Guest.id))
+    ).all()
+    address = None
+    if household.address_line1 is not None:
+        # The all-or-nothing constraint means the other fields are set whenever line 1 is.
+        address = AddressDetail(
+            line1=household.address_line1,
+            line2=household.address_line2,
+            city=household.city or "",
+            state=household.state or "",
+            zip=household.zip or "",
+        )
+    return HouseholdDetail(
+        id=household.id,
+        display_name=household.display_name,
+        plus_one_allowance=household.plus_one_allowance,
+        guests=[
+            GuestDetail(
+                first_name=g.first_name,
+                last_name=g.last_name,
+                nickname=g.nickname,
+                added_by_household=g.added_by_household,
+            )
+            for g in guests
+        ],
+        address=address,
+        address_submitted_at=household.address_submitted_at,
+        links={page: household_link(household.link_token, page) for page in HOUSEHOLD_PAGES},
+    )

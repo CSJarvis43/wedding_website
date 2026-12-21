@@ -434,3 +434,101 @@ def test_failed_and_blocked_logins_are_logged_without_the_email(client, admin, c
     assert sum("admin login blocked" in m for m in messages) == 1
     assert all(f"email={email_hash}" in m and "ip=testclient" in m for m in messages)
     assert not any(EMAIL in m for m in messages)
+
+
+# Household detail
+
+DOES_TOKEN = "fake-token-000000000011"
+ROE_TOKEN = "fake-token-000000000010"
+
+
+def test_household_detail_without_a_session_is_401(client, admin, engine):
+    ids = add_households(engine)
+
+    assert client.get(f"/api/admin/households/{ids['does']}").status_code == 401
+
+
+def test_household_detail_is_404_for_an_unknown_or_removed_household(client, admin, engine):
+    add_households(engine)
+    with Session(engine) as session:
+        gone = session.exec(select(Household).where(Household.display_name == "Mary Major")).one()
+        gone_id = gone.id
+    login(client)
+
+    assert client.get("/api/admin/households/999999").status_code == 404
+    assert client.get(f"/api/admin/households/{gone_id}").status_code == 404
+
+
+def test_household_detail_lists_active_guests_in_id_order_and_the_address(client, admin, engine):
+    ids = add_households(engine)
+    login(client)
+
+    response = client.get(f"/api/admin/households/{ids['does']}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == ids["does"]
+    assert body["display_name"] == "Jane Doe & John Doe"
+    assert body["plus_one_allowance"] == 0
+    assert body["guests"] == [
+        {"first_name": "Jane", "last_name": "Doe", "nickname": None, "added_by_household": False},
+        {"first_name": "John", "last_name": "Doe", "nickname": None, "added_by_household": False},
+    ]
+    assert body["address"] == {
+        "line1": "123 Example St",
+        "line2": None,
+        "city": "Anytown",
+        "state": "NY",
+        "zip": "12345",
+    }
+    assert body["address_submitted_at"] is not None
+
+
+def test_household_detail_without_an_address_has_a_null_address(client, admin, engine):
+    ids = add_households(engine)
+    login(client)
+
+    body = client.get(f"/api/admin/households/{ids['roe']}").json()
+
+    assert body["address"] is None
+    assert body["address_submitted_at"] is None
+    assert body["guests"] == []
+
+
+def test_household_detail_links_are_built_from_the_token(client, admin, engine):
+    from wedding.links import household_link
+
+    ids = add_households(engine)
+    login(client)
+
+    body = client.get(f"/api/admin/households/{ids['does']}").json()
+
+    assert body["links"] == {"address": household_link(DOES_TOKEN, "address")}
+    assert body["links"]["address"] == f"https://example.com/h/{DOES_TOKEN}/address"
+
+
+def test_household_detail_is_never_cached(client, admin, engine):
+    ids = add_households(engine)
+    login(client)
+
+    response = client.get(f"/api/admin/households/{ids['does']}")
+
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_household_list_does_not_contain_link_tokens(client, admin, engine):
+    add_households(engine)
+    login(client)
+
+    assert "fake-token" not in client.get("/api/admin/households").text
+
+
+def test_listing_and_opening_a_household_logs_no_link_token(client, admin, engine, caplog):
+    ids = add_households(engine)
+    login(client)
+    caplog.set_level(logging.DEBUG)
+
+    client.get("/api/admin/households")
+    client.get(f"/api/admin/households/{ids['does']}")
+
+    assert not any("fake-token" in r.getMessage() for r in caplog.records)
