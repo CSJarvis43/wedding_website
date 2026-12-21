@@ -332,7 +332,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 **Notes and limits:**
 - A link in a browser's history or the static host's request log still holds the token. That is unavoidable for a link, and the link itself is the credential. Replacing the history entry only keeps it out of the Back stack.
 - `SECRET_KEY` stays in `.env.example` but is reserved and unused, so nobody wires it in by mistake.
-- Name lookup (D23) puts the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
+- Name lookup (D24) puts the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
 - The per-IP limit inherits D20's caveat that `X-Forwarded-For` can be spoofed, so nothing should rely on it as a security boundary.
 - In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
 - A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
@@ -375,10 +375,6 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 **Notes and limits:**
 - `audit_log` rows for claims carry a `household_id`, so any future view of the log must hide them until the reveal.
 - The new required setting must be in every environment before the first deploy that includes it, or the app fails at startup.
-
----
-
-## D23: Registry
 
 ### Name lookup (#79)
 
