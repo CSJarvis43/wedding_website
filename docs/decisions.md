@@ -395,6 +395,16 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - The browser clears the household's cached data on sign-out (and when a new link opens). **Every household query must use a `['household', ...]` key** (the header uses `['household', 'me']`), so one cancel + reset catches them all. Reset, not remove: removing drops the cache without telling mounted views, so a mounted page would keep showing the old household.
 - Remaining staleness: `/me` is cached for 5 minutes, so a sign-out or link change in another tab corrects itself on the next window focus after that, not instantly.
 
+### Admin item management (#77)
+
+**Decision:** Admins add, edit, reorder and remove items through `/api/admin/registry` (`GET`/`POST /items`, `PATCH`/`DELETE /items/{id}`, `PUT /order`), all behind the admin session, so every change is audited as `admin:<id>` (D15).
+- **Removing is a soft delete.** It sets `deleted_at` through the ORM object, so the claims stay (and an admin can still see what was claimed) and the audit log gets a row. A removed item is a 404 to every route here and can't be claimed. Re-seeding matches by name including removed items, so it never brings one back.
+- **Order is positions 0..n-1.** `registry.reorder()` takes every active item's id exactly once, locks the items, and rewrites `position` through the objects, only where it changed. A create appends at max + 1. The lock serializes reorder against reorder, edit and remove, not against a concurrent create: that lands at the end and may tie a position, and ties sort by id until the next reorder.
+- **One serializer builds every admin response:** `admin_items()` (one totals query, one marks query) calls `admin_item(item, claimed, admin_marks)`, which extends the shared `public_item`. `claimed` is the real count, never clamped, with `over_claimed` and the admin's own marks (claims with no household, which hold no PII). Its signature differs from the spec's sketch (`admin_item(item, claimed, admin_marks)`), so #82 adds the reveal-gated `claimers` list in these two functions and no route.
+- **Limits:** `desired` is 1 to `MAX_DESIRED` (1000) so a typo can't make a nine-digit gift count. `price_cents` fits the 32-bit column. `image_url` is a plain http(s) link until picture uploads (#73). Lowering `desired` below what's claimed is allowed and shows as over-claimed; claims are never changed.
+
+**Rejected:** A claimed counter or per-route serializers (#82 needs one place). A bulk `UPDATE` for reorder or remove (no audit rows).
+
 ---
 
 ## Still open
