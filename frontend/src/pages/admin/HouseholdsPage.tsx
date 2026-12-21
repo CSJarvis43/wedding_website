@@ -16,6 +16,9 @@ type HouseholdSummary = {
   has_address: boolean
 }
 
+const linkClass =
+  'inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
+
 const headerCell =
   'px-4 py-3 text-left text-xs font-medium tracking-caps text-sage-deep uppercase'
 
@@ -57,14 +60,18 @@ export function HouseholdsPage() {
         Households
       </SectionHeading>
 
-      <p className="mt-6">
-        <Link
-          to="/admin/import"
-          className="text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
-        >
-          Import guest list
-        </Link>
-      </p>
+      <ul className="mt-6 flex flex-wrap gap-x-6">
+        <li>
+          <Link to="/admin/import" className={linkClass}>
+            Import guest list
+          </Link>
+        </li>
+        <li>
+          <Link to="/admin/import/postable" className={linkClass}>
+            Import Postable addresses
+          </Link>
+        </li>
+      </ul>
 
       {logout.isError && (
         <p
