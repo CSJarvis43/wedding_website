@@ -395,6 +395,24 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - The browser clears the household's cached data on sign-out (and when a new link opens). **Every household query must use a `['household', ...]` key** (the header uses `['household', 'me']`), so one cancel + reset catches them all. Reset, not remove: removing drops the cache without telling mounted views, so a mounted page would keep showing the old household.
 - Remaining staleness: `/me` is cached for 5 minutes, so a sign-out or link change in another tab corrects itself on the next window focus after that, not instantly.
 
+### Claim and undo (#80)
+
+**Decision:** Three routes under `/api/household/registry/claims`, all behind the link cookie (401 without it):
+- `GET` lists the household's own claims (`id`, `item_id`, `quantity`, `created_at`, oldest first) with `hidden_for_admin`. Claims on items removed later stay in the list, and the frontend ignores them.
+- `POST {item_id, quantity}` claims units and returns `201 {claim, item}`, where `item` is the public shape with the new `claimed` total. An unknown or removed item is 404, asking for more than is left is 409 `Only N left`. The household comes from the cookie only, never from the body.
+- `DELETE /{claim_id}` undoes a claim with 204. Another household's claim, an admin's mark and a missing id are all the same 404, so the answer never reveals someone else's claim. Undo is allowed even after the item was removed. It takes no item lock: it only frees units, and the next claim sums again under its own lock.
+- **One transaction.** The claim is flushed, the response is built, and only then committed, so the item's row lock from `claim()` is held until the response matches what was locked. Errors commit nothing.
+- **Hidden for admins (R14 safeguard 1).** `admin_present(session, request)` is true when the browser also holds a valid admin session cookie. Then `GET` returns no claims with `hidden_for_admin: true`, and `POST` and `DELETE` are 403 ("Use Mark covered there instead"). An expired, unknown or malformed admin cookie counts as absent. It does not change the audit actor, so the household stays the actor. Order of checks: 401, then 422 for a bad body, then the admin 403.
+- **Never logged, never returned.** The routes add no logging, and no response includes a household id, because Render's logs are visible to admins. A test guards the logs.
+- Ids and quantities are strict integers from 1 to 2147483647 (a Postgres `integer`), so an absurd number is a 422, not a database error.
+
+**Rejected:** `admin_present(session, request)` as a plain function and not a dependency: T051 names that signature. A 403 for someone else's claim: it would confirm the claim exists.
+
+**Risks and limits:**
+- Two simultaneous undos of one claim can both find it. Harmless: SQLAlchemy warns, and the second audit row is at worst a duplicate.
+- The honor-system gap from R6 stays: anyone holding the link can claim as that household.
+- The admin cookie is `Path=/api`, so it reaches these routes. If that path changes, the admin tests stop proving the safeguard.
+
 ---
 
 ## Still open
