@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlmodel import Session
 
-from wedding.lookup import levenshtein, match_households
+from wedding.lookup import _first_name_matches, levenshtein, match_households
 from wedding.models import Guest, Household
 
 
@@ -164,3 +164,10 @@ def test_households_sharing_a_last_name_are_listed_by_id_once(session):
     second = add_household(session, "Second", [("Jane", "Doe")])
     assert ids(session, "Jane", "Doe") == [first, second]
     assert ids(session, "Jane", "Doe") == [first, second]
+
+
+@pytest.mark.parametrize("stored", [None, "", " ", "!"])
+def test_a_stored_name_that_cleans_to_nothing_never_matches_even_an_empty_typed_one(stored):
+    # match_households rejects an empty typed name first; this guards the helper on its own,
+    # since an empty typed name would otherwise equal an empty stored one.
+    assert _first_name_matches("", stored) is False
