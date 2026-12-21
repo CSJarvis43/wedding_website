@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RegistryItem, RegistryPage as Page } from '@/lib/registry'
+import { renderRoute } from '@/test/renderRoute'
 import { stubFetch } from '@/test/stubFetch'
+import { stubMatchMedia } from '@/test/stubMatchMedia'
 
 import { RegistryPage } from './RegistryPage'
 
@@ -245,5 +247,21 @@ describe('RegistryPage', () => {
     unmount()
 
     expect(FakeObserver.live()).toHaveLength(0)
+  })
+})
+
+describe('the /registry route', () => {
+  it('opens in the guest layout, with a Registry link in the header', async () => {
+    stubMatchMedia()
+    stubFetch({
+      '/api/household/me': () =>
+        Response.json({ detail: 'Open your personal link' }, { status: 401 }),
+      [PAGE_0]: ok(makePage(1, 2, null)),
+    })
+    renderRoute('/registry')
+
+    expect(await screen.findByText('Gift 1')).toBeInTheDocument()
+    const links = screen.getAllByRole('link', { name: 'Registry' })
+    expect(links[0]).toHaveAttribute('href', '/registry')
   })
 })
