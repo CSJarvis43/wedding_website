@@ -254,7 +254,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - **Uploads stay in memory.** The file is the raw request body, with only its type in the query (`?format=csv`; a filename in the URL would land in access logs), not multipart: Starlette spools multipart files over 1 MiB to a temporary file before any size check could run. The body is read from the stream and refused past 1 MB (413). Files are never written to disk or logged.
 - **Limits:** CSV (UTF-8, with or without a BOM) or XLSX (first sheet only, read with `openpyxl` in read-only mode), 1 MB, 1,000 data rows. An XLSX that would unzip past 20 MB is refused, and reading stops after 5,000 rows or 100 columns, blank ones included.
 - **Columns** match by header, ignoring case and order; other columns are ignored. Each import serves its own template (CSV and XLSX) with fake example rows.
-- **"Already there"** compares names with `clean_name()` (casefold, strip accents, keep only letters and digits), the same rule as the name lookup. Imports only add: they never change or remove an existing row, and a differing value (such as plus-ones) is shown as a note instead.
+- **"Already there"** compares names with `clean_name()` (casefold, strip accents, keep only letters and digits), the same rule as the name lookup. Imports only add: they never change or remove an existing row, and a differing value (such as plus-ones) is shown as a note instead. (D25 makes a deliberate exception for four fields.)
 - **Shared pieces** for the next import: `wedding/spreadsheets.py` (parsing and limits), `wedding/names.py`, and the preview → confirm shape in `wedding/imports_api.py`.
 
 **Why:** A preview catches a wrong file or a typo before it's on the site, and nothing needs to be undone. Sending the rows back instead of keeping the upload on the server means no stored guest data to clean up, and re-planning on confirm means a household added in between is skipped rather than duplicated. Adding only, by cleaned name, makes re-uploading an edited file safe.
@@ -395,6 +395,35 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - The browser clears the household's cached data on sign-out (and when a new link opens). **Every household query must use a `['household', ...]` key** (the header uses `['household', 'me']`), so one cancel + reset catches them all. Reset, not remove: removing drops the cache without telling mounted views, so a mounted page would keep showing the old household.
 - Remaining staleness: `/me` is cached for 5 minutes, so a sign-out or link change in another tab corrects itself on the next window focus after that, not instantly.
 
+### Public registry list (#78)
+
+`/registry` is open to everyone, signed in or not, and lists the couple's active gifts 10 at a time.
+
+- `GET /api/registry/items?offset&limit` (`limit` 1-50, default 10) is on the public router and reads no cookie and no household. Every item is built by the one serializer, `public_item`, which clamps `claimed` to `desired`, so claimers and over-claims can't leak. A test pins the exact key set.
+- Order is `(position, id)`, matching the partial index. The query asks for `limit + 1` rows to know whether another page exists (`next_offset` is `null` on the last), so there is no count query.
+- The page uses an infinite query with a "Show more" button as well as scroll loading: the button is the fallback for keyboards and browsers without `IntersectionObserver`. Offset paging can repeat an item if the list changes mid-scroll, so the page dedupes by id.
+- The query key is `['registry', 'items']` (`REGISTRY_ITEMS_KEY`), deliberately **not** under `['household', ...]`: it holds nothing per household, so sign-out must not clear it. After a claim or undo, #81 invalidates this key so the counts refresh.
+- Item pictures are lazy and decorative (`alt=""`, the name is beside them). A missing or broken picture shows a sage-wash "No picture" tile. Store links open in a new tab with `rel="noopener noreferrer"` and only render for http(s) URLs.
+- The card leaves a marked slot for the claim action (#81). "Registry" is in the guest header nav, and `/h/<token>/registry` opens a personal link and lands on `/registry`.
+
+### Claim and undo (#80)
+
+**Decision:** Three routes under `/api/household/registry/claims`, all behind the link cookie (401 without it):
+- `GET` lists the household's own claims (`id`, `item_id`, `quantity`, `created_at`, oldest first) with `hidden_for_admin`. Claims on items removed later stay in the list, and the frontend ignores them.
+- `POST {item_id, quantity}` claims units and returns `201 {claim, item}`, where `item` is the public shape with the new `claimed` total. An unknown or removed item is 404, asking for more than is left is 409 `Only N left`. The household comes from the cookie only, never from the body.
+- `DELETE /{claim_id}` undoes a claim with 204. Another household's claim, an admin's mark and a missing id are all the same 404, so the answer never reveals someone else's claim. Undo is allowed even after the item was removed. It takes no item lock: it only frees units, and the next claim sums again under its own lock.
+- **One transaction.** The claim is flushed, the response is built, and only then committed, so the item's row lock from `claim()` is held until the response matches what was locked. Errors commit nothing.
+- **Hidden for admins (R14 safeguard 1).** `admin_present(session, request)` is true when the browser also holds a valid admin session cookie. Then `GET` returns no claims with `hidden_for_admin: true`, and `POST` and `DELETE` are 403 ("Use Mark covered there instead"). An expired, unknown or malformed admin cookie counts as absent. It does not change the audit actor, so the household stays the actor. Order of checks: 401, then 422 for a bad body, then the admin 403.
+- **Never logged, never returned.** The routes add no logging, and no response includes a household id, because Render's logs are visible to admins. A test guards the logs.
+- Ids and quantities are strict integers from 1 to 2147483647 (a Postgres `integer`), so an absurd number is a 422, not a database error.
+
+**Rejected:** `admin_present(session, request)` as a plain function and not a dependency: T051 names that signature. A 403 for someone else's claim: it would confirm the claim exists.
+
+**Risks and limits:**
+- Two simultaneous undos of one claim can both find it. Harmless: SQLAlchemy warns, and the second audit row is at worst a duplicate.
+- The honor-system gap from R6 stays: anyone holding the link can claim as that household.
+- The admin cookie is `Path=/api`, so it reaches these routes. If that path changes, the admin tests stop proving the safeguard.
+
 ### Admin item management (#77)
 
 **Decision:** Admins add, edit, reorder and remove items through `/api/admin/registry` (`GET`/`POST /items`, `PATCH`/`DELETE /items/{id}`, `PUT /order`), all behind the admin session, so every change is audited as `admin:<id>` (D15).
@@ -404,6 +433,43 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - **Limits:** `desired` is 1 to `MAX_DESIRED` (1000) so a typo can't make a nine-digit gift count. `price_cents` fits the 32-bit column. `image_url` is a plain http(s) link until picture uploads (#73). Lowering `desired` below what's claimed is allowed and shows as over-claimed; claims are never changed.
 
 **Rejected:** A claimed counter or per-route serializers (#82 needs one place). A bulk `UPDATE` for reorder or remove (no audit rows).
+
+---
+
+## D25: Postable import: fill in existing households, with the admin's choice per value (2026-12-21)
+
+**Context:** Many households already gave their address to Postable, so they shouldn't be asked again, and the couple wants those guests' emails and phones (#44). D18's imports only add, but this one has to write into rows that exist.
+
+**Decision:** The Postable address book export (`.xlsx`, or `.csv`) is matched to existing households and fills in four fields: the household's address and `display_name`, and a guest's `email` and `phone`. It follows D18's upload, preview and confirm shape, in `wedding/postable_import.py` and `imports_api.py`, and adds one endpoint, `POST /api/admin/imports/postable/resolve`.
+- **Only mapped columns are read.** The parser is asked for 15 named columns (names, Names Together, the address cells, country, emails, phones). Everything else in the export (birthdays, children, pets, notes) never enters a row, a response, a log or the database, and tests prove it with sentinel values. The file is parsed in memory and never written to disk.
+- **Matching, in order, stopping at the first that finds anything** (names compared with `clean_name`, in Python over the active rows, D10): (1) each person's full name against active guests, where a hyphenated last name also matches on each part; (2) Names Together against a household's `display_name`, reading "&" and "+" as "and"; (3) last name only. Several households is never guessed at: `ambiguous` when one name fits several, `conflict` when the two people fit different households. Neither suggests a household. A last-name-only suggestion starts as skipped. When several rows suggest one household, all are flagged and only the first that would apply starts as applying. The preview says which kind of match it was.
+- **Within a household,** each person is matched to a guest by full name (a partner may have another last name). A person who isn't found, who fits two guests, or whose guest is already taken has no email or phone saved, and the row says so. No nickname or fuzzy matching.
+- **Existing values change only when the admin picks the new one.** A household with no address gets the proposed one. If it has a different one, the new one needs "use the new address". The same applies to each guest's email and phone, one by one, and to `display_name` ("use Postable's name"). A blank Postable cell never clears a stored value. A value equal to the stored one is skipped, so confirming again writes nothing.
+- **An invalid value drops only itself, not its row.** The address is judged as a whole (it is all or nothing), and each person's email and phone on their own. A bad phone doesn't block a good address. The preview marks the dropped parts and the browser leaves them out of the confirm.
+- **A cell over 1,000 characters is invalid, not an error.** It is blanked when the file is read (so it is never held, shown or logged) and its column is named in a flag. An over-long address cell drops the address, and an over-long email or phone drops just that value.
+- **Names Together is checked in the preview too.** One that fails the display-name rules (hidden characters, over 200 characters, no letter or digit) comes with its errors and can't be ticked; the row's other values still apply. Confirm still refuses a ticked name that fails.
+- **Cleaning before `AddressIn`:** a state name becomes its code (`US_STATE_NAMES` beside `US_STATE_CODES`, pinned to it by a test), an all-digit ZIP of 4 or fewer gets its leading zeros back (Excel stores `02134` as `2134`), and only US addresses are accepted (a blank country, United States, US or USA).
+- **`/resolve`** re-plans one row against a household the admin picked, so the existing address and guests shown come from the server, and the matching code lives in one place.
+- **Confirm** sends the reviewed rows, not the file: the household, the address to use, ticks for each replacement, the guests' ids and values, and Names Together only when "use Postable's name" is ticked. The server checks everything again from scratch (the same cleaning as the preview), refuses two rows for one household and a guest who isn't in the row's household, locks the households and guests, and writes through the ORM in one transaction, so the audit log (D15) records old and new values with actor `admin:<id>`. Any bad value is a 422 naming the row and field, never the value, and nothing is saved.
+- `address_submitted_at` is set to the import time by `apply_address`, because the table's CHECK requires it with an address. It also makes the household list show "has address". Nothing in the UI treats it as "the guest submitted it".
+- Nothing is created or deleted, and no guest name changes.
+
+**Why:** The couple reviews each household once and nothing is overwritten by accident. Judging every value on its own means one typo doesn't hide a good address. Re-validating on confirm means a stale or tampered request can't save what the preview would have refused.
+
+**Rejected:**
+- Editing D18 so imports can change rows: the add-only rule is right for the guest list, and this one needs its own, stricter rule.
+- Overwriting by default, or never overwriting: Postable's data is sometimes older than what the couple has, and sometimes newer.
+- Blocking a whole row on one invalid value (decided with the couple).
+- Guessing between several matching households.
+- Nickname and fuzzy matching: risks saving a contact on the wrong person. A person who isn't found loses their contacts and the row says so.
+- Shipping every household's guests and contacts in the preview so the browser can switch households: hundreds of households of personal data in one response. `/resolve` fetches one at a time.
+- Re-matching guests by name on confirm: the admin can't pick a different guest within a household, so the preview's guest ids are checked against the household instead.
+
+**Notes and limits:**
+- The column names come from the export's header row as described in #44. If a real export spells one differently, the constants in `postable_import.py` are the one place to fix. Only seven columns are required, so a variant doesn't reject the file for something unused.
+- A CSV re-saved by Excel in Windows-1252 is refused (D18's UTF-8 rule). The `.xlsx` is what Postable exports.
+- A numeric nine-digit ZIP+4 (`021341234`) isn't repaired and is flagged.
+- The row's other people (children, pets) are ignored.
 
 ---
 
