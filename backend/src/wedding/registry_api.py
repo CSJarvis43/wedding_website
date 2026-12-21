@@ -6,7 +6,7 @@ The routes arrive with later issues. The routers are mounted now so they have on
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StrictInt
 from sqlmodel import Session, select
 
@@ -84,7 +84,12 @@ def make_claim(
     The response is built before the commit, because `registry.claim` holds the item's row lock
     until then and a commit expires the objects.
     """
-    made = registry.claim(session, body.item_id, household.id, body.quantity)
+    try:
+        made = registry.claim(session, body.item_id, household.id, body.quantity)
+    except registry.ItemNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found") from None
+    except registry.NotEnoughLeft as short:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only {short.remaining} left") from None
     session.refresh(made)
     item = session.get(RegistryItem, body.item_id)
     result = {

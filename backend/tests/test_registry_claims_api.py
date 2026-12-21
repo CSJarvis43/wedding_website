@@ -181,3 +181,45 @@ def test_a_missing_field_is_422(client, households, body):
 def test_a_bad_body_without_a_cookie_is_401_first(client, households):
     # The household dependency raises before FastAPI reports the body's errors.
     assert client.post(CLAIMS, json={}).status_code == 401
+
+
+def test_an_unknown_item_is_404(client, households, engine):
+    response = post_claim(as_household(client), 999_999, 1)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Item not found"}
+    assert claim_rows(engine) == []
+
+
+def test_a_removed_item_is_404(client, households, engine):
+    with engine.begin() as conn:
+        removed = add_registry_item(conn, deleted_at="2027-01-01T00:00:00+00:00")
+
+    response = post_claim(as_household(client), removed, 1)
+
+    assert response.status_code == 404
+    assert claim_rows(engine) == []
+
+
+def test_asking_for_more_than_is_left_is_409_and_adds_nothing(client, households, engine, item):
+    with engine.begin() as conn:
+        add_registry_claim(conn, item, household_id=None, quantity=1)
+        add_registry_claim(conn, item, household_id=ROE_ID, quantity=1)
+
+    response = post_claim(as_household(client), item, 2)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Only 1 left"}
+    assert len(claim_rows(engine)) == 2
+    # Nothing is left wedged: the one remaining unit can still be claimed.
+    assert post_claim(client, item, 1).status_code == 201
+
+
+def test_a_fully_claimed_item_is_409_only_0_left(client, households, engine, item):
+    with engine.begin() as conn:
+        add_registry_claim(conn, item, household_id=ROE_ID, quantity=3)
+
+    response = post_claim(as_household(client), item, 1)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Only 0 left"}
