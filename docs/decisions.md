@@ -315,6 +315,30 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D22: Guest access: the link cookie holds the link token (2026-12-21)
+
+**Context:** A guest taps a personal link, `/h/<token>/<page>`, and should be recognized as their household with nothing to type, on every later request, until the couple resets the link (#66). #63's first idea was a signed cookie holding the household id.
+
+**Decision:** Opening the link posts the token to `POST /api/household/session`, which sets an `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api` cookie, `guest_link`, holding the household's `link_token` itself (400 days, renewed each time the link is opened). The dependency `require_household` looks the household up by that token on every request, and answers 401 if the cookie is missing, malformed, or matches no active household. It also records the household as the audit actor, `household:<id>` (D15).
+- **One token, many links.** A household has one token and each guest page has its own link, `/h/<token>/<page>`: `address` first, `rsvp` later. Every link signs the guest in the same way and then goes to its page, and only pages in a fixed list are followed (anything else goes to `/welcome`). Resetting the token breaks every link at once.
+- **The SPA owns `/h/*`** (D20 proxies only `/api/*`). `OpenLinkPage` posts the token in the body, so it stays out of access logs, then replaces its history entry. Both Blueprints send `Referrer-Policy: no-referrer` on `/h/*`, so nothing that page loads can leak the token in `Referer`. Link previews in iMessage or Slack run no JavaScript, so they never set a cookie.
+- **Failures are all one 404** (`Link not found`): unknown, malformed, over-long, or removed. They are logged with a short hash of the token, never the token, and counted per client IP (20 failures per 15 minutes, then 429, in memory like D17's).
+- Responses under `/api/household` are never cached.
+
+**Why:** The token is already the household's only credential, and it is already in the guest's text message, so a cookie holding it gives a thief of the cookie exactly what a signed cookie would: access until the link is reset. Reset also revokes it at once, since the old token no longer matches, with no fingerprint scheme. It needs no signing key, so there is none to rotate and nothing that logs every guest out, and no new table or write per visit.
+
+**Rejected:** A signed cookie carrying the household id and a token fingerprint: the same security with more code and a new secret. Server-side guest sessions like D17: a table write on every link open, bots included, for a "log out" that guests don't need.
+
+**Notes and limits:**
+- A link in a browser's history or the static host's request log still holds the token. That is unavoidable for a link, and the link itself is the credential. Replacing the history entry only keeps it out of the Back stack.
+- `SECRET_KEY` stays in `.env.example` but is reserved and unused, so nobody wires it in by mistake.
+- Name lookup (the RSVP epic) will put the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
+- The per-IP limit inherits D20's caveat that `X-Forwarded-For` can be spoofed, so nothing should rely on it as a security boundary.
+- In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
+- A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
+
+---
+
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
