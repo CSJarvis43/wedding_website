@@ -1,6 +1,6 @@
 import pytest
 
-from wedding.contacts import normalize_email
+from wedding.contacts import normalize_email, normalize_phone
 
 
 def test_an_email_is_trimmed_and_lowercased():
@@ -73,3 +73,58 @@ def test_an_email_error_never_contains_the_value(value):
         normalize_email(value)
 
     assert str(value) not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "(202) 555-0100",
+        "202.555.0100",
+        "202-555-0100",
+        "1-202-555-0100",
+        "+1 202 555 0100",
+        " +12025550100 ",
+    ],
+)
+def test_a_us_phone_is_stored_as_e164(value):
+    assert normalize_phone(value) == "+12025550100"
+
+
+def test_an_international_phone_is_stored_as_e164():
+    assert normalize_phone("+44 20 7946 0958") == "+442079460958"
+
+
+@pytest.mark.parametrize("blank", [None, "", "   "])
+def test_a_blank_phone_becomes_none(blank):
+    assert normalize_phone(blank) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "555-0100",
+        "12345",
+        "abc",
+        "+1 202 555 01",
+        "202-555-0100 x12",
+        "202-555-0100 ext. 12",
+        "202-555-\t0100",
+        "202-555-\u200b0100",
+        12025550100,
+        ["202-555-0100"],
+    ],
+)
+def test_an_invalid_phone_is_rejected(value):
+    with pytest.raises(ValueError):
+        normalize_phone(value)
+
+
+@pytest.mark.parametrize(
+    "value", ["555-0100", "202-555-0100 x12", "202-555-\u200b0100", 12025550100]
+)
+def test_a_phone_error_never_contains_the_value(value):
+    with pytest.raises(ValueError) as caught:
+        normalize_phone(value)
+
+    assert str(value) not in str(caught.value)
+    assert "555" not in str(caught.value)

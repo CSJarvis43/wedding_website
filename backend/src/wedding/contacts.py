@@ -9,9 +9,12 @@ import re
 import unicodedata
 from typing import Any
 
+import phonenumbers
+
 from wedding.names import has_hidden_characters
 
 MAX_EMAIL_LENGTH = 254
+DEFAULT_PHONE_REGION = "US"
 
 # One "@", a non-empty local part, and a domain with a dot and no spaces. Deliberately loose.
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -44,3 +47,23 @@ def normalize_email(value: Any) -> str | None:
     if not _EMAIL.fullmatch(text) or any(not label for label in domain.split(".")):
         raise ValueError("must be a valid email address")
     return text
+
+
+def normalize_phone(value: Any) -> str | None:
+    """The phone as E.164 (`+12025550100`), or None if blank. Raises ValueError if invalid.
+
+    A number without a country code is read as a US number. An extension is rejected, because
+    E.164 can't hold it and silently dropping it would lose information.
+    """
+    if value is None:
+        return None
+    text = _clean(value)
+    if not text:
+        return None
+    try:
+        number = phonenumbers.parse(text, DEFAULT_PHONE_REGION)
+    except phonenumbers.NumberParseException:
+        raise ValueError("must be a valid phone number") from None
+    if number.extension or not phonenumbers.is_valid_number(number):
+        raise ValueError("must be a valid phone number")
+    return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
