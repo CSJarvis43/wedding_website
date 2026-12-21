@@ -7,7 +7,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+)
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
@@ -118,6 +125,10 @@ class ItemPatch(BaseModel):
         return note or None
 
 
+class Order(BaseModel):
+    ids: list[StrictInt] = Field(max_length=1000)
+
+
 DbSession = Annotated[Session, Depends(get_session)]
 CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 Now = Annotated[datetime, Depends(get_now)]
@@ -205,4 +216,15 @@ def edit_item(item_id: int, body: ItemPatch, _admin: CurrentAdmin, session: DbSe
 def remove_item(item_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
     """Soft delete: the claims stay, and the audit log records the change (D15)."""
     active_item(session, item_id).deleted_at = datetime.now(UTC)
+    session.commit()
+
+
+@admin_router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
+def set_order(body: Order, _admin: CurrentAdmin, session: DbSession) -> None:
+    try:
+        registry.reorder(session, body.ids)
+    except registry.BadOrder:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The order must list every item exactly once."
+        ) from None
     session.commit()

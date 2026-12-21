@@ -500,3 +500,69 @@ def test_remove_requires_login(client, engine):
 
     assert client.delete(item_url(item_id)).status_code == 401
     assert stored(engine, item_id).deleted_at is None
+
+
+# Reorder
+
+ORDER = "/api/admin/registry/order"
+
+
+def listed_ids(client) -> list[int]:
+    return [item["id"] for item in client.get(ITEMS).json()["items"]]
+
+
+def test_reorder_sets_the_order(signed_in, engine, admin):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+    c = add_item(engine, "C", position=2)
+
+    response = signed_in.put(ORDER, json={"ids": [c, a, b]})
+
+    assert response.status_code == 204
+    assert listed_ids(signed_in) == [c, a, b]
+    assert {row.actor for row in audit_rows(engine, "registry_item", "update")} == {
+        f"admin:{admin.id}"
+    }
+
+
+def test_reorder_of_no_items_is_fine(signed_in):
+    assert signed_in.put(ORDER, json={"ids": []}).status_code == 204
+
+
+def test_reorder_requires_login(client, engine):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+
+    assert client.put(ORDER, json={"ids": [b, a]}).status_code == 401
+
+
+def test_reorder_must_list_every_active_item_once(signed_in, engine):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+    gone = add_item(engine, "Gone", position=2)
+    with Session(engine) as session:
+        session.get(RegistryItem, gone).deleted_at = datetime.now(UTC)
+        session.commit()
+
+    for ids in ([b], [b, a, 99999], [b, a, a], [b, a, gone], []):
+        response = signed_in.put(ORDER, json={"ids": ids})
+        assert response.status_code == 422, ids
+        assert response.json() == {"detail": "The order must list every item exactly once."}
+
+    assert listed_ids(signed_in) == [a, b]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"ids": ["3"]}, {"ids": [1.5]}, {"ids": "1,2"}, {}, {"ids": list(range(1, 1002))}],
+    ids=["string-id", "float-id", "not-a-list", "missing", "too-long"],
+)
+def test_reorder_rejects_a_malformed_body(signed_in, engine, body):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+
+    response = signed_in.put(ORDER, json=body)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert listed_ids(signed_in) == [a, b]
