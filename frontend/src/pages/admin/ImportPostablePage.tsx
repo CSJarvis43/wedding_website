@@ -1,5 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
-import { ArrowLeft, CircleAlert } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowLeft, ChevronDown, CircleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -8,9 +8,10 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { apiUpload } from '@/lib/api'
+import { apiGet, apiPost, apiUpload } from '@/lib/api'
 import {
   hasImportable,
+  initialChoice,
   initialReview,
   staticFlags,
   type AddressFields,
@@ -18,6 +19,7 @@ import {
   type MatchKind,
   type PersonView,
   type PostablePlan,
+  type RowPlan,
   type ReviewRow,
   type ValueView,
 } from '@/lib/postableReview'
@@ -26,6 +28,12 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 import { AdminLayout } from './AdminLayout'
 import { errorMessage, isUnauthorized, plural } from './importHelpers'
 import { Alert } from './importParts'
+
+type HouseholdSummary = {
+  id: number
+  display_name: string
+  guest_count: number
+}
 
 const MATCH_WORDS: Record<MatchKind, string> = {
   full_name: 'Matched by guest name',
@@ -123,9 +131,69 @@ function Person({ person }: { person: PersonView }) {
   )
 }
 
-function RowPanel({ item }: { item: ReviewRow }) {
+function HouseholdSelect({
+  id,
+  plan,
+  households,
+  disabled,
+  onChoose,
+}: {
+  id: string
+  plan: RowPlan
+  households: HouseholdSummary[]
+  disabled: boolean
+  onChoose: (householdId: number) => void
+}) {
+  const current = plan.household
+  const options =
+    current && !households.some((h) => h.id === current.id)
+      ? [{ id: current.id, display_name: current.display_name, guest_count: 0 }]
+      : []
+  return (
+    <div className="relative mt-1">
+      <select
+        id={id}
+        value={current ? String(current.id) : ''}
+        disabled={disabled}
+        onChange={(event) => onChoose(Number(event.target.value))}
+        className="h-11 w-full appearance-none border border-field-border bg-surface pr-10 pl-3 text-base text-ink disabled:opacity-60"
+      >
+        {!current && <option value="">Choose a household</option>}
+        {[...options, ...households].map((h) => (
+          <option key={h.id} value={h.id}>
+            {h.display_name}, {plural(h.guest_count, 'guest', 'guests')}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink"
+      />
+    </div>
+  )
+}
+
+function RowPanel({
+  item,
+  households,
+  onChange,
+}: {
+  item: ReviewRow
+  households: HouseholdSummary[]
+  onChange: (next: ReviewRow) => void
+}) {
   const { plan } = item
   const headingId = useId()
+  const selectId = useId()
+  const resolve = useMutation({
+    mutationFn: (householdId: number) =>
+      apiPost<RowPlan>('/api/admin/imports/postable/resolve', {
+        row: plan.source,
+        household_id: householdId,
+      }),
+    onSuccess: (next) => onChange({ plan: next, choice: initialChoice(next) }),
+  })
+  useLoginRedirect(resolve.error)
   const reasonId = useId()
   const importable = hasImportable(plan)
   const reason = plan.household
@@ -163,10 +231,29 @@ function RowPanel({ item }: { item: ReviewRow }) {
       <div className="mt-4 grid gap-6 border-t border-line pt-4 md:grid-cols-2">
         <div className="flex flex-col gap-4">
           <div>
-            <h3 className={labelClass}>Household</h3>
-            <p className="min-h-11 py-2 text-ink">
-              {plan.household?.display_name ?? 'None chosen'}
-            </p>
+            <Label htmlFor={selectId}>Household</Label>
+            <HouseholdSelect
+              id={selectId}
+              plan={plan}
+              households={households}
+              disabled={resolve.isPending}
+              onChoose={(id) => resolve.mutate(id)}
+            />
+            {resolve.isError && !isUnauthorized(resolve.error) && (
+              <p
+                role="alert"
+                className="mt-2 flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
+              >
+                <CircleAlert
+                  aria-hidden="true"
+                  className="mt-1 size-4 shrink-0"
+                />
+                {errorMessage(
+                  resolve.error,
+                  "Couldn't change the household. Try again.",
+                )}
+              </p>
+            )}
           </div>
           <div>
             <h3 className={labelClass}>Address</h3>
@@ -199,7 +286,9 @@ function RowPanel({ item }: { item: ReviewRow }) {
           checked={item.choice.apply}
           disabled={!importable}
           aria-describedby={importable ? undefined : reasonId}
-          onCheckedChange={() => {}}
+          onCheckedChange={(apply) =>
+            onChange({ ...item, choice: { ...item.choice, apply } })
+          }
         >
           Import this row
         </Checkbox>
@@ -239,6 +328,11 @@ export function ImportPostablePage() {
     onSuccess: (plan) => setRows(initialReview(plan)),
   })
   useLoginRedirect(preview.error)
+  const households = useQuery({
+    queryKey: ['admin', 'households'],
+    queryFn: () => apiGet<HouseholdSummary[]>('/api/admin/households'),
+  })
+  useLoginRedirect(households.error)
 
   return (
     <AdminLayout
@@ -314,7 +408,15 @@ export function ImportPostablePage() {
           <ul className="mt-6 flex flex-col gap-6">
             {rows.map((item) => (
               <li key={item.plan.row}>
-                <RowPanel item={item} />
+                <RowPanel
+                  item={item}
+                  households={households.data ?? []}
+                  onChange={(next) =>
+                    setRows((all) =>
+                      all.map((r) => (r.plan.row === next.plan.row ? next : r)),
+                    )
+                  }
+                />
               </li>
             ))}
           </ul>

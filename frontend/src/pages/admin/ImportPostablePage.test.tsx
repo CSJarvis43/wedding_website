@@ -112,6 +112,20 @@ const plans = [
 
 const plan = postablePlan(plans)
 
+const households = [
+  {
+    id: 7,
+    display_name: 'Jane & John Doe',
+    guest_count: 2,
+    has_address: false,
+  },
+  { id: 9, display_name: 'Richard Roe', guest_count: 1, has_address: false },
+  { id: 40, display_name: 'Ann Bad-Phone', guest_count: 1, has_address: true },
+  { id: 60, display_name: 'Lee Example', guest_count: 3, has_address: false },
+]
+const HOUSEHOLDS_URL = '/api/admin/households'
+const RESOLVE_URL = '/api/admin/imports/postable/resolve'
+
 function csvFile(name = 'postable.csv') {
   return new File(['First Name,Last Name\n'], name, { type: 'text/csv' })
 }
@@ -233,7 +247,11 @@ describe('ImportPostablePage: upload and preview', () => {
 
 describe('ImportPostablePage: rows', () => {
   async function renderPreview() {
-    stubFetch({ '/api/admin/me': me, [PREVIEW_URL]: () => Response.json(plan) })
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(plan),
+    })
     renderRoute('/admin/import/postable')
     await choose(csvFile())
     await screen.findByRole('list', { name: 'Summary' })
@@ -243,7 +261,9 @@ describe('ImportPostablePage: rows', () => {
     await renderPreview()
 
     const first = panel('Row 2 Jane and John Doe')
-    expect(within(first).getByText('Jane & John Doe')).toBeInTheDocument()
+    expect(
+      within(first).getByRole('combobox', { name: 'Household' }),
+    ).toHaveDisplayValue('Jane & John Doe, 2 guests')
     expect(within(first).getByText('123 Example St')).toBeInTheDocument()
     expect(within(first).getByText(/Berthoud, CO 80513/)).toBeInTheDocument()
     expect(within(first).getByText('jane@example.com')).toBeInTheDocument()
@@ -345,5 +365,146 @@ describe('ImportPostablePage: rows', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't preview the file. Try again.",
     )
+  })
+})
+
+describe('ImportPostablePage: changing or skipping a row', () => {
+  const resolved = rowPlan(7, {
+    names_together: 'Nobody Known',
+    match: {
+      kind: 'chosen',
+      household_id: 60,
+      candidates: [],
+      message: null,
+    },
+    household: { id: 60, display_name: 'Lee Example' },
+    address: {
+      proposed: {
+        line1: '123 Example St',
+        line2: '',
+        city: 'Berthoud',
+        state: 'CO',
+        zip: '80513',
+      },
+      existing: null,
+      same: false,
+      errors: [],
+    },
+    people: [
+      person({
+        first_name: 'Lee',
+        last_name: 'Example',
+        guest_id: null,
+        note: "Not found in this household. Their email and phone won't be saved",
+      }),
+    ],
+  })
+
+  async function open(handlers: Record<string, () => Response> = {}) {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(plan),
+      ...handlers,
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return { user, fetchMock }
+  }
+
+  it('lists every household, with "Choose a household" first when none is suggested', async () => {
+    await open()
+
+    const select = await within(panel('Row 7 Nobody Known')).findByRole(
+      'combobox',
+      { name: 'Household' },
+    )
+    await within(select).findByRole('option', { name: 'Lee Example, 3 guests' })
+    const options = within(select)
+      .getAllByRole('option')
+      .map((o) => o.textContent)
+    expect(options).toEqual([
+      'Choose a household',
+      'Jane & John Doe, 2 guests',
+      'Richard Roe, 1 guest',
+      'Ann Bad-Phone, 1 guest',
+      'Lee Example, 3 guests',
+    ])
+    expect(select).toHaveDisplayValue('Choose a household')
+    const suggested = within(panel('Row 2 Jane and John Doe')).getByRole(
+      'combobox',
+      { name: 'Household' },
+    )
+    expect(
+      within(suggested).queryByRole('option', { name: 'Choose a household' }),
+    ).toBeNull()
+  })
+
+  it('posts the row and the chosen household to resolve, then shows the new household', async () => {
+    const { user, fetchMock } = await open({
+      [RESOLVE_URL]: () => Response.json(resolved),
+    })
+    const row = panel('Row 7 Nobody Known')
+    const select = await within(row).findByRole('option', {
+      name: 'Lee Example, 3 guests',
+    })
+
+    await user.selectOptions(
+      within(row).getByRole('combobox', { name: 'Household' }),
+      select,
+    )
+
+    expect(
+      await within(row).findByText(/Not found in this household/),
+    ).toBeInTheDocument()
+    expect(
+      within(row).getByRole('combobox', { name: 'Household' }),
+    ).toHaveDisplayValue('Lee Example, 3 guests')
+    expect(within(row).getByText('Household chosen by you')).toBeInTheDocument()
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === RESOLVE_URL)!
+    expect(JSON.parse(init?.body as string)).toEqual({
+      row: plans[5].source,
+      household_id: 60,
+    })
+  })
+
+  it('keeps the old choice and says so when resolve fails', async () => {
+    const { user } = await open({
+      [RESOLVE_URL]: () =>
+        Response.json(
+          { detail: "That household wasn't found." },
+          { status: 404 },
+        ),
+    })
+    const row = panel('Row 2 Jane and John Doe')
+    await within(row).findByRole('option', { name: 'Richard Roe, 1 guest' })
+
+    await user.selectOptions(
+      within(row).getByRole('combobox', { name: 'Household' }),
+      'Richard Roe, 1 guest',
+    )
+
+    expect(await within(row).findByRole('alert')).toHaveTextContent(
+      "That household wasn't found.",
+    )
+    expect(
+      within(row).getByRole('combobox', { name: 'Household' }),
+    ).toHaveDisplayValue('Jane & John Doe, 2 guests')
+    expect(
+      within(row).getByRole('checkbox', { name: 'Import this row' }),
+    ).toBeChecked()
+  })
+
+  it('unticking "Import this row" skips it, and ticking brings it back', async () => {
+    const { user } = await open()
+    const box = within(panel('Row 2 Jane and John Doe')).getByRole('checkbox', {
+      name: 'Import this row',
+    })
+
+    await user.click(box)
+    expect(box).not.toBeChecked()
+    await user.click(box)
+    expect(box).toBeChecked()
   })
 })
