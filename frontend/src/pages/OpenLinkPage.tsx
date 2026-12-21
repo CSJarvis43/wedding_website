@@ -46,9 +46,11 @@ export function OpenLinkPage() {
   const queryClient = useQueryClient()
   const open = useMutation({
     mutationFn: () => openLink(token),
-    onSuccess: () => {
-      // A new link opened in the same browser must not show the previous household.
-      queryClient.removeQueries({ queryKey: ['household'] })
+    onSuccess: async () => {
+      // A new link opened in the same browser must not show the previous household. Cancel and
+      // reset, not remove, so an in-flight or mounted household query can't keep the old one.
+      await queryClient.cancelQueries({ queryKey: ['household'] })
+      await queryClient.resetQueries({ queryKey: ['household'] })
       const target =
         page !== undefined && GUEST_PAGES.includes(page)
           ? `/${page}`
