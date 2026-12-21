@@ -12,6 +12,8 @@ import { stubFetch } from '@/test/stubFetch'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
 
 const TOKEN = 'fake-token-000000000001'
+// The pages a link may open in the app itself. Tests add their own and put these back.
+const REAL_PAGES = [...GUEST_PAGES]
 const SESSION = '/api/household/session'
 const ME = '/api/household/me'
 
@@ -26,7 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
-  GUEST_PAGES.length = 0
+  GUEST_PAGES.splice(0, GUEST_PAGES.length, ...REAL_PAGES)
 })
 
 describe('OpenLinkPage', () => {
@@ -48,17 +50,36 @@ describe('OpenLinkPage', () => {
   })
 
   it('goes to a listed page from /h/<token>/<page>', async () => {
-    GUEST_PAGES.push('address')
+    GUEST_PAGES.push('test-page')
     stubFetch({ [SESSION]: opened })
+    const router = renderRoute(`/h/${TOKEN}/test-page`)
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/test-page'),
+    )
+  })
+
+  it('opens the address form from /h/<token>/address', async () => {
+    stubFetch({
+      [SESSION]: opened,
+      [ME]: () =>
+        Response.json({ display_name: 'The Doe Family', has_address: false }),
+    })
     const router = renderRoute(`/h/${TOKEN}/address`)
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/address'))
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Where should we send your invitation?',
+      }),
+    ).toBeInTheDocument()
   })
 
   it.each(['anything-else', '..%2Fadmin'])(
     'goes to /welcome for an unlisted page (%s)',
     async (page) => {
-      GUEST_PAGES.push('address')
+      GUEST_PAGES.push('test-page')
       stubFetch({ [SESSION]: opened, [ME]: notLoggedIn })
       const router = renderRoute(`/h/${TOKEN}/${page}`)
 
