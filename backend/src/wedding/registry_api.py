@@ -199,3 +199,10 @@ def edit_item(item_id: int, body: ItemPatch, _admin: CurrentAdmin, session: DbSe
         setattr(item, "quantity_desired" if field == "desired" else field, value)
     session.commit()
     return admin_items(session, [item])[0]
+
+
+@admin_router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_item(item_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
+    """Soft delete: the claims stay, and the audit log records the change (D15)."""
+    active_item(session, item_id).deleted_at = datetime.now(UTC)
+    session.commit()

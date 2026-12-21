@@ -449,3 +449,54 @@ def test_edit_of_a_missing_or_removed_item_is_404(signed_in, engine):
     for item_id in (9999, removed, 2**31, 0):
         response = signed_in.patch(item_url(item_id), json={"name": "x"})
         assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+# Remove
+
+
+def test_remove_hides_the_item_but_keeps_the_row_and_its_claims(signed_in, engine):
+    item_id = add_item(engine)
+    keep = add_item(engine, "Stand mixer", position=1)
+    add_claim(engine, item_id, None, 2)
+
+    response = signed_in.delete(item_url(item_id))
+
+    assert response.status_code == 204
+    assert [item["id"] for item in signed_in.get(ITEMS).json()["items"]] == [keep]
+    assert stored(engine, item_id).deleted_at is not None
+    with Session(engine) as session:
+        assert [c.quantity for c in session.exec(select(RegistryClaim))] == [2]
+
+
+def test_removed_items_cannot_be_claimed(signed_in, engine):
+    item_id = add_item(engine)
+    signed_in.delete(item_url(item_id))
+
+    with Session(engine) as session, pytest.raises(registry.ItemNotFound):
+        registry.claim(session, item_id, None, 1)
+
+
+def test_remove_is_audited_as_an_update_by_the_admin(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.delete(item_url(item_id))
+
+    [row] = audit_rows(engine, "registry_item", "update")
+    assert row.actor == f"admin:{admin.id}"
+    assert "deleted_at" in row.changes
+
+
+def test_removing_twice_or_a_missing_item_is_404(signed_in, engine):
+    item_id = add_item(engine)
+    assert signed_in.delete(item_url(item_id)).status_code == 204
+
+    for target in (item_id, 9999, 2**31):
+        response = signed_in.delete(item_url(target))
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+def test_remove_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.delete(item_url(item_id)).status_code == 401
+    assert stored(engine, item_id).deleted_at is None
