@@ -8,6 +8,10 @@ from wedding.models.us_states import US_STATE_CODES
 
 _STATE_LIST = ", ".join(f"'{code}'" for code in US_STATE_CODES)
 
+# 22+ URL-safe characters, which is what secrets.token_urlsafe(16) produces. The database CHECK
+# and the code that reads a token from a request both use it.
+LINK_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{22,}$"
+
 
 class Household(SQLModel, table=True):
     """The unit that is invited: one invitation, one RSVP, one address, one personal link."""
@@ -19,7 +23,7 @@ class Household(SQLModel, table=True):
         CheckConstraint("plus_one_allowance >= 0", name="plus_one_allowance_nonneg"),
         # The only credential on a guest's personal link: 22+ URL-safe characters, which is
         # what secrets.token_urlsafe(16) produces. Rejects empty or guessable values.
-        CheckConstraint("link_token ~ '^[A-Za-z0-9_-]{22,}$'", name="link_token_format"),
+        CheckConstraint(f"link_token ~ '{LINK_TOKEN_PATTERN}'", name="link_token_format"),
         # The address form requires every field but line 2, so a household holds a whole
         # address (with the time it was submitted) or none of it.
         CheckConstraint(
