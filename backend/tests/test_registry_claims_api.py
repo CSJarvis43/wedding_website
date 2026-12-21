@@ -2,13 +2,16 @@ from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from pg_helpers import add_registry_claim, add_registry_item
+from pg_helpers import add_admin_session, add_admin_user, add_registry_claim, add_registry_item
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
+from starlette.requests import Request
 
+from wedding.auth import hash_token
 from wedding.main import app
 from wedding.models import AuditLog, Household, RegistryClaim
 from wedding.registry import totals
+from wedding.registry_api import admin_present
 
 DOE_TOKEN = "fake-token-000000000001"
 ROE_TOKEN = "fake-token-000000000002"
@@ -302,3 +305,111 @@ def test_claims_on_a_removed_item_stay_in_the_list(client, households, engine):
     claims = as_household(client).get(CLAIMS).json()["claims"]
 
     assert [c["id"] for c in claims] == [mine]
+
+
+# Hidden for admins
+
+ADMIN_TOKEN = "fake-admin-token"
+ADMIN_REFUSAL = {
+    "detail": "You're signed in to the admin dashboard. Use Mark covered there instead."
+}
+
+
+def admin_cookie(conn, expires_at="2099-01-01T00:00:00+00:00") -> str:
+    """Insert an admin with a session, and return the cookie token that matches it."""
+    user = add_admin_user(conn)
+    add_admin_session(conn, user, id=hash_token(ADMIN_TOKEN), expires_at=expires_at)
+    return ADMIN_TOKEN
+
+
+def as_admin_too(client, engine, **kwargs):
+    with engine.begin() as conn:
+        client.cookies.set("admin_session", admin_cookie(conn, **kwargs), path="/api")
+    return client
+
+
+def test_an_admin_browser_sees_no_claims(client, households, engine, item):
+    with engine.begin() as conn:
+        add_registry_claim(conn, item, household_id=DOE_ID)
+    as_admin_too(as_household(client), engine)
+
+    response = client.get(CLAIMS)
+
+    assert response.status_code == 200
+    assert response.json() == {"claims": [], "hidden_for_admin": True}
+
+
+def test_an_admin_browser_cannot_claim(client, households, engine, item):
+    as_admin_too(as_household(client), engine)
+
+    response = post_claim(client, item, 1)
+
+    assert response.status_code == 403
+    assert response.json() == ADMIN_REFUSAL
+    assert claim_rows(engine) == []
+
+
+def test_an_admin_browser_cannot_undo(client, households, engine, item):
+    with engine.begin() as conn:
+        mine = add_registry_claim(conn, item, household_id=DOE_ID)
+    as_admin_too(as_household(client), engine)
+
+    response = undo(client, mine)
+
+    assert response.status_code == 403
+    assert response.json() == ADMIN_REFUSAL
+    assert [c.id for c in claim_rows(engine)] == [mine]
+
+
+def test_a_bad_body_from_an_admin_browser_is_422_before_403(client, households, engine, item):
+    as_admin_too(as_household(client), engine)
+
+    assert post_claim(client, item, 0).status_code == 422
+
+
+@pytest.mark.parametrize("cookie", ["expired", "unknown", "garbage"])
+def test_an_admin_cookie_that_is_not_valid_is_ignored(client, households, engine, item, cookie):
+    with engine.begin() as conn:
+        mine = add_registry_claim(conn, item, household_id=DOE_ID)
+    as_household(client)
+    if cookie == "expired":
+        as_admin_too(client, engine, expires_at="2000-01-01T00:00:00+00:00")
+    else:
+        client.cookies.set(
+            "admin_session", "not-a-session" if cookie == "unknown" else "!!", path="/api"
+        )
+
+    listed = client.get(CLAIMS).json()
+    assert listed["hidden_for_admin"] is False
+    assert [c["id"] for c in listed["claims"]] == [mine]
+    assert post_claim(client, item, 1).status_code == 201
+    assert undo(client, mine).status_code == 204
+
+
+def test_an_admin_cookie_alone_is_401_everywhere(client, households, engine, item):
+    as_admin_too(client, engine)
+
+    assert client.get(CLAIMS).status_code == 401
+    assert post_claim(client, item, 1).status_code == 401
+    assert undo(client, 1).status_code == 401
+
+
+def request_with_cookie(value=None) -> Request:
+    headers = [(b"cookie", f"admin_session={value}".encode())] if value else []
+    return Request({"type": "http", "headers": headers})
+
+
+def test_admin_present_is_true_only_for_a_live_admin_session(engine):
+    with engine.begin() as conn:
+        admin_cookie(conn)
+    with Session(engine) as session:
+        assert admin_present(session, request_with_cookie(ADMIN_TOKEN)) is True
+        assert admin_present(session, request_with_cookie("not-a-session")) is False
+        assert admin_present(session, request_with_cookie()) is False
+
+
+def test_admin_present_is_false_for_an_expired_session(engine):
+    with engine.begin() as conn:
+        admin_cookie(conn, expires_at="2000-01-01T00:00:00+00:00")
+    with Session(engine) as session:
+        assert admin_present(session, request_with_cookie(ADMIN_TOKEN)) is False
