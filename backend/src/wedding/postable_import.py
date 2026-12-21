@@ -18,7 +18,7 @@ from wedding.contacts import ContactIn, apply_contact
 from wedding.guest_import import lock_imports
 from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_NAMES
-from wedding.names import clean_name
+from wedding.names import clean_name, has_hidden_characters
 from wedding.spreadsheets import Row, parse_spreadsheet
 
 # The only columns read from the export. Nothing else is requested, so nothing else is kept.
@@ -678,12 +678,50 @@ def _check_row(row: ConfirmRow, problems: list[str]) -> _Checked:
         check = check_address(row.address)
         address = check.address
         problems.extend(_problem(row.row, f"address {e.field} {e.message}") for e in check.errors)
+    if row.use_postable_name:
+        problems.extend(_problem(row.row, f"name {m}") for m in _name_errors(row.names_together))
     contacts = []
     for person in row.people:
         check = check_contact(person.email or "", person.phone or "")
         problems.extend(_problem(row.row, f"{e.field} {e.message}") for e in check.errors)
         contacts.append((person, check))
     return _Checked(row, address, contacts)
+
+
+MAX_NAME_LENGTH = 200
+
+
+def _name_errors(names_together: str) -> list[str]:
+    name = names_together.strip()
+    if not name:
+        return ["is required"]
+    if len(name) > MAX_NAME_LENGTH:
+        return [f"must be at most {MAX_NAME_LENGTH} characters"]
+    if has_hidden_characters(name):
+        return ["contains characters that aren't allowed"]
+    if not clean_name(name):
+        return ["needs a letter or number"]
+    return []
+
+
+def _check_repeats(rows: list[ConfirmRow]) -> list[str]:
+    """Rows for one household, and guests listed twice, are for the admin to sort out."""
+    problems: list[str] = []
+    first_for_household: dict[int, int] = {}
+    seen_guests: set[int] = set()
+    for row in rows:
+        if row.household_id in first_for_household:
+            problems.append(
+                f"Rows {first_for_household[row.household_id]} and {row.row} "
+                "are for the same household."
+            )
+        else:
+            first_for_household[row.household_id] = row.row
+        for person in row.people:
+            if person.guest_id in seen_guests:
+                problems.append(_problem(row.row, "guest is listed more than once."))
+            seen_guests.add(person.guest_id)
+    return problems
 
 
 def _same_address(household: Household, address: AddressIn) -> bool:
@@ -715,6 +753,7 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
     lock_imports(session)
     problems: list[str] = []
     checked = [_check_row(row, problems) for row in rows]
+    problems.extend(_check_repeats(rows))
     if problems:
         raise ImportRejected(_join_problems(problems))
 
@@ -737,6 +776,19 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
             .with_for_update()
         )
     }
+
+    for row in rows:
+        if row.household_id not in households:
+            problems.append(_problem(row.row, "household wasn't found."))
+            continue
+        for person in row.people:
+            guest = guests.get(person.guest_id)
+            if guest is None:
+                problems.append(_problem(row.row, "guest wasn't found."))
+            elif guest.household_id != row.household_id:
+                problems.append(_problem(row.row, "guest isn't in that household."))
+    if problems:
+        raise ImportRejected(_join_problems(problems))
 
     result = {"addresses_saved": 0, "names_changed": 0, "contacts_saved": 0, "rows_applied": 0}
     for item in checked:

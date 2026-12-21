@@ -15,6 +15,7 @@ from test_postable_import import (
     postable_row,
 )
 
+from wedding import postable_import
 from wedding.addresses import AddressIn, apply_address
 from wedding.auth import hash_token
 from wedding.main import app
@@ -561,3 +562,169 @@ def test_confirming_the_same_rows_again_changes_nothing(admin_client, engine):
         "rows_applied": 0,
     }
     assert len(audit_rows(engine)) == audit_before
+
+
+# Confirm re-checks everything and is all or nothing
+
+
+def test_a_row_without_an_address_saves_the_email_and_leaves_the_address(admin_client, engine):
+    home = seed_household(engine)
+    jane = guest_ids(engine, home)["Jane"]
+
+    response = confirm(
+        admin_client, confirm_row(home, address=None, people=[person(jane, "jane@example.com")])
+    )
+
+    assert response.status_code == 200
+    assert load(engine, Household, home).address_line1 is None
+    assert load(engine, Guest, jane).email == "jane@example.com"
+
+
+def rejected_cases(engine):
+    """Name -> (rows to send, text the message must contain, a value it must not contain)."""
+    good = seed_household(engine, "Good Home")
+    home = seed_household(engine, "The Does", [("Jane", "Doe")])
+    other = seed_household(engine, "Other", [("John", "Smith")])
+    gone = seed_household(engine, "Gone", deleted=True)
+    jane = guest_ids(engine, home)["Jane"]
+    john = guest_ids(engine, other)["John"]
+    removed_guest = guest_ids(engine, seed_household(engine, "Third", [("Zed", "Zee")]))["Zed"]
+    update(engine, Guest, removed_guest, deleted_at=datetime.now(UTC))
+
+    def bad_address(**cells):
+        return [confirm_row(home, n=3, address={**ADDRESS, **cells})]
+
+    return good, {
+        "same-household": ([confirm_row(home, n=3), confirm_row(home, n=4)], "Rows 3 and 4", ""),
+        "non-us-country": (bad_address(country="SECRETLAND"), "Row 3: address country", "SECRET"),
+        "unknown-state": (bad_address(state="SECRETLAND"), "Row 3: address state", "SECRET"),
+        "bad-zip": (bad_address(zip="ZZSECRET"), "Row 3: address zip", "ZZSECRET"),
+        "bad-email": (
+            [confirm_row(home, n=3, people=[person(jane, "secret-bad")])],
+            "Row 3: email",
+            "secret-bad",
+        ),
+        "bad-phone": (
+            [confirm_row(home, n=3, people=[person(jane, None, "999-SECRET")])],
+            "Row 3: phone",
+            "999-SECRET",
+        ),
+        "guest-of-another-household": (
+            [confirm_row(home, n=3, people=[person(john, "john@example.com")])],
+            "Row 3: guest",
+            "john@example.com",
+        ),
+        "removed-guest": (
+            [confirm_row(home, n=3, people=[person(removed_guest, "zed@example.com")])],
+            "Row 3: guest",
+            "zed@example.com",
+        ),
+        "removed-household": ([confirm_row(gone, n=3)], "Row 3: household", ""),
+        "unknown-household": ([confirm_row(999_999, n=3)], "Row 3: household", ""),
+        "blank-name": (
+            [confirm_row(home, n=3, use_postable_name=True, names_together="  ")],
+            "Row 3: name",
+            "",
+        ),
+        "hidden-name": (
+            [confirm_row(home, n=3, use_postable_name=True, names_together="Jane\u200bSECRET")],
+            "Row 3: name",
+            "SECRET",
+        ),
+        "long-name": (
+            [confirm_row(home, n=3, use_postable_name=True, names_together="SECRET" * 40)],
+            "Row 3: name",
+            "SECRET",
+        ),
+        "same-guest-twice": (
+            [confirm_row(home, n=3, people=[person(jane, "a@example.com"), person(jane)])],
+            "Row 3: guest",
+            "a@example.com",
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "same-household",
+        "non-us-country",
+        "unknown-state",
+        "bad-zip",
+        "bad-email",
+        "bad-phone",
+        "guest-of-another-household",
+        "removed-guest",
+        "removed-household",
+        "unknown-household",
+        "blank-name",
+        "hidden-name",
+        "long-name",
+        "same-guest-twice",
+    ],
+)
+def test_a_bad_row_is_422_and_saves_nothing_even_from_the_valid_rows(
+    admin_client, engine, caplog, case
+):
+    good, cases = rejected_cases(engine)
+    rows, expected, secret = cases[case]
+    valid = confirm_row(good, n=2)
+    before = (counts(engine), load(engine, Household, good).address_line1)
+
+    with caplog.at_level(logging.DEBUG):
+        response = confirm(admin_client, valid, *rows)
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail.startswith("Nothing was imported.")
+    assert expected in detail
+    assert "Row 2" not in detail
+    if secret:
+        assert secret not in response.text
+        assert secret not in caplog.text
+    assert (counts(engine), load(engine, Household, good).address_line1) == before
+    assert before[1] is None
+
+
+def test_more_than_1000_rows_is_422_and_saves_nothing(admin_client, engine):
+    home = seed_household(engine)
+
+    response = confirm(admin_client, *([confirm_row(home)] * (MAX_ROWS + 1)))
+
+    assert response.status_code == 422
+    assert load(engine, Household, home).address_line1 is None
+
+
+def test_a_failure_midway_rolls_everything_back(admin_client, engine, monkeypatch):
+    home = seed_household(engine, "Doe and Smith", [("Jane", "Doe"), ("John", "Smith")])
+    ids = guest_ids(engine, home)
+    real = postable_import.apply_contact
+    calls = []
+
+    def flaky(guest, contact):
+        calls.append(guest.id)
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        real(guest, contact)
+
+    monkeypatch.setattr(postable_import, "apply_contact", flaky)
+    client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    client.cookies.set("admin_session", admin_client.cookies["admin_session"])
+    before = counts(engine)
+
+    response = confirm(
+        client,
+        confirm_row(
+            home,
+            people=[
+                person(ids["Jane"], "jane@example.com"),
+                person(ids["John"], "john@example.com"),
+            ],
+        ),
+    )
+
+    assert response.status_code == 500
+    assert len(calls) == 2
+    assert load(engine, Household, home).address_line1 is None
+    assert load(engine, Guest, ids["Jane"]).email is None
+    assert counts(engine) == before
