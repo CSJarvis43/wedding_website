@@ -217,7 +217,7 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 There are two ways in, and both lead to the same place:
 
 1. **The personal link or QR** carries the household's `link_token`. The couple copies it from the dashboard and sends it by hand, and can print the QR on invitations.
-2. **Name lookup**, for guests who only have the paper invitation.
+2. **Name lookup**, for guests who only have the paper invitation. It sets the same cookie as the link, so it grants the same access (see D24). It allows 10 attempts per 15 minutes per visitor IP, and every attempt counts.
 
 Either way, the backend sets a cookie that holds the household's `link_token` (D22), and looks the household up by it on every request. No table is involved. The address form, the RSVP form, the gallery, and uploads all require that cookie. Resetting the token ends every old cookie at once.
 
@@ -233,17 +233,19 @@ Either way, the backend sets a cookie that holds the household's `link_token` (D
 Matching happens in Python over the active guest list. A few hundred rows makes this instant. The schema needs no extra columns and Postgres needs no extensions.
 
 1. **Clean up** both the typed names and the stored ones: casefold, strip accents (é → e), and drop punctuation and spaces. `O'Brien`, `obrien`, and `O Brien` all become `obrien`.
-2. **Last name:** must equal the cleaned `last_name` of an active guest who isn't `added_by_household`, or one part of a hyphenated last name. "Smith" and "Smith-Jones" both find "Smith-Jones".
+2. **Last name:** must equal the cleaned `last_name` of an active guest who isn't `added_by_household`, or one part of a hyphenated last name. "Smith" and "Smith-Jones" both find "Smith-Jones". The typed last name is never split on hyphens, so typing "Jones-Brown" does not find "Smith-Jones".
 3. **First name:** for those guests, it must match the cleaned `first_name` or `nickname` in one of these ways:
    - exactly
    - as a prefix of at least 3 letters ("Rob" → Robert)
-   - within a small edit distance: 1 for names up to 5 letters, 2 for longer ones ("Jonh" → John)
+   - within a small edit distance: 1 for names up to 5 letters, 2 for longer ones ("Jonh" → John). The length is the stored name's, and the typed name needs at least 2 letters.
+
+   A stored first name or nickname that is blank, missing or only punctuation is skipped.
 4. **Result:**
    - One matching household: the household is recognized.
    - Several: the guest picks theirs from that list. The backend accepts only a household that was in the match.
    - None: the page asks the guest to contact the couple.
 
-Both name fields are required, and lookups are rate-limited per visitor. Nothing is shown until both names match, so typing a surname alone never lists guests.
+Both name fields are required, and lookups are rate-limited to 10 attempts per 15 minutes per visitor IP. Nothing is shown until both names match, so typing a surname alone never lists guests.
 
 ## Rules the database enforces on answers
 
