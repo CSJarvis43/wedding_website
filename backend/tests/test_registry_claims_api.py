@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 
 import pytest
@@ -413,3 +414,27 @@ def test_admin_present_is_false_for_an_expired_session(engine):
         admin_cookie(conn, expires_at="2000-01-01T00:00:00+00:00")
     with Session(engine) as session:
         assert admin_present(session, request_with_cookie(ADMIN_TOKEN)) is False
+
+
+# Logging
+
+
+def test_no_log_line_carries_a_household_id_or_link_token(client, households, engine, item, caplog):
+    caplog.set_level(logging.DEBUG, logger="wedding")
+    as_household(client)
+    with engine.begin() as conn:
+        mine = add_registry_claim(conn, item, household_id=DOE_ID)
+
+    client.get(CLAIMS)
+    post_claim(client, item, 1)  # 201
+    post_claim(client, 999_999, 1)  # 404
+    post_claim(client, item, 3)  # 409
+    post_claim(client, item, 0)  # 422
+    undo(client, mine)  # 204
+    undo(client, mine)  # 404
+    as_admin_too(client, engine)
+    post_claim(client, item, 1)  # 403
+
+    haystack = caplog.text + " ".join(r.getMessage() for r in caplog.records)
+    assert str(DOE_ID) not in haystack
+    assert DOE_TOKEN not in haystack
