@@ -947,6 +947,25 @@ def test_a_removed_guest_is_not_matched_in_the_chosen_household(session):
     assert plan(session, full_row(), home.id).people[0].guest_id is None
 
 
+def test_a_good_names_together_has_no_errors(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    assert plan(session, full_row(together="Jane and John")).display_name.errors == []
+
+
+@pytest.mark.parametrize("together", ["Jane\u200bDoe", "Doe" * 100, "&&&"])
+def test_an_invalid_names_together_is_shown_with_errors_and_the_rest_still_applies(
+    session, together
+):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    result = plan(session, full_row(together=together))
+
+    assert result.display_name.errors
+    assert result.default_action == "apply"
+    assert result.address.errors == []
+
+
 def test_the_plan_echoes_only_the_mapped_source(session):
     add_household(session, "The Does", [("Jane", "Doe")])
 

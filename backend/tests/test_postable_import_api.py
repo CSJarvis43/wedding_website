@@ -216,6 +216,18 @@ def test_an_oversized_confirm_value_is_422_and_never_echoed(admin_client, engine
     assert counts(engine) == before
 
 
+def test_a_ticked_invalid_name_is_still_a_422_on_confirm(admin_client, engine):
+    home = seed_household(engine)
+    before = counts(engine)
+
+    response = confirm(
+        admin_client, confirm_row(home, use_postable_name=True, names_together="Jane\u200bDoe")
+    )
+
+    assert response.status_code == 422
+    assert counts(engine) == before
+
+
 def test_the_preview_saves_nothing_and_writes_no_file(admin_client, engine, monkeypatch, tmp_path):
     seed_household(engine)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))

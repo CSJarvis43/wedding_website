@@ -432,6 +432,9 @@ class HouseholdRef(BaseModel):
 class NameView(BaseModel):
     postable: str
     differs: bool
+    # Why Names Together can't be used as the display name (messages only, never the value).
+    # When non-empty it must not be offered: confirm refuses a ticked name that has errors.
+    errors: list[str] = []
 
 
 class AddressView(BaseModel):
@@ -640,6 +643,7 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
             differs=bool(row.names_together)
             and household is not None
             and row.names_together.strip() != household.display_name,
+            errors=_name_errors(row.names_together) if row.names_together.strip() else [],
         ),
         address=address,
         people=people,
