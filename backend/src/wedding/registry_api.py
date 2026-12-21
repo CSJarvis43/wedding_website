@@ -6,7 +6,9 @@ The routes arrive with later issues. The routers are mounted now so they have on
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
+from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from wedding import registry
@@ -58,6 +60,47 @@ def admin_item(item: RegistryItem, claimed: int, admin_marks: list[RegistryClaim
     }
 
 
+MAX_DESIRED = 1000  # a typo can't make a nine-digit gift count
+MAX_INT = 2**31 - 1  # price and ids are 32-bit columns, so more would be a 500, not a 422/404
+
+
+def _no_nul(value: str) -> str:
+    if "\x00" in value:  # Postgres refuses NUL in text, which would be a 500
+        raise ValueError("Must not contain a NUL character")
+    return value
+
+
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(_no_nul),
+]
+Note = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=1000), AfterValidator(_no_nul)
+]
+Url = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^https?://", max_length=2000),
+    AfterValidator(_no_nul),
+]
+Price = Annotated[int, Field(ge=0, le=MAX_INT)]
+Desired = Annotated[int, Field(ge=1, le=MAX_DESIRED)]
+
+
+class ItemCreate(BaseModel):
+    name: Name
+    note: Note | None = None
+    price_cents: Price | None = None
+    store_url: Url
+    image_url: Url | None = None
+    desired: Desired
+
+    @field_validator("note")
+    @classmethod
+    def blank_note_is_none(cls, note: str | None) -> str | None:
+        return note or None
+
+
 DbSession = Annotated[Session, Depends(get_session)]
 CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 Now = Annotated[datetime, Depends(get_now)]
@@ -96,3 +139,22 @@ def list_items(_admin: CurrentAdmin, session: DbSession, now: Now) -> dict:
         "reveal_at": reveal_at,
         "items": admin_items(session, active_items(session)),
     }
+
+
+@admin_router.post("/items", status_code=status.HTTP_201_CREATED)
+def create_item(body: ItemCreate, _admin: CurrentAdmin, session: DbSession) -> dict:
+    last = session.exec(
+        select(func.max(RegistryItem.position)).where(col(RegistryItem.deleted_at).is_(None))
+    ).one()
+    item = RegistryItem(
+        name=body.name,
+        note=body.note,
+        price_cents=body.price_cents,
+        store_url=body.store_url,
+        image_url=body.image_url,
+        quantity_desired=body.desired,
+        position=0 if last is None else last + 1,
+    )
+    session.add(item)
+    session.commit()
+    return admin_items(session, [item])[0]

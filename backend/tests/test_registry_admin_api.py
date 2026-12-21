@@ -5,13 +5,13 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from wedding import registry
 from wedding.auth import hash_password, login_limiter
 from wedding.main import app
-from wedding.models import AdminUser, RegistryClaim, RegistryItem
-from wedding.registry_api import admin_item, get_now, public_item
+from wedding.models import AdminUser, AuditLog, RegistryClaim, RegistryItem
+from wedding.registry_api import MAX_DESIRED, admin_item, get_now, public_item
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
@@ -200,3 +200,123 @@ def test_list_has_no_claimers_even_after_the_reveal(signed_in, engine):
 
     assert body["revealed"] is True
     assert "claimers" not in body["items"][0]
+
+
+# Create
+
+VALID = {"name": "Dutch oven", "store_url": "https://store.example.com/dutch-oven", "desired": 4}
+
+
+def stored_items(engine) -> list[RegistryItem]:
+    with Session(engine) as session:
+        return list(session.exec(select(RegistryItem).order_by(RegistryItem.id)))
+
+
+def audit_rows(engine, table, action=None) -> list[AuditLog]:
+    with Session(engine) as session:
+        query = select(AuditLog).where(AuditLog.table_name == table).order_by(AuditLog.id)
+        if action:
+            query = query.where(AuditLog.action == action)
+        return list(session.exec(query))
+
+
+def test_create_requires_login(client, engine):
+    assert client.post(ITEMS, json=VALID).status_code == 401
+    assert stored_items(engine) == []
+
+
+def test_create_returns_the_new_item(signed_in):
+    response = signed_in.post(ITEMS, json=VALID)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["name"] == "Dutch oven"
+    assert (body["desired"], body["claimed"], body["over_claimed"], body["position"]) == (
+        4,
+        0,
+        False,
+        0,
+    )
+    assert body["admin_marks"] == []
+    assert [item["id"] for item in signed_in.get(ITEMS).json()["items"]] == [body["id"]]
+
+
+def test_each_new_item_goes_after_the_last(signed_in, engine):
+    first = signed_in.post(ITEMS, json=VALID).json()
+    second = signed_in.post(ITEMS, json=VALID).json()
+    assert (first["position"], second["position"]) == (0, 1)
+
+    with Session(engine) as session:
+        session.get(RegistryItem, second["id"]).deleted_at = datetime.now(UTC)
+        session.commit()
+    third = signed_in.post(ITEMS, json=VALID).json()
+
+    assert third["position"] == 1
+
+
+def test_create_strips_the_name_and_turns_a_blank_note_into_null(signed_in, engine):
+    signed_in.post(ITEMS, json=VALID | {"name": "  Dutch oven ", "note": "  "})
+
+    [item] = stored_items(engine)
+    assert (item.name, item.note) == ("Dutch oven", None)
+
+
+def test_create_keeps_the_optional_fields(signed_in, engine):
+    body = VALID | {
+        "note": "Any colour",
+        "price_cents": 35000,
+        "image_url": "https://img.example.com/oven.jpg",
+    }
+    signed_in.post(ITEMS, json=body)
+
+    [item] = stored_items(engine)
+    assert (item.note, item.price_cents, item.image_url) == (
+        "Any colour",
+        35000,
+        "https://img.example.com/oven.jpg",
+    )
+
+
+def test_create_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    signed_in.post(ITEMS, json=VALID)
+
+    [row] = audit_rows(engine, "registry_item", "insert")
+    assert row.actor == f"admin:{admin.id}"
+
+
+BAD_ITEMS = [
+    {"name": ""},
+    {"name": "   "},
+    {"name": "x" * 201},
+    {"name": "bad\x00name"},
+    {"note": "x" * 1001},
+    {"note": "bad\x00note"},
+    {"store_url": "ftp://x"},
+    {"store_url": "javascript:alert(1)"},
+    {"store_url": "https://store.example.com/" + "x" * 2000},
+    {"store_url": "https://store.example.com/\x00"},
+    {"store_url": None},
+    {"image_url": "javascript:alert(1)"},
+    {"image_url": "https://img.example.com/\x00"},
+    {"desired": 0},
+    {"desired": -1},
+    {"desired": MAX_DESIRED + 1},
+    {"desired": 1.5},
+    {"price_cents": -1},
+    {"price_cents": 2**31},
+]
+
+
+@pytest.mark.parametrize("change", BAD_ITEMS, ids=lambda change: str(change)[:40])
+def test_create_rejects_bad_values_without_echoing_them(signed_in, engine, change):
+    response = signed_in.post(ITEMS, json=VALID | change)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert stored_items(engine) == []
+
+
+def test_create_needs_a_store_url(signed_in):
+    body = {key: value for key, value in VALID.items() if key != "store_url"}
+
+    assert signed_in.post(ITEMS, json=body).status_code == 422
