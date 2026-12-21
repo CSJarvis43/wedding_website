@@ -728,3 +728,18 @@ def test_a_failure_midway_rolls_everything_back(admin_client, engine, monkeypatc
     assert load(engine, Household, home).address_line1 is None
     assert load(engine, Guest, ids["Jane"]).email is None
     assert counts(engine) == before
+
+
+@pytest.mark.parametrize("big", [2**31, 10**15])
+def test_an_id_too_big_for_the_database_is_422_not_a_crash(admin_client, engine, big):
+    home = seed_household(engine)
+    client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    client.cookies.set("admin_session", admin_client.cookies["admin_session"])
+    source = source_of(admin_client)
+
+    as_household = confirm(client, confirm_row(big))
+    as_guest = confirm(client, confirm_row(home, people=[person(big, "a@example.com")]))
+    resolved = client.post(RESOLVE, json={"row": source, "household_id": big})
+
+    assert as_household.status_code == as_guest.status_code == 422
+    assert resolved.status_code in (404, 422)

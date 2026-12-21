@@ -185,7 +185,7 @@ def preview_postable_import(
 
 class ResolveRequest(BaseModel):
     row: SourceRow
-    household_id: int
+    household_id: int = Field(ge=1, le=2**31 - 1)
 
 
 @router.post("/postable/resolve")

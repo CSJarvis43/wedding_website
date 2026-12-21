@@ -42,6 +42,9 @@ OPTIONAL_COLUMNS = (
     "Partner/Spouse Phone Number",
 )
 
+# Ids are 32-bit integers in the database. A bigger one is a bad request, not a missing row.
+_ID = Field(ge=1, le=2**31 - 1)
+
 # A loose bound on request size; the real limits are AddressIn's and ContactIn's.
 _LOOSE = 1000
 
@@ -630,7 +633,7 @@ def plan_postable(session: Session, rows: list[SourceRow]) -> PostablePlan:
 
 
 class ConfirmPerson(BaseModel):
-    guest_id: int
+    guest_id: int = _ID
     email: str | None = Field(default=None, max_length=_LOOSE)
     phone: str | None = Field(default=None, max_length=_LOOSE)
     use_new_email: bool = False
@@ -641,8 +644,8 @@ class ConfirmRow(BaseModel):
     """What the admin reviewed for one row. Not the file: no names except Names Together, and
     only when "use Postable's name" is ticked."""
 
-    row: int
-    household_id: int
+    row: int = Field(ge=0, le=2**31 - 1)
+    household_id: int = _ID
     address: SourceAddress | None = None
     use_new_address: bool = False
     use_postable_name: bool = False
