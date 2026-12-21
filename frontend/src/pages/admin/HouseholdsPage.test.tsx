@@ -44,6 +44,26 @@ describe('HouseholdsPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('links each household name to its page', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () =>
+        Response.json([
+          {
+            id: 7,
+            display_name: 'Jane Doe & John Doe',
+            guest_count: 2,
+            has_address: true,
+          },
+        ]),
+    })
+    renderRoute('/admin')
+
+    expect(
+      await screen.findByRole('link', { name: 'Jane Doe & John Doe' }),
+    ).toHaveAttribute('href', '/admin/households/7')
+  })
+
   it('says so when there are no households yet', async () => {
     stubFetch({
       '/api/admin/me': me,
