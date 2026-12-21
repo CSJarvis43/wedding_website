@@ -8,8 +8,9 @@ from datetime import UTC, datetime
 import pytest
 from openpyxl import Workbook
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
+from wedding.addresses import AddressIn, apply_address
 from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_CODES, US_STATE_NAMES
 from wedding.postable_import import (
@@ -19,10 +20,12 @@ from wedding.postable_import import (
     SourceAddress,
     SourcePerson,
     SourceRow,
+    UnknownHousehold,
     check_address,
     check_contact,
     match_row,
     parse_postable,
+    plan_row,
     state_code,
 )
 from wedding.spreadsheets import SpreadsheetError, parse_spreadsheet
@@ -608,3 +611,319 @@ def test_no_match_gives_none(session):
     result = match(session, source())
 
     assert (result.kind, result.household_id, result.candidates) == ("none", None, [])
+
+
+# Planning one row against one household
+
+ADDRESS = {
+    "line1": "123 Example St",
+    "city": "Springfield",
+    "state": "CO",
+    "zip": "80513",
+}
+
+
+def give_address(session, household, **overrides):
+    apply_address(household, AddressIn(**{**ADDRESS, **overrides}))
+    session.add(household)
+    session.commit()
+
+
+def guest_named(session, first) -> Guest:
+    return session.exec(select(Guest).where(Guest.first_name == first)).one()
+
+
+def give_contact(session, first, **values):
+    guest = guest_named(session, first)
+    for name, value in values.items():
+        setattr(guest, name, value)
+    session.add(guest)
+    session.commit()
+
+
+def full_row(
+    p1=("Jane", "Doe", "guest@example.com", "+12025550100"),
+    p2=("", "", "", ""),
+    address=None,
+    together="",
+    n=2,
+) -> SourceRow:
+    return SourceRow(
+        row=n,
+        names_together=together,
+        person1=SourcePerson(first_name=p1[0], last_name=p1[1], email=p1[2], phone=p1[3]),
+        person2=SourcePerson(first_name=p2[0], last_name=p2[1], email=p2[2], phone=p2[3]),
+        address=SourceAddress(**(ADDRESS if address is None else address)),
+    )
+
+
+def plan(session, row, household_id=None):
+    return plan_row(HouseholdIndex.load(session), row, household_id)
+
+
+def test_a_household_without_an_address_gets_the_proposed_one(session):
+    home = add_household(session, "The Does", [("Jane", "Doe")])
+
+    result = plan(session, full_row())
+
+    assert result.household.id == home.id
+    assert result.match.kind == "full_name"
+    assert result.address.proposed.line1 == "123 Example St"
+    assert result.address.existing is None
+    assert result.address.same is False
+    assert result.address.errors == []
+    assert result.default_action == "apply"
+    assert result.source.row == 2
+
+
+def test_a_different_existing_address_is_returned_beside_the_new_one(session):
+    home = add_household(session, "The Does", [("Jane", "Doe")])
+    give_address(session, home, line1="9 Example Rd")
+
+    result = plan(session, full_row())
+
+    assert result.address.existing.line1 == "9 Example Rd"
+    assert result.address.proposed.line1 == "123 Example St"
+    assert result.address.same is False
+
+
+def test_the_same_address_is_same_after_cleaning(session):
+    home = add_household(session, "The Does", [("Jane", "Doe")])
+    give_address(session, home)
+    row = full_row(address={**ADDRESS, "state": "Colorado", "line2": " "})
+
+    result = plan(session, row)
+
+    assert result.address.same is True
+
+
+def test_a_person_and_a_partner_with_another_last_name_each_get_their_guest(session):
+    add_household(session, "Doe and Smith", [("Jane", "Doe"), ("John", "Smith")])
+    row = full_row(p2=("John", "Smith", "john@example.com", "+12025550101"))
+
+    result = plan(session, row)
+
+    one, two = result.people
+    assert (one.slot, one.guest_id) == (1, guest_named(session, "Jane").id)
+    assert (two.slot, two.guest_id) == (2, guest_named(session, "John").id)
+    assert one.email.proposed == "guest@example.com"
+    assert two.email.proposed == "john@example.com"
+    assert two.phone.proposed == "+12025550101"
+    assert one.note is None and two.note is None
+
+
+def test_a_person_not_in_the_household_has_no_guest_and_a_note(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    row = full_row(p2=("John", "Smith", "john@example.com", ""))
+
+    result = plan(session, row)
+
+    two = result.people[1]
+    assert two.guest_id is None
+    assert two.note == "Not found in this household. Their email and phone won't be saved"
+
+
+def test_no_note_for_a_person_not_found_without_contact_details(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    two = plan(session, full_row(p2=("John", "Smith", "", ""))).people[1]
+
+    assert two.guest_id is None
+    assert two.note is None
+
+
+def test_two_postable_people_for_one_guest_leave_the_second_unmatched(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    row = full_row(p2=("Jane", "Doe", "other@example.com", ""))
+
+    one, two = plan(session, row).people
+
+    assert one.guest_id == guest_named(session, "Jane").id
+    assert two.guest_id is None
+    assert two.note
+
+
+def test_a_name_that_fits_two_guests_is_not_guessed(session):
+    add_household(session, "The Does", [("Jane", "Doe"), ("Jane", "Doe-Roe")])
+
+    one = plan(session, full_row()).people[0]
+
+    assert one.guest_id is None
+    assert one.note
+
+
+def test_a_different_existing_email_is_shown_beside_the_new_one(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    give_contact(session, "Jane", email="old@example.com", phone="+12025550100")
+
+    one = plan(session, full_row()).people[0]
+
+    assert (one.email.proposed, one.email.existing, one.email.same) == (
+        "guest@example.com",
+        "old@example.com",
+        False,
+    )
+    assert (one.phone.proposed, one.phone.existing, one.phone.same) == (
+        "+12025550100",
+        "+12025550100",
+        True,
+    )
+
+
+def test_a_blank_existing_email_has_no_existing_value(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    one = plan(session, full_row()).people[0]
+
+    assert one.email.existing is None
+    assert one.email.same is False
+
+
+def test_a_blank_postable_email_has_no_proposed_value(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    give_contact(session, "Jane", email="old@example.com")
+
+    one = plan(session, full_row(p1=("Jane", "Doe", "", ""))).people[0]
+
+    assert one.email.proposed is None
+    assert one.email.existing == "old@example.com"
+    assert one.email.same is False
+
+
+def test_the_display_name_differs_only_for_a_different_string(session):
+    add_household(session, "Jane & John Doe", [("Jane", "Doe")])
+
+    same = plan(session, full_row(together=" Jane & John Doe "))
+    other = plan(session, full_row(together="Jane and John Doe"))
+    blank = plan(session, full_row(together=""))
+
+    assert same.display_name.differs is False
+    assert other.display_name.differs is True
+    assert other.display_name.postable == "Jane and John Doe"
+    assert blank.display_name.differs is False
+
+
+def test_a_bad_phone_does_not_block_a_good_address(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    result = plan(session, full_row(p1=("Jane", "Doe", "guest@example.com", "555-0100")))
+
+    assert result.address.errors == []
+    one = result.people[0]
+    assert [e.field for e in one.phone.errors] == ["phone"]
+    assert one.phone.proposed is None
+    assert one.email.proposed == "guest@example.com"
+    assert result.default_action == "apply"
+    assert any("won't be imported" in f and "phone for person 1" in f for f in result.flags)
+
+
+def test_an_invalid_address_does_not_block_a_valid_email(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    row = full_row(address={**ADDRESS, "zip": "ABCDE"})
+
+    result = plan(session, row)
+
+    assert [e.field for e in result.address.errors] == ["zip"]
+    assert result.address.proposed.zip == "ABCDE"
+    assert result.default_action == "apply"
+    assert any("address" in f and "won't be imported" in f for f in result.flags)
+
+
+def test_nothing_valid_to_import_defaults_to_skip(session):
+    home = add_household(session, "The Does", [("Jane", "Doe")])
+    give_address(session, home)
+    give_contact(session, "Jane", email="guest@example.com", phone="+12025550100")
+
+    same = plan(session, full_row())
+    blank = plan(session, full_row(p1=("Jane", "Doe", "", ""), address={}))
+    invalid = plan(
+        session, full_row(p1=("Jane", "Doe", "nope", "555-0100"), address={**ADDRESS, "zip": "x"})
+    )
+
+    for result in (same, blank, invalid):
+        assert result.default_action == "skip"
+        assert "Nothing to import" in result.flags
+
+
+def test_no_household_and_last_name_only_default_to_skip(session):
+    add_household(session, "The Does", [("Richard", "Doe")])
+
+    by_last = plan(session, full_row())
+    nobody = plan(session, full_row(p1=("Mary", "Roe", "", "")))
+
+    assert by_last.match.kind == "last_name"
+    assert by_last.household.id is not None
+    assert by_last.default_action == "skip"
+    assert nobody.match.kind == "none"
+    assert nobody.household is None
+    assert nobody.default_action == "skip"
+    assert nobody.people[0].guest_id is None
+
+
+def test_a_conflict_has_no_household_and_names_the_candidates(session):
+    add_household(session, "Home A", [("Jane", "Doe")])
+    add_household(session, "Home B", [("John", "Smith")])
+
+    result = plan(session, full_row(p2=("John", "Smith", "", "")))
+
+    assert result.match.kind == "conflict"
+    assert result.household is None
+    assert result.default_action == "skip"
+    assert len(result.match.candidates) == 2
+
+
+def test_names_together_alone_imports_the_address_with_a_note(session):
+    add_household(session, "Jane & John Doe", [("Someone", "Else")])
+
+    result = plan(session, full_row(together="Jane and John Doe"))
+
+    assert result.match.kind == "names_together"
+    assert result.default_action == "apply"
+    assert result.address.proposed is not None
+    assert "No guest name matched, so no email or phone will be saved" in result.flags
+    assert result.people[0].guest_id is None
+
+
+def test_a_chosen_household_gives_kind_chosen(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+    other = add_household(session, "Other", [("Zed", "Zee")])
+
+    result = plan(session, full_row(), other.id)
+
+    assert (result.match.kind, result.match.household_id) == ("chosen", other.id)
+    assert result.household.id == other.id
+    assert result.people[0].guest_id is None
+    assert result.default_action == "apply"
+
+
+def test_a_removed_or_unknown_household_cannot_be_chosen(session):
+    gone = add_household(session, "Gone", deleted=True)
+
+    with pytest.raises(UnknownHousehold):
+        plan(session, full_row(), gone.id)
+    with pytest.raises(UnknownHousehold):
+        plan(session, full_row(), 999_999)
+
+
+def test_a_row_without_a_name_is_flagged(session):
+    row = full_row(p1=("", "", "", ""))
+
+    result = plan(session, row)
+
+    assert "No name in this row" in result.flags
+    assert result.default_action == "skip"
+
+
+def test_a_removed_guest_is_not_matched_in_the_chosen_household(session):
+    home = add_household(session, "The Does", [("Jane", "Doe", "deleted")])
+
+    assert plan(session, full_row(), home.id).people[0].guest_id is None
+
+
+def test_the_plan_echoes_only_the_mapped_source(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    text = plan(session, full_row()).model_dump_json()
+
+    for sentinel in SENTINELS:
+        assert sentinel not in text

@@ -285,6 +285,8 @@ class _GuestEntry:
     household_id: int
     first_name: str
     last_name: str
+    email: str | None
+    phone: str | None
 
 
 @dataclass
@@ -313,7 +315,7 @@ class HouseholdIndex:
         for g in guests:
             if g.household_id not in index.households:
                 continue
-            entry = _GuestEntry(g.id, g.household_id, g.first_name, g.last_name)
+            entry = _GuestEntry(g.id, g.household_id, g.first_name, g.last_name, g.email, g.phone)
             index.guests.setdefault(g.household_id, []).append(entry)
             for key in person_keys(g.first_name, g.last_name):
                 index._by_full.setdefault(key, []).append(entry)
@@ -396,3 +398,194 @@ def match_row(index: HouseholdIndex, row: SourceRow) -> Match:
     if by_last:
         return by_last
     return Match(kind="none")
+
+
+# Planning a row against a household
+
+
+class UnknownHousehold(LookupError):
+    """The household doesn't exist or has been removed."""
+
+
+class HouseholdRef(BaseModel):
+    id: int
+    display_name: str
+
+
+class NameView(BaseModel):
+    postable: str
+    differs: bool
+
+
+class AddressView(BaseModel):
+    proposed: AddressFields | None
+    existing: AddressFields | None
+    same: bool
+    errors: list[FieldError]
+
+
+class ValueView(BaseModel):
+    """An email or phone: what Postable has, what is on file, and whether they are the same."""
+
+    proposed: str | None
+    existing: str | None
+    same: bool
+    errors: list[FieldError]
+
+
+class PersonView(BaseModel):
+    slot: Literal[1, 2]
+    first_name: str
+    last_name: str
+    guest_id: int | None
+    note: str | None
+    email: ValueView
+    phone: ValueView
+
+
+class RowPlan(BaseModel):
+    """What the preview shows for one row. Only mapped fields, nothing else from the file."""
+
+    row: int
+    names_together: str
+    source: SourceRow
+    match: Match
+    household: HouseholdRef | None
+    display_name: NameView
+    address: AddressView
+    people: list[PersonView]
+    flags: list[str]
+    default_action: Literal["apply", "skip"]
+
+
+NOT_FOUND_NOTE = "Not found in this household. Their email and phone won't be saved"
+NO_GUEST_FLAG = "No guest name matched, so no email or phone will be saved"
+
+
+def _stored_address(household: Household) -> AddressFields | None:
+    if household.address_line1 is None:
+        return None
+    return AddressFields(
+        line1=household.address_line1,
+        line2=household.address_line2 or "",
+        city=household.city or "",
+        state=household.state or "",
+        zip=household.zip or "",
+    )
+
+
+def _address_view(household: Household | None, raw: SourceAddress) -> AddressView:
+    check = check_address(raw)
+    existing = _stored_address(household) if household else None
+    same = check.address is not None and existing is not None and (check.proposed == existing)
+    return AddressView(proposed=check.proposed, existing=existing, same=same, errors=check.errors)
+
+
+def _value_view(proposed: str | None, existing: str | None, errors: list[FieldError]) -> ValueView:
+    return ValueView(
+        proposed=proposed,
+        existing=existing,
+        same=proposed is not None and proposed == existing,
+        errors=errors,
+    )
+
+
+def _match_guest(
+    index: HouseholdIndex, household_id: int, person: SourcePerson, taken: set[int]
+) -> _GuestEntry | None:
+    keys = person_keys(person.first_name, person.last_name)
+    found = [
+        g
+        for g in index.guests.get(household_id, ())
+        if keys & person_keys(g.first_name, g.last_name)
+    ]
+    if len(found) == 1 and found[0].id not in taken:
+        return found[0]
+    return None
+
+
+def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = None) -> RowPlan:
+    """Plan one row against its suggested household, or against `household_id` when given.
+
+    An invalid part is dropped, not the row: the address as a whole, and each person's email and
+    phone on their own. Raises UnknownHousehold for a household that isn't there.
+    """
+    if household_id is None:
+        match = match_row(index, row)
+    elif household_id in index.households:
+        match = Match(kind="chosen", household_id=household_id)
+    else:
+        raise UnknownHousehold(household_id)
+    household = index.households[match.household_id] if match.household_id is not None else None
+
+    address = _address_view(household, row.address)
+    people: list[PersonView] = []
+    taken: set[int] = set()
+    dropped: list[str] = []
+    importable = address.proposed is not None and not address.errors and not address.same
+    if address.errors:
+        dropped.append("address")
+    flags: list[str] = []
+    for slot, person in row.people:
+        guest = _match_guest(index, household.id, person, taken) if household else None
+        if guest:
+            taken.add(guest.id)
+        contact_in = check_contact(person.email, person.phone)
+        has_contact = bool(person.email or person.phone)
+        email_errors = [e for e in contact_in.errors if e.field == "email"]
+        phone_errors = [e for e in contact_in.errors if e.field == "phone"]
+        email = _value_view(contact_in.email, guest.email if guest else None, email_errors)
+        phone = _value_view(contact_in.phone, guest.phone if guest else None, phone_errors)
+        dropped += [
+            f"{name} for person {slot}"
+            for name, v in (("email", email), ("phone", phone))
+            if v.errors
+        ]
+        if guest and any(v.proposed and not v.same for v in (email, phone)):
+            importable = True
+        people.append(
+            PersonView(
+                slot=slot,
+                first_name=person.first_name,
+                last_name=person.last_name,
+                guest_id=guest.id if guest else None,
+                note=NOT_FOUND_NOTE if household and not guest and has_contact else None,
+                email=email,
+                phone=phone,
+            )
+        )
+    for slot, person in ((1, row.person1), (2, row.person2)):
+        if not person.present and (person.email or person.phone):
+            flags.append(
+                f"Person {slot} needs a first and last name to import their email and phone"
+            )
+
+    if not row.has_identity:
+        flags.append("No name in this row")
+    if match.kind == "names_together" and any(p.email.proposed or p.phone.proposed for p in people):
+        flags.append(NO_GUEST_FLAG)
+    if dropped:
+        flags.append("Some values won't be imported: " + ", ".join(dropped))
+    if household and not importable:
+        flags.append("Nothing to import")
+
+    skip = household is None or match.kind == "last_name" or not importable
+    return RowPlan(
+        row=row.row,
+        names_together=row.names_together,
+        source=row,
+        match=match,
+        household=HouseholdRef(id=household.id, display_name=household.display_name)
+        if household
+        else None,
+        display_name=NameView(
+            postable=row.names_together,
+            differs=bool(row.names_together)
+            and household is not None
+            and row.names_together.strip() != household.display_name,
+        ),
+        address=address,
+        people=people,
+        flags=flags,
+        default_action="skip" if skip else "apply",
+    )
