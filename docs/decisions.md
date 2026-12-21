@@ -335,7 +335,9 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - Name lookup (D24) puts the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
 - The per-IP limit inherits D20's caveat that `X-Forwarded-For` can be spoofed, so nothing should rely on it as a security boundary.
 - In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
-- A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
+- A shared or borrowed device stays recognized for 400 days. The "Not you? Sign out" button that clears the cookie shipped in #83 (see D24).
+
+---
 
 ## D23: Guest contact info: optional email and phone, admins only (2026-12-21)
 
@@ -384,6 +386,14 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - **Typed names are PII:** never logged, never echoed in a 422 or 404, never stored.
 
 **Rejected:** A signed or scoped cookie for lookup (more code and a secret, for access the link already gives). A shared RSVP word as a second factor: considered and dropped.
+
+### Signed-in indicator and sign-out (#83)
+
+**Safeguards 2 and 3 (R14).** Every guest page's header shows "Signed in as <household name>" with a "Not you? Sign out" button whenever the browser holds a valid link cookie. It exists for a borrowed phone or a link someone is testing: the guest sees whose claims they would be making, and can leave.
+
+- Sign-out is `POST /api/household/signout`. It always returns 204 (no cookie needed) and deletes the `guest_link` cookie with the same attributes it was set with. It is **local to this browser**: it does not reset the household's link, so the link still works on other devices. Resetting a link is #66.
+- The browser clears the household's cached data on sign-out (and when a new link opens). **Every household query must use a `['household', ...]` key** (the header uses `['household', 'me']`), so one cancel + reset catches them all. Reset, not remove: removing drops the cache without telling mounted views, so a mounted page would keep showing the old household.
+- Remaining staleness: `/me` is cached for 5 minutes, so a sign-out or link change in another tab corrects itself on the next window focus after that, not instantly.
 
 ---
 

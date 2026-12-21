@@ -1,15 +1,19 @@
-import { render, screen } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { DESKTOP } from '@/lib/mediaQueries'
+import { renderRoute } from '@/test/renderRoute'
+import { stubFetch } from '@/test/stubFetch'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
 
-import { routes } from '../router'
-
+// The guest header asks who is signed in; nobody is here (401).
 function renderHome() {
-  const router = createMemoryRouter(routes, { initialEntries: ['/'] })
-  return render(<RouterProvider router={router} />)
+  stubFetch({
+    '/api/household/me': () =>
+      Response.json({ detail: 'Open your link' }, { status: 401 }),
+  })
+  renderRoute('/')
+  return { container: document.body }
 }
 
 afterEach(() => {

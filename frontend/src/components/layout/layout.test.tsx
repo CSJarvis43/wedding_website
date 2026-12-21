@@ -1,9 +1,11 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SectionHeading } from './SectionHeading'
 import { SiteFooter } from './SiteFooter'
@@ -14,11 +16,31 @@ const links = [
   { to: '/travel', label: 'Travel' },
 ]
 
+// The header asks who is signed in; nobody is (401), so it renders as it did before.
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ detail: 'Open your link' }, { status: 401 }),
+    ),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+function withClient(children: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+}
+
 function renderHeader() {
   return render(
-    <MemoryRouter>
-      <SiteHeader links={links} rsvpTo="/rsvp" />
-    </MemoryRouter>,
+    withClient(
+      <MemoryRouter>
+        <SiteHeader links={links} rsvpTo="/rsvp" />
+      </MemoryRouter>,
+    ),
   )
 }
 
@@ -51,9 +73,11 @@ describe('SiteHeader', () => {
 
   it('labels the home link from the initials it shows', () => {
     render(
-      <MemoryRouter>
-        <SiteHeader links={links} rsvpTo="/rsvp" initials={['J', 'K']} />
-      </MemoryRouter>,
+      withClient(
+        <MemoryRouter>
+          <SiteHeader links={links} rsvpTo="/rsvp" initials={['J', 'K']} />
+        </MemoryRouter>,
+      ),
     )
 
     const home = screen.getByRole('link', { name: 'J & K, home' })

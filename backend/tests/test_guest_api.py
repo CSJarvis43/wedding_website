@@ -434,6 +434,41 @@ def test_a_removed_households_cookie_cannot_save_an_address(client, household, e
     assert stored(engine, household.id).address_line1 is None
 
 
+def signout(client):
+    return client.post("/api/household/signout")
+
+
+def test_signout_without_a_cookie_is_204(client, household):
+    response = signout(client)
+
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_signout_deletes_the_link_cookie_with_the_attributes_it_was_set_with(client, household):
+    open_link(client)
+    assert client.get("/api/household/me").status_code == 200
+
+    response = signout(client)
+
+    assert response.status_code == 204
+    cookie = response.headers["set-cookie"].lower()
+    assert cookie.startswith("guest_link=")
+    assert TOKEN not in cookie
+    for flag in ("max-age=0", "path=/api", "httponly", "secure", "samesite=strict"):
+        assert flag in cookie
+    assert client.get("/api/household/me").status_code == 401
+
+
+def test_signout_does_not_touch_the_household(client, household, engine):
+    open_link(client)
+
+    signout(client)
+
+    assert stored(engine, household.id).link_token == TOKEN
+    assert open_link(client).status_code == 204
+
+
 def test_nothing_the_guest_api_returns_contains_a_guests_email_or_phone(client, household, engine):
     with Session(engine) as session:
         session.add(

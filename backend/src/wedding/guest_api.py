@@ -12,6 +12,7 @@ from sqlmodel import Session
 from wedding.addresses import AddressIn, apply_address
 from wedding.db import get_session
 from wedding.guest_auth import (
+    GUEST_COOKIE,
     household_for_token,
     link_limiter,
     lookup_limiter,
@@ -96,6 +97,18 @@ def lookup_name(body: LookupIn, request: Request, session: DbSession) -> Respons
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_guest_cookie(response, matches[0])
     return response
+
+
+@router.post("/signout", status_code=status.HTTP_204_NO_CONTENT)
+def signout(response: Response) -> None:
+    """Forget this browser's household. Local to this browser; it doesn't reset the household's
+    link (#66 does), so the link still works on other devices.
+
+    No household is required: signing out with no cookie is still a 204. Nothing is logged.
+    """
+    # The same attributes open_link set the cookie with, so the deletion mirrors it. The browser
+    # matches on name and path, so the path must be /api.
+    response.delete_cookie(GUEST_COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
 
 
 CurrentHousehold = Annotated[Household, Depends(require_household)]

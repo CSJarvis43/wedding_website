@@ -1,8 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DESKTOP, REDUCED_MOTION } from '@/lib/mediaQueries'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
@@ -19,15 +20,48 @@ function renderLayout(page: ReactNode = <p>Page content</p>) {
     ],
     { initialEntries: ['/'] },
   )
-  return render(<RouterProvider router={router} />)
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
 }
 
 function panes(container: HTMLElement) {
   return [...container.querySelectorAll('[data-slot="photo-collage"]')]
 }
 
+// The header asks who is signed in. By default nobody is (401).
+function stubMe(response: () => Response) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response()),
+  )
+}
+
+beforeEach(() => {
+  stubMe(() => Response.json({ detail: 'Open your link' }, { status: 401 }))
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('GuestLayout signed-in row', () => {
+  it('shows who is signed in on the layout, so every guest page has it', async () => {
+    stubMatchMedia({ [DESKTOP]: true })
+    stubMe(() =>
+      Response.json({ display_name: 'The Doe Family', has_address: false }),
+    )
+    renderLayout()
+
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent(
+      'The Doe Family',
+    )
+  })
 })
 
 describe('GuestLayout on desktop', () => {
