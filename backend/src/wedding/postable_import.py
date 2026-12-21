@@ -7,12 +7,17 @@ names, never submitted values.
 """
 
 import re
+from dataclasses import dataclass, field
+from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
+from sqlmodel import Session, col, select
 
 from wedding.addresses import AddressIn
 from wedding.contacts import ContactIn
+from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_NAMES
+from wedding.names import clean_name
 from wedding.spreadsheets import Row, parse_spreadsheet
 
 # The only columns read from the export. Nothing else is requested, so nothing else is kept.
@@ -229,3 +234,165 @@ def parse_postable(file_format: str, data: bytes) -> list[SourceRow]:
         f"upload.{file_format}", data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
     )
     return [_source_row(r) for r in rows]
+
+
+# Matching (D10: in Python over the active rows)
+
+
+class Candidate(BaseModel):
+    id: int
+    display_name: str
+
+
+MatchKind = Literal[
+    "full_name", "names_together", "last_name", "ambiguous", "conflict", "none", "chosen"
+]
+
+
+class Match(BaseModel):
+    kind: MatchKind
+    household_id: int | None = None
+    candidates: list[Candidate] = []
+    message: str | None = None
+
+
+_HYPHENS = re.compile("[-\u2010-\u2015]")
+
+
+def _last_keys(last_name: str) -> set[str]:
+    """A last name cleaned, and each part of a hyphenated one: "Smith-Jones" is smithjones,
+    smith and jones, so "Smith" finds it and it finds "Smith"."""
+    keys = {clean_name(last_name), *(clean_name(part) for part in _HYPHENS.split(last_name))}
+    return keys - {""}
+
+
+def person_keys(first_name: str, last_name: str) -> set[str]:
+    """Keys that a person and a guest share when their full names match."""
+    first = clean_name(first_name)
+    if not first:
+        return set()
+    return {first + last for last in _last_keys(last_name)}
+
+
+def _household_key(name: str) -> str:
+    """A display name cleaned for comparison, reading "&" and "+" as "and"."""
+    return clean_name(name.replace("&", " and ").replace("+", " and "))
+
+
+@dataclass
+class _GuestEntry:
+    id: int
+    household_id: int
+    first_name: str
+    last_name: str
+
+
+@dataclass
+class HouseholdIndex:
+    """The active households and guests, loaded once and looked up by cleaned name."""
+
+    households: dict[int, Household]
+    guests: dict[int, list[_GuestEntry]] = field(default_factory=dict)  # by household
+    _by_full: dict[str, list[_GuestEntry]] = field(default_factory=dict)
+    _by_last: dict[str, list[_GuestEntry]] = field(default_factory=dict)
+    _by_display: dict[str, list[int]] = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, session: Session) -> "HouseholdIndex":
+        households = session.exec(
+            select(Household).where(col(Household.deleted_at).is_(None)).order_by(Household.id)
+        ).all()
+        index = cls(households={h.id: h for h in households})
+        for household in households:
+            index._by_display.setdefault(_household_key(household.display_name), []).append(
+                household.id
+            )
+        guests = session.exec(
+            select(Guest).where(col(Guest.deleted_at).is_(None)).order_by(Guest.id)
+        ).all()
+        for g in guests:
+            if g.household_id not in index.households:
+                continue
+            entry = _GuestEntry(g.id, g.household_id, g.first_name, g.last_name)
+            index.guests.setdefault(g.household_id, []).append(entry)
+            for key in person_keys(g.first_name, g.last_name):
+                index._by_full.setdefault(key, []).append(entry)
+            for key in _last_keys(g.last_name):
+                index._by_last.setdefault(key, []).append(entry)
+        return index
+
+    def households_for_person(self, person: SourcePerson) -> set[int]:
+        found = (
+            e
+            for k in person_keys(person.first_name, person.last_name)
+            for e in self._by_full.get(k, ())
+        )
+        return {e.household_id for e in found}
+
+    def households_for_last_name(self, person: SourcePerson) -> set[int]:
+        found = (e for k in _last_keys(person.last_name) for e in self._by_last.get(k, ()))
+        return {e.household_id for e in found}
+
+    def households_for_display_name(self, name: str) -> list[int]:
+        key = _household_key(name)
+        return list(self._by_display.get(key, ())) if key else []
+
+    def candidates(self, ids: set[int] | list[int]) -> list[Candidate]:
+        return [Candidate(id=i, display_name=self.households[i].display_name) for i in sorted(ids)]
+
+
+def _single_or_ambiguous(
+    index: HouseholdIndex, ids: set[int], kind: MatchKind, what: str
+) -> Match | None:
+    if not ids:
+        return None
+    if len(ids) == 1:
+        return Match(kind=kind, household_id=next(iter(ids)))
+    return Match(
+        kind="ambiguous",
+        candidates=index.candidates(ids),
+        message=f"{what} fits more than one household.",
+    )
+
+
+def match_row(index: HouseholdIndex, row: SourceRow) -> Match:
+    """Suggest a household: by guest name, then Names Together, then last name.
+
+    Stops at the first step that finds anything. Several households is never guessed at: it is
+    `ambiguous` (one name fits several) or `conflict` (the two people fit different ones).
+    """
+    per_person = [index.households_for_person(p) for _, p in row.people]
+    found = set().union(*per_person) if per_person else set()
+    if len(found) > 1:
+        if any(len(ids) > 1 for ids in per_person):
+            return Match(
+                kind="ambiguous",
+                candidates=index.candidates(found),
+                message="A guest name fits more than one household.",
+            )
+        return Match(
+            kind="conflict",
+            candidates=index.candidates(found),
+            message="The two people match guests in different households.",
+        )
+    if found:
+        return Match(kind="full_name", household_id=next(iter(found)))
+
+    by_display = _single_or_ambiguous(
+        index,
+        set(index.households_for_display_name(row.names_together)),
+        "names_together",
+        "The name",
+    )
+    if by_display:
+        return by_display
+
+    last = (
+        set().union(*(index.households_for_last_name(p) for _, p in row.people))
+        if row.people
+        else set()
+    )
+    by_last = _single_or_ambiguous(index, last, "last_name", "The last name")
+    if by_last:
+        return by_last
+    return Match(kind="none")

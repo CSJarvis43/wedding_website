@@ -2,17 +2,26 @@
 
 import csv
 import io
+import itertools
+from datetime import UTC, datetime
 
 import pytest
 from openpyxl import Workbook
+from sqlalchemy import create_engine
+from sqlmodel import Session
 
+from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_CODES, US_STATE_NAMES
 from wedding.postable_import import (
     OPTIONAL_COLUMNS,
     REQUIRED_COLUMNS,
+    HouseholdIndex,
     SourceAddress,
+    SourcePerson,
+    SourceRow,
     check_address,
     check_contact,
+    match_row,
     parse_postable,
     state_code,
 )
@@ -398,3 +407,204 @@ def test_a_row_with_no_person_and_no_names_together_has_no_identity():
         ),
     )
     assert not empty.has_identity
+
+
+# Matching rows to households
+
+_tokens = itertools.count(1)
+
+
+@pytest.fixture
+def session(migrated_database):
+    engine = create_engine(migrated_database)
+    with Session(engine) as session:
+        yield session
+    engine.dispose()
+
+
+def add_household(session, name, guests=(), deleted=False) -> Household:
+    """A household with guests given as (first, last) or (first, last, "deleted")."""
+    household = Household(
+        display_name=name,
+        link_token=f"{next(_tokens):022d}",
+        deleted_at=datetime.now(UTC) if deleted else None,
+    )
+    session.add(household)
+    session.flush()
+    for first, last, *rest in guests:
+        session.add(
+            Guest(
+                household_id=household.id,
+                first_name=first,
+                last_name=last,
+                deleted_at=datetime.now(UTC) if rest else None,
+            )
+        )
+    session.commit()
+    return household
+
+
+def source(person1=("Jane", "Doe"), person2=("", ""), together="", n=2, **extra) -> SourceRow:
+    return SourceRow(
+        row=n,
+        names_together=together,
+        person1=SourcePerson(first_name=person1[0], last_name=person1[1]),
+        person2=SourcePerson(first_name=person2[0], last_name=person2[1]),
+        **extra,
+    )
+
+
+def match(session, row):
+    return match_row(HouseholdIndex.load(session), row)
+
+
+def test_a_persons_full_name_finds_the_household(session):
+    home = add_household(session, "The Does", [("Jane", "Doe")])
+    add_household(session, "The Smiths", [("John", "Smith")])
+
+    result = match(session, source())
+
+    assert (result.kind, result.household_id) == ("full_name", home.id)
+    assert result.candidates == []
+
+
+def test_the_partner_alone_can_find_a_household_with_another_last_name(session):
+    home = add_household(session, "Doe and Smith", [("John", "Smith")])
+
+    result = match(session, source(person1=("Jane", "Doe"), person2=("John", "Smith")))
+
+    assert (result.kind, result.household_id) == ("full_name", home.id)
+
+
+def test_both_people_in_one_household_find_it(session):
+    home = add_household(session, "Doe and Smith", [("Jane", "Doe"), ("John", "Smith")])
+
+    result = match(session, source(person2=("John", "Smith")))
+
+    assert (result.kind, result.household_id) == ("full_name", home.id)
+
+
+@pytest.mark.parametrize(
+    ("guest", "cell"),
+    [(("José", "O'Brien"), ("jose", "O BRIEN")), (("Jane", "Doe"), ("JANE", "d.o.e"))],
+)
+def test_case_accents_and_punctuation_are_ignored(session, guest, cell):
+    home = add_household(session, "Home", [guest])
+
+    assert match(session, source(person1=cell)).household_id == home.id
+
+
+def test_a_last_name_finds_a_hyphenated_guest_and_the_reverse(session):
+    jones = add_household(session, "Smith-Jones home", [("Jane", "Smith-Jones")])
+    plain = add_household(session, "Smith home", [("John", "Smith")])
+
+    assert match(session, source(person1=("Jane", "Smith"))).household_id == jones.id
+    assert match(session, source(person1=("John", "Smith-Jones"))).household_id == plain.id
+
+
+def test_names_together_matches_a_display_name_with_an_ampersand(session):
+    home = add_household(session, "Jane & John Doe", [("Someone", "Else")])
+
+    result = match(session, source(together="Jane and John Doe"))
+
+    assert (result.kind, result.household_id) == ("names_together", home.id)
+
+
+def test_a_plus_sign_reads_as_and_too(session):
+    home = add_household(session, "Jane + John Doe")
+
+    assert match(session, source(person1=("", ""), together="Jane and John Doe")).kind == (
+        "names_together"
+    )
+    assert match(session, source(person1=("", ""), together="Jane & John Doe")).household_id == (
+        home.id
+    )
+
+
+def test_a_display_name_in_two_households_is_ambiguous(session):
+    a = add_household(session, "The Does")
+    b = add_household(session, "The Does")
+
+    result = match(session, source(person1=("", ""), together="The Does"))
+
+    assert result.kind == "ambiguous"
+    assert result.household_id is None
+    assert [c.id for c in result.candidates] == [a.id, b.id]
+
+
+def test_only_a_unique_last_name_matches(session):
+    home = add_household(session, "The Does", [("Richard", "Doe")])
+
+    result = match(session, source())
+
+    assert (result.kind, result.household_id) == ("last_name", home.id)
+
+
+def test_a_last_name_in_two_households_is_ambiguous(session):
+    a = add_household(session, "Doe A", [("Richard", "Doe")])
+    b = add_household(session, "Doe B", [("Mary", "Doe")])
+
+    result = match(session, source())
+
+    assert result.kind == "ambiguous"
+    assert result.household_id is None
+    assert {c.id for c in result.candidates} == {a.id, b.id}
+    assert {c.display_name for c in result.candidates} == {"Doe A", "Doe B"}
+
+
+def test_the_same_full_name_in_two_households_is_ambiguous(session):
+    a = add_household(session, "Doe A", [("Jane", "Doe")])
+    b = add_household(session, "Doe B", [("Jane", "Doe")])
+
+    result = match(session, source())
+
+    assert result.kind == "ambiguous"
+    assert result.household_id is None
+    assert [c.id for c in result.candidates] == [a.id, b.id]
+
+
+def test_two_people_in_different_households_conflict(session):
+    a = add_household(session, "Home A", [("Jane", "Doe")])
+    b = add_household(session, "Home B", [("John", "Smith")])
+
+    result = match(session, source(person2=("John", "Smith")))
+
+    assert result.kind == "conflict"
+    assert result.household_id is None
+    assert [c.id for c in result.candidates] == [a.id, b.id]
+
+
+def test_a_guest_name_beats_a_names_together_that_points_elsewhere(session):
+    by_guest = add_household(session, "Home A", [("Jane", "Doe")])
+    add_household(session, "Jane and John Doe")
+
+    result = match(session, source(together="Jane and John Doe"))
+
+    assert (result.kind, result.household_id) == ("full_name", by_guest.id)
+
+
+def test_names_together_beats_a_last_name(session):
+    add_household(session, "Home A", [("Richard", "Doe")])
+    by_name = add_household(session, "Jane and John Doe")
+
+    result = match(session, source(together="Jane and John Doe"))
+
+    assert (result.kind, result.household_id) == ("names_together", by_name.id)
+
+
+def test_a_removed_household_or_guest_is_never_suggested(session):
+    add_household(session, "Gone", [("Jane", "Doe")], deleted=True)
+    add_household(session, "Jane and John Doe", deleted=True)
+    kept = add_household(session, "Kept", [("Jane", "Doe", "deleted"), ("Mary", "Roe")])
+
+    assert match(session, source()).kind == "none"
+    assert match(session, source(person1=("", ""), together="Jane and John Doe")).kind == "none"
+    assert match(session, source(person1=("Mary", "Roe"))).household_id == kept.id
+
+
+def test_no_match_gives_none(session):
+    add_household(session, "Home A", [("Richard", "Roe")])
+
+    result = match(session, source())
+
+    assert (result.kind, result.household_id, result.candidates) == ("none", None, [])
