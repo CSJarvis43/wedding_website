@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router'
 import { GuestLayout } from './components/layout/GuestLayout'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { HouseholdPage } from './pages/admin/HouseholdPage'
 import { HouseholdsPage } from './pages/admin/HouseholdsPage'
 import { ImportGuestsPage } from './pages/admin/ImportGuestsPage'
 import { LoginPage } from './pages/admin/LoginPage'
@@ -25,6 +26,14 @@ export const routes: RouteObject[] = [
     element: (
       <RequireAdmin>
         <HouseholdsPage />
+      </RequireAdmin>
+    ),
+  },
+  {
+    path: '/admin/households/:id',
+    element: (
+      <RequireAdmin>
+        <HouseholdPage />
       </RequireAdmin>
     ),
   },

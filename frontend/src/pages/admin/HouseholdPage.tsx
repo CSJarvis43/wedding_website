@@ -1,0 +1,219 @@
+import { useQuery } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import { Link, useParams } from 'react-router'
+
+import { SectionHeading } from '@/components/layout/SectionHeading'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { ApiError, apiGet } from '@/lib/api'
+import { useLoginRedirect } from '@/lib/useLoginRedirect'
+
+import { AdminLayout } from './AdminLayout'
+
+type HouseholdDetail = {
+  id: number
+  display_name: string
+  plus_one_allowance: number
+  guests: {
+    first_name: string
+    last_name: string
+    nickname: string | null
+    added_by_household: boolean
+  }[]
+  address: {
+    line1: string
+    line2: string | null
+    city: string
+    state: string
+    zip: string
+  } | null
+  address_submitted_at: string | null
+  links: Record<string, string>
+}
+
+const COPY_FAILED = "Couldn't copy. Select the link and copy it."
+
+// A read-only link with a button that copies it. The link stays visible, so when copying
+// fails (no clipboard in an insecure context, or a refused write) it is selected for the
+// person to copy by hand.
+function CopyableLink({
+  id,
+  label,
+  buttonLabel,
+  link,
+}: {
+  id: string
+  label: string
+  buttonLabel: string
+  link: string
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  // Always rendered, and emptied before each copy, so a repeat copy is announced again.
+  const [status, setStatus] = useState('')
+
+  async function copy() {
+    setStatus('')
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard')
+      await navigator.clipboard.writeText(link)
+      setStatus('Copied')
+    } catch {
+      input.current?.select()
+      setStatus(COPY_FAILED)
+    }
+  }
+
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+        <Input
+          ref={input}
+          id={id}
+          readOnly
+          value={link}
+          className="h-11 flex-1"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <Button
+          variant="secondary"
+          className="min-h-11"
+          onClick={() => void copy()}
+        >
+          {buttonLabel}
+        </Button>
+      </div>
+      <p role="status" className="mt-2 min-h-5 text-ink-muted">
+        {status}
+      </p>
+    </div>
+  )
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
+function NotFound() {
+  return <p className="mt-8 text-ink">Household not found.</p>
+}
+
+export function HouseholdPage() {
+  const { id = '' } = useParams()
+  const validId = /^[1-9]\d*$/.test(id)
+  const household = useQuery({
+    queryKey: ['admin', 'household', id],
+    queryFn: () => apiGet<HouseholdDetail>(`/api/admin/households/${id}`),
+    enabled: validId,
+  })
+  useLoginRedirect(household.error)
+  const notFound =
+    !validId ||
+    (household.error instanceof ApiError && household.error.status === 404)
+  const data = household.data
+
+  return (
+    <AdminLayout>
+      <Link
+        to="/admin"
+        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
+      >
+        Households
+      </Link>
+
+      {notFound && <NotFound />}
+      {!notFound && household.isPending && (
+        <p className="mt-8 text-ink-muted">Loading…</p>
+      )}
+      {!notFound && household.isError && (
+        <p role="alert" className="mt-8 border-l-2 border-fig pl-3 text-ink">
+          Couldn&apos;t load this household. Try again.
+        </p>
+      )}
+
+      {data && (
+        <>
+          <SectionHeading
+            level={1}
+            className="mt-4 [&_h1]:text-[34px] md:[&_h1]:text-5xl"
+          >
+            {data.display_name}
+          </SectionHeading>
+
+          <section aria-labelledby="guests-heading" className="mt-8">
+            <h2 id="guests-heading" className="text-2xl">
+              Guests
+            </h2>
+            <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
+              {data.guests.map((guest, index) => (
+                <li key={index} className="px-4 py-3 text-ink">
+                  <span>
+                    {guest.first_name} {guest.last_name}
+                  </span>
+                  {guest.nickname && (
+                    <span className="text-ink-muted">
+                      {' '}
+                      (&ldquo;{guest.nickname}&rdquo;)
+                    </span>
+                  )}
+                  {guest.added_by_household && (
+                    <span className="text-ink-muted">
+                      {' '}
+                      · added by household
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-ink">
+              Plus-ones allowed: {data.plus_one_allowance}
+            </p>
+          </section>
+
+          <section aria-labelledby="address-heading" className="mt-8">
+            <h2 id="address-heading" className="text-2xl">
+              Address
+            </h2>
+            {data.address ? (
+              <address className="mt-3 text-ink not-italic">
+                <div>{data.address.line1}</div>
+                {data.address.line2 && <div>{data.address.line2}</div>}
+                <div>
+                  {data.address.city}, {data.address.state} {data.address.zip}
+                </div>
+                {data.address_submitted_at && (
+                  <div className="mt-2 text-ink-muted">
+                    Submitted {formatDate(data.address_submitted_at)}
+                  </div>
+                )}
+              </address>
+            ) : (
+              <p className="mt-3 text-ink-muted">No address yet</p>
+            )}
+          </section>
+
+          <section aria-labelledby="links-heading" className="mt-8">
+            <h2 id="links-heading" className="text-2xl">
+              Personal link
+            </h2>
+            <div className="mt-3">
+              <CopyableLink
+                id="address-link"
+                label="Address link"
+                buttonLabel="Copy address link"
+                link={data.links.address ?? ''}
+              />
+            </div>
+          </section>
+
+          {/* #37: audit history panel goes here */}
+        </>
+      )}
+    </AdminLayout>
+  )
+}
