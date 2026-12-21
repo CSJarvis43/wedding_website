@@ -1,9 +1,22 @@
 """The Postable address book import: cleaning, parsing, matching, planning and applying."""
 
+import csv
+import io
+
 import pytest
+from openpyxl import Workbook
 
 from wedding.models.us_states import US_STATE_CODES, US_STATE_NAMES
-from wedding.postable_import import SourceAddress, check_address, check_contact, state_code
+from wedding.postable_import import (
+    OPTIONAL_COLUMNS,
+    REQUIRED_COLUMNS,
+    SourceAddress,
+    check_address,
+    check_contact,
+    parse_postable,
+    state_code,
+)
+from wedding.spreadsheets import SpreadsheetError, parse_spreadsheet
 
 # State names
 
@@ -215,3 +228,173 @@ def test_a_bad_phone_does_not_drop_a_good_email():
     assert check.email == "guest@example.com"
     assert check.phone is None
     assert [e.field for e in check.errors] == ["phone"]
+
+
+# Parsing the export
+
+# The export's real header row, in order.
+POSTABLE_HEADER = (
+    "Title|First Name|Middle Name|Last Name|Partner Title|Partner First Name|Partner Middle Name"
+    "|Partner Last Name|Names Together|Names Formal|Names Super-formal|Names Family|Company"
+    "|Address1|Address2|City|State/Region|Postal Code|Country|Main Phone|Email"
+    "|Partner/Spouse Email|Partner/Spouse Phone Number|Birthday|Partner Birthday|Anniversary"
+    + "".join(f"|Child {n} First Name|Child {n} Birthday" for n in range(1, 7))
+    + "".join(f"|Pet {n} Name|Pet {n} Type|Pet {n} Birthday" for n in range(1, 7))
+    + "|Notes|Groups|Added On|Address Freshen Requested On|Last Updated On|Confirmed On"
+).split("|")
+
+NOTES = "IGNORED-NOTES-TEXT"
+BIRTHDAY = "IGNORED-1990-01-01"
+CHILD = "IGNORED-CHILD-NAME"
+PET = "IGNORED-PET-NAME"
+SENTINELS = (NOTES, BIRTHDAY, CHILD, PET)
+
+
+def postable_row(**cells) -> dict[str, str]:
+    """A fake export row by column name, with sentinels in the columns that are ignored."""
+    row = {
+        "Title": "Dr",
+        "First Name": "Jane",
+        "Last Name": "Doe",
+        "Partner First Name": "John",
+        "Partner Last Name": "Smith",
+        "Names Together": "Jane Doe and John Smith",
+        "Address1": "123 Example St",
+        "City": "Springfield",
+        "State/Region": "CO",
+        "Postal Code": "80513",
+        "Main Phone": "+12025550100",
+        "Email": "guest@example.com",
+        "Birthday": BIRTHDAY,
+        "Partner Birthday": BIRTHDAY,
+        "Child 1 First Name": CHILD,
+        "Pet 1 Name": PET,
+        "Notes": NOTES,
+    }
+    row.update(cells)
+    return row
+
+
+def export_lines(rows, header=POSTABLE_HEADER) -> list[list]:
+    return [list(header), *([row.get(name, "") for name in header] for row in rows)]
+
+
+def export_csv(rows, header=POSTABLE_HEADER) -> bytes:
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(export_lines(rows, header))
+    return buffer.getvalue().encode()
+
+
+def export_xlsx(rows, header=POSTABLE_HEADER) -> bytes:
+    workbook = Workbook()
+    for line in export_lines(rows, header):
+        workbook.active.append([None if cell == "" else cell for cell in line])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def test_the_header_row_has_the_62_columns_of_the_export():
+    assert len(POSTABLE_HEADER) == 62
+
+
+def test_a_csv_and_an_xlsx_parse_to_the_same_rows():
+    rows = [postable_row(), postable_row(**{"First Name": "Richard", "Last Name": "Roe"})]
+
+    from_csv = parse_postable("csv", export_csv(rows))
+    from_xlsx = parse_postable("xlsx", export_xlsx(rows))
+
+    assert from_csv == from_xlsx
+    assert [r.row for r in from_csv] == [2, 3]
+    first = from_csv[0]
+    assert first.names_together == "Jane Doe and John Smith"
+    assert (first.person1.first_name, first.person1.last_name) == ("Jane", "Doe")
+    assert first.person1.email == "guest@example.com"
+    assert first.person1.phone == "+12025550100"
+    assert (first.person2.first_name, first.person2.last_name) == ("John", "Smith")
+    assert first.address.line1 == "123 Example St"
+    assert first.address.zip == "80513"
+
+
+def test_only_the_mapped_columns_are_kept_and_no_sentinel_survives():
+    data = export_csv([postable_row()])
+
+    (raw,) = parse_spreadsheet(
+        "upload.csv", data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
+    )
+    assert set(raw.values) == {*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS}
+    for fmt, content in (("csv", data), ("xlsx", export_xlsx([postable_row()]))):
+        (row,) = parse_postable(fmt, content)
+        for sentinel in SENTINELS:
+            assert sentinel not in repr(row)
+            assert sentinel not in row.model_dump_json()
+
+
+def test_a_numeric_zip_in_an_xlsx_parses_as_text():
+    (row,) = parse_postable("xlsx", export_xlsx([postable_row(**{"Postal Code": 2134})]))
+
+    assert row.address.zip == "2134"
+
+
+def test_headers_in_any_order_work():
+    header = list(reversed(POSTABLE_HEADER))
+
+    (row,) = parse_postable("csv", export_csv([postable_row()], header))
+
+    assert row.person1.first_name == "Jane"
+    assert row.address.city == "Springfield"
+
+
+def test_a_file_missing_a_required_column_names_it():
+    header = [name for name in POSTABLE_HEADER if name != "Postal Code"]
+
+    with pytest.raises(SpreadsheetError, match="Postal Code"):
+        parse_postable("csv", export_csv([postable_row()], header))
+
+
+def test_a_file_without_the_optional_columns_still_parses():
+    header = list(REQUIRED_COLUMNS)
+
+    (row,) = parse_postable("csv", export_csv([postable_row()], header))
+
+    assert row.person2.first_name == ""
+    assert row.person1.email == ""
+
+
+def test_a_blank_row_is_skipped():
+    rows = [postable_row(), {}, postable_row()]
+
+    assert [r.row for r in parse_postable("csv", export_csv(rows))] == [2, 4]
+
+
+def test_an_unknown_format_is_rejected():
+    with pytest.raises(SpreadsheetError):
+        parse_postable("pdf", b"anything")
+
+
+def test_a_row_with_no_person_and_no_names_together_has_no_identity():
+    named, nameless = parse_postable(
+        "csv",
+        export_csv([postable_row(), postable_row(**{"First Name": "", "Names Together": ""})]),
+    )
+
+    assert named.has_identity
+    assert nameless.person2.first_name == "John"
+    # John Smith is still a person.
+    assert nameless.has_identity
+    (empty,) = parse_postable(
+        "csv",
+        export_csv(
+            [
+                postable_row(
+                    **{
+                        "First Name": "",
+                        "Partner First Name": "",
+                        "Names Together": "",
+                        "Address1": "123 Example St",
+                    }
+                )
+            ]
+        ),
+    )
+    assert not empty.has_identity

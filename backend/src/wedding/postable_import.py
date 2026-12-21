@@ -13,6 +13,28 @@ from pydantic import BaseModel, Field, ValidationError
 from wedding.addresses import AddressIn
 from wedding.contacts import ContactIn
 from wedding.models.us_states import US_STATE_NAMES
+from wedding.spreadsheets import Row, parse_spreadsheet
+
+# The only columns read from the export. Nothing else is requested, so nothing else is kept.
+REQUIRED_COLUMNS = (
+    "First Name",
+    "Last Name",
+    "Names Together",
+    "Address1",
+    "City",
+    "State/Region",
+    "Postal Code",
+)
+OPTIONAL_COLUMNS = (
+    "Partner First Name",
+    "Partner Last Name",
+    "Address2",
+    "Country",
+    "Main Phone",
+    "Email",
+    "Partner/Spouse Email",
+    "Partner/Spouse Phone Number",
+)
 
 # A loose bound on request size; the real limits are AddressIn's and ContactIn's.
 _LOOSE = 1000
@@ -139,3 +161,71 @@ def check_contact(email: str, phone: str) -> ContactCheck:
                 FieldError(field=name, message=_error_message(e["msg"])) for e in error.errors()
             )
     return ContactCheck(email=values["email"], phone=values["phone"], errors=errors)
+
+
+class SourcePerson(BaseModel):
+    first_name: str = Field(default="", max_length=_LOOSE)
+    last_name: str = Field(default="", max_length=_LOOSE)
+    email: str = Field(default="", max_length=_LOOSE)
+    phone: str = Field(default="", max_length=_LOOSE)
+
+    @property
+    def present(self) -> bool:
+        """A person is someone with both a first and a last name."""
+        return bool(self.first_name and self.last_name)
+
+
+class SourceRow(BaseModel):
+    """One Postable row, reduced to the mapped columns. Field names are ours, not Postable's."""
+
+    row: int
+    names_together: str = Field(default="", max_length=_LOOSE)
+    person1: SourcePerson = SourcePerson()
+    person2: SourcePerson = SourcePerson()
+    address: SourceAddress = SourceAddress()
+
+    @property
+    def people(self) -> list[tuple[int, SourcePerson]]:
+        """The people present in the row, with their slot (1 or 2)."""
+        return [(slot, p) for slot, p in ((1, self.person1), (2, self.person2)) if p.present]
+
+    @property
+    def has_identity(self) -> bool:
+        """Whether there is anyone, or a Names Together, to match the row on."""
+        return bool(self.people or self.names_together)
+
+
+def _source_row(raw: Row) -> SourceRow:
+    v = raw.values
+    return SourceRow(
+        row=raw.number,
+        names_together=v["Names Together"],
+        person1=SourcePerson(
+            first_name=v["First Name"],
+            last_name=v["Last Name"],
+            email=v["Email"],
+            phone=v["Main Phone"],
+        ),
+        person2=SourcePerson(
+            first_name=v["Partner First Name"],
+            last_name=v["Partner Last Name"],
+            email=v["Partner/Spouse Email"],
+            phone=v["Partner/Spouse Phone Number"],
+        ),
+        address=SourceAddress(
+            line1=v["Address1"],
+            line2=v["Address2"],
+            city=v["City"],
+            state=v["State/Region"],
+            zip=v["Postal Code"],
+            country=v["Country"],
+        ),
+    )
+
+
+def parse_postable(file_format: str, data: bytes) -> list[SourceRow]:
+    """Parse the export (`csv` or `xlsx`) in memory. Raises SpreadsheetError if unusable."""
+    rows = parse_spreadsheet(
+        f"upload.{file_format}", data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
+    )
+    return [_source_row(r) for r in rows]
