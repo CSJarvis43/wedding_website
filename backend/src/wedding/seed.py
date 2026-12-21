@@ -17,6 +17,7 @@ from wedding.models import (
     EventInvitee,
     Guest,
     Household,
+    RegistryItem,
     RsvpResponse,
     RsvpStatus,
 )
@@ -73,6 +74,28 @@ def get_or_create_event(session: Session, name: str, **fields) -> Event:
         session.add(event)
         session.flush()
     return event
+
+
+ITEMS = [
+    # (name, note, price in cents, desired, store path, picture)
+    ("Dutch oven", "Any colour", 35000, 1, "dutch-oven", None),
+    ("Dinner place settings", "Plates, bowls and mugs", 2500, 8, "place-settings", None),
+    ("Stand mixer", None, 40000, 1, "stand-mixer", "https://img.example.com/stand-mixer.jpg"),
+    ("Bath towels", "White or grey", 3000, 4, "bath-towels", None),
+    ("Chef's knife", None, 12000, 1, "chefs-knife", None),
+    ("Picnic blanket", None, 6000, 1, "picnic-blanket", None),
+    ("Cheese board", "Wood, with a knife set", 4500, 1, "cheese-board", None),
+]
+
+
+def get_or_create_item(session: Session, name: str, position: int, **fields) -> RegistryItem:
+    # Matched by name including removed items, so re-seeding never brings one back.
+    item = session.exec(select(RegistryItem).where(RegistryItem.name == name)).first()
+    if item is None:
+        item = RegistryItem(name=name, position=position, **fields)
+        session.add(item)
+        session.flush()
+    return item
 
 
 def invite(session: Session, event: Event, guest: Guest) -> None:
@@ -163,6 +186,18 @@ def seed(session: Session) -> None:
     answer(session, alex, wedding, RsvpStatus.yes)
     answer(session, pat, wedding, RsvpStatus.yes)
     answer(session, alex, welcome, RsvpStatus.no)
+
+    for position, (name, note, price_cents, desired, path, image_url) in enumerate(ITEMS):
+        get_or_create_item(
+            session,
+            name,
+            position,
+            note=note,
+            price_cents=price_cents,
+            quantity_desired=desired,
+            store_url=f"https://store.example.com/{path}",
+            image_url=image_url,
+        )
 
 
 def is_local_host(host: str | None) -> bool:

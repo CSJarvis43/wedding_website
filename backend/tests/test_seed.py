@@ -1,10 +1,14 @@
+from datetime import UTC, datetime
+
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlmodel import Session, select
 
 from wedding import seed
+from wedding.models import RegistryItem
 from wedding.settings import get_settings
 
-TABLES = ["household", "guest", "event", "event_invitee", "rsvp_response"]
+TABLES = ["household", "guest", "event", "event_invitee", "rsvp_response", "registry_item"]
 
 # Every name the seed may use. Anything else would be a sign of real data sneaking in.
 FAKE_NAMES = {
@@ -116,3 +120,45 @@ def test_seed_refuses_a_database_on_a_non_local_host(monkeypatch, host):
 @pytest.mark.parametrize("host", [None, "localhost", "127.0.0.1", "db"])
 def test_local_hosts_are_allowed_including_the_compose_db_service(host):
     assert seed.is_local_host(host)
+
+
+def test_seed_adds_generic_registry_items(conn):
+    seed.main()
+
+    rows = conn.execute(
+        text(
+            "select name, quantity_desired, store_url, image_url, position "
+            "from registry_item order by position"
+        )
+    ).all()
+    assert 6 <= len(rows) <= 8
+    positions = [row.position for row in rows]
+    assert positions == sorted(set(positions))
+    assert all(row.store_url.startswith("https://store.example.com/") for row in rows)
+    assert all(row.image_url is None or "img.example.com" in row.image_url for row in rows)
+    assert {row.name: row.quantity_desired for row in rows}["Dinner place settings"] == 8
+    assert scalar(conn, "select count(*) from registry_claim") == 0
+
+
+def test_seed_does_not_bring_back_a_removed_item(conn, migrated_database):
+    seed.main()
+    # Through the ORM, as the admin API does, so the change is audited like a real removal.
+    engine = create_engine(migrated_database)
+    with Session(engine) as session:
+        mixer = session.exec(select(RegistryItem).where(RegistryItem.name == "Stand mixer")).one()
+        mixer.deleted_at = datetime.now(UTC)
+        session.commit()
+    engine.dispose()
+    before = scalar(conn, "select count(*) from registry_item")
+
+    seed.main()
+
+    assert scalar(conn, "select count(*) from registry_item") == before
+    assert (
+        scalar(
+            conn,
+            "select count(*) from registry_item "
+            "where name = 'Stand mixer' and deleted_at is not null",
+        )
+        == 1
+    )
