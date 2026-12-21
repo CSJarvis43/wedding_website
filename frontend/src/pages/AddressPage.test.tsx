@@ -175,12 +175,59 @@ describe('AddressPage', () => {
     expect(screen.queryByLabelText('Street address')).not.toBeInTheDocument()
   })
 
-  it('keeps what was typed and shows the ZIP error when the server rejects the ZIP', async () => {
+  it.each([
+    ['line1', 'Street address', 'Check your street address.'],
+    [
+      'line2',
+      /Apartment, suite or unit/,
+      'Check your apartment, suite or unit.',
+    ],
+    ['city', 'City', 'Check your city.'],
+    ['state', 'State', 'Choose your state.'],
+    ['zip', 'ZIP code', 'Enter a ZIP like 80513 or 80513-1234.'],
+  ] as const)(
+    'keeps what was typed and shows the %s error when the server rejects it',
+    async (field, label, message) => {
+      stubFetch({
+        [ME]: () => me(),
+        [ADDRESS]: () =>
+          Response.json(
+            { detail: [{ loc: ['body', field], type: 'value_error' }] },
+            { status: 422 },
+          ),
+      })
+      renderRoute('/address')
+      const user = userEvent.setup()
+      await fillIn(user)
+
+      await send(user)
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(label)).toHaveAccessibleDescription(
+          message,
+        ),
+      )
+      expect(screen.getByLabelText(label)).toHaveFocus()
+      expect(screen.getByLabelText('Street address')).toHaveValue(
+        '  123 Example St ',
+      )
+      expect(screen.getByLabelText('City')).toHaveValue(' Anytown ')
+      expect(screen.getByLabelText('State')).toHaveValue('CO')
+    },
+  )
+
+  it('shows every field the server names, and focuses the first in form order', async () => {
     stubFetch({
       [ME]: () => me(),
       [ADDRESS]: () =>
         Response.json(
-          { detail: [{ loc: ['body', 'zip'], type: 'value_error' }] },
+          {
+            detail: [
+              { loc: ['body', 'zip'], type: 'value_error' },
+              { loc: ['body', 'city'], type: 'value_error' },
+              { loc: ['body', 'line1'], type: 'value_error' },
+            ],
+          },
           { status: 422 },
         ),
     })
@@ -190,15 +237,16 @@ describe('AddressPage', () => {
 
     await send(user)
 
-    expect(
-      await screen.findByLabelText('ZIP code'),
-    ).toHaveAccessibleDescription('Enter a ZIP like 80513 or 80513-1234.')
-    expect(screen.getByLabelText('ZIP code')).toHaveFocus()
-    expect(screen.getByLabelText('Street address')).toHaveValue(
-      '  123 Example St ',
+    await waitFor(() =>
+      expect(screen.getByLabelText('Street address')).toHaveFocus(),
     )
-    expect(screen.getByLabelText('City')).toHaveValue(' Anytown ')
-    expect(screen.getByLabelText('State')).toHaveValue('CO')
+    expect(screen.getByLabelText('City')).toHaveAccessibleDescription(
+      'Check your city.',
+    )
+    expect(screen.getByLabelText('ZIP code')).toHaveAccessibleDescription(
+      'Enter a ZIP like 80513 or 80513-1234.',
+    )
+    expect(screen.getByLabelText('State')).not.toHaveAttribute('aria-invalid')
   })
 
   it('shows a general error when the server names a field the form does not have', async () => {
@@ -317,6 +365,45 @@ describe('AddressPage', () => {
       ),
     ).toBeInTheDocument()
   })
+
+  it.each([
+    ['a server error', 500],
+    ['a reset link', 401],
+  ])(
+    'still thanks the household when the refresh after saving hits %s',
+    async (_name, status) => {
+      let saves = 0
+      stubFetch({
+        [ME]: () =>
+          saves === 0 ? me() : Response.json({ detail: 'x' }, { status }),
+        [ADDRESS]: () => {
+          saves += 1
+          return saved()
+        },
+      })
+      renderRoute('/address')
+      const user = userEvent.setup()
+      await fillIn(user)
+
+      await send(user)
+
+      const heading = await screen.findByRole('heading', {
+        name: 'Thank you!',
+      })
+      // Give the failed refetch time to land; the thanks must survive it.
+      await waitFor(() => expect(heading).toHaveFocus())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(
+        screen.getByRole('heading', { name: 'Thank you!' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText(/Couldn't load this page/),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText('Open the personal link we sent you to continue.'),
+      ).not.toBeInTheDocument()
+    },
+  )
 
   it('asks for the personal link when the household is not signed in', async () => {
     stubFetch({

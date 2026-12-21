@@ -221,22 +221,8 @@ export function AddressPage() {
     save.mutate(result.address)
   }
 
-  if (me.isPending) return <p className="text-ink-muted">Loading…</p>
-  if (
-    (me.error instanceof ApiError && me.error.status === 401) ||
-    (save.error instanceof ApiError && save.error.status === 401)
-  ) {
-    return <SignedOut />
-  }
-  if (me.isError) {
-    return (
-      <div className="flex flex-col items-start gap-6">
-        <ErrorMessage>Couldn&apos;t load this page. Try again.</ErrorMessage>
-        <Button onClick={() => void me.refetch()}>Try again</Button>
-      </div>
-    )
-  }
-
+  // Before the checks on `me`: once the address is saved, a failed refresh of `me` mustn't hide
+  // the thanks, or the guest may send it again.
   if (sent) {
     return (
       <div className="flex max-w-[720px] flex-col items-start gap-6">
@@ -261,6 +247,22 @@ export function AddressPage() {
         >
           Send a different address
         </Button>
+      </div>
+    )
+  }
+
+  if (me.isPending) return <p className="text-ink-muted">Loading…</p>
+  if (
+    (me.error instanceof ApiError && me.error.status === 401) ||
+    (save.error instanceof ApiError && save.error.status === 401)
+  ) {
+    return <SignedOut />
+  }
+  if (me.isError) {
+    return (
+      <div className="flex flex-col items-start gap-6">
+        <ErrorMessage>Couldn&apos;t load this page. Try again.</ErrorMessage>
+        <Button onClick={() => void me.refetch()}>Try again</Button>
       </div>
     )
   }
