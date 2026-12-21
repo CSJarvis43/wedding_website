@@ -6,11 +6,16 @@ resetting the token (#66) ends every old link and cookie at once.
 """
 
 import re
+from datetime import timedelta
 
 from sqlmodel import Session, col, select
 
 from wedding.models import Household
 from wedding.models.household import LINK_TOKEN_PATTERN
+
+GUEST_COOKIE = "guest_link"
+# The longest a browser (Chrome) will keep a cookie. Opening the link again renews it.
+COOKIE_LIFETIME = timedelta(days=400)
 
 # Longer than any token we hand out, so an over-long value is rejected before it can reach the
 # database or a log.
