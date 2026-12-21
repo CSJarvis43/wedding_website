@@ -777,6 +777,9 @@ describe('ImportPostablePage: confirming', () => {
       within(panel(/Row 3/)).getByText('Same household as row 2'),
     ).toBeInTheDocument()
     expect(confirmButton()).toBeDisabled()
+    expect(confirmButton()).toHaveAccessibleDescription(
+      /Two rows are for the same household/,
+    )
 
     await user.click(
       within(panel(/Row 3/)).getByRole('checkbox', { name: 'Import this row' }),

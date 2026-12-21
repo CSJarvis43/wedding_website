@@ -280,7 +280,7 @@ function RowPanel({
   return (
     <section
       aria-labelledby={headingId}
-      className="border border-line bg-surface p-4 min-[480px]:p-6"
+      className="border border-line bg-surface p-4 break-words min-[480px]:p-6"
     >
       <h2 id={headingId} className="flex flex-col gap-1">
         <span className={labelClass}>Row {plan.row}</span>{' '}
@@ -482,6 +482,7 @@ function Summary({ plan }: { plan: PostablePlan }) {
 export function ImportPostablePage() {
   const fileInputId = useId()
   const helpId = useId()
+  const duplicateId = useId()
   const [file, setFile] = useState<File | null>(null)
   const [rows, setRows] = useState<ReviewRow[]>([])
   const preview = useMutation({
@@ -619,6 +620,7 @@ export function ImportPostablePage() {
           <div className="mt-10">
             <Button
               className="h-11 min-h-11"
+              aria-describedby={duplicates.size > 0 ? duplicateId : undefined}
               disabled={
                 toSend.length === 0 || duplicates.size > 0 || confirm.isPending
               }
@@ -627,7 +629,7 @@ export function ImportPostablePage() {
               Import {plural(toSend.length, 'row', 'rows')}
             </Button>
             {duplicates.size > 0 && (
-              <p className="mt-2 text-ink-muted">
+              <p id={duplicateId} className="mt-2 text-ink-muted">
                 Two rows are for the same household. Skip one or change its
                 household first.
               </p>
