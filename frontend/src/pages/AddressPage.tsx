@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, CircleAlert } from 'lucide-react'
 import {
   type FormEvent,
@@ -12,7 +12,7 @@ import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ApiError, apiGet, apiPut } from '@/lib/api'
+import { ApiError, apiPut } from '@/lib/api'
 import {
   ADDRESS_FIELDS,
   type AddressErrors,
@@ -20,9 +20,8 @@ import {
   type AddressFields,
   validateAddress,
 } from '@/lib/addressRules'
+import { HOUSEHOLD_ME_KEY, useHousehold } from '@/lib/useHousehold'
 import { US_MILITARY, US_STATES, US_TERRITORIES } from '@/lib/usStates'
-
-type HouseholdMe = { display_name: string; has_address: boolean }
 
 const EMPTY: AddressFields = {
   line1: '',
@@ -161,10 +160,7 @@ function StateSelect({
 // is never shown back (D8): the form always starts empty, and a note says one is on file.
 export function AddressPage() {
   const queryClient = useQueryClient()
-  const me = useQuery({
-    queryKey: ['household', 'me'],
-    queryFn: () => apiGet<HouseholdMe>('/api/household/me'),
-  })
+  const me = useHousehold()
   const [values, setValues] = useState<AddressFields>(EMPTY)
   const [errors, setErrors] = useState<AddressErrors>({})
   const [general, setGeneral] = useState(false)
@@ -177,7 +173,7 @@ export function AddressPage() {
       apiPut('/api/household/address', address),
     onSuccess: () => {
       setSent(true)
-      void queryClient.invalidateQueries({ queryKey: ['household', 'me'] })
+      void queryClient.invalidateQueries({ queryKey: HOUSEHOLD_ME_KEY })
     },
     onError: (error) => {
       const fieldErrors: AddressErrors = {}
