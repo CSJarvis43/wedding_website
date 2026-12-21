@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from wedding.main import app
 from wedding.models import AuditLog, Household, RegistryClaim
+from wedding.registry import totals
 
 DOE_TOKEN = "fake-token-000000000001"
 ROE_TOKEN = "fake-token-000000000002"
@@ -223,3 +224,81 @@ def test_a_fully_claimed_item_is_409_only_0_left(client, households, engine, ite
 
     assert response.status_code == 409
     assert response.json() == {"detail": "Only 0 left"}
+
+
+# Undo
+
+
+def undo(client, claim_id):
+    return client.delete(f"{CLAIMS}/{claim_id}")
+
+
+def test_undoing_removes_the_claim_and_frees_the_units(client, households, engine, item):
+    with engine.begin() as conn:
+        mine = add_registry_claim(conn, item, household_id=DOE_ID, quantity=3)
+
+    response = undo(as_household(client), mine)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert claim_rows(engine) == []
+    with Session(engine) as session:
+        assert totals(session, [item]) == {item: 0}
+        deleted = session.exec(
+            select(AuditLog).where(
+                AuditLog.table_name == "registry_claim", AuditLog.action == "delete"
+            )
+        ).all()
+    assert [r.actor for r in deleted] == [f"household:{DOE_ID}"]
+    assert post_claim(client, item, 3).status_code == 201
+
+
+def test_undoing_someone_elses_claim_is_404(client, households, engine, item):
+    with engine.begin() as conn:
+        theirs = add_registry_claim(conn, item, household_id=ROE_ID)
+
+    assert undo(as_household(client), theirs).status_code == 404
+    assert [c.id for c in claim_rows(engine)] == [theirs]
+
+
+def test_undoing_an_admin_mark_is_404(client, households, engine, item):
+    with engine.begin() as conn:
+        mark = add_registry_claim(conn, item, household_id=None)
+
+    assert undo(as_household(client), mark).status_code == 404
+    assert [c.id for c in claim_rows(engine)] == [mark]
+
+
+def test_undoing_a_missing_claim_is_404(client, households):
+    assert undo(as_household(client), 999_999).status_code == 404
+
+
+def test_undoing_without_a_household_is_401(client, households, engine, item):
+    with engine.begin() as conn:
+        mine = add_registry_claim(conn, item, household_id=DOE_ID)
+
+    assert undo(client, mine).status_code == 401
+    assert len(claim_rows(engine)) == 1
+
+
+@pytest.mark.parametrize("claim_id", [0, 2_147_483_648])
+def test_a_bad_claim_id_is_422(client, households, claim_id):
+    assert undo(as_household(client), claim_id).status_code == 422
+
+
+def test_undo_still_works_after_the_item_was_removed(client, households, engine):
+    with engine.begin() as conn:
+        removed = add_registry_item(conn, deleted_at="2027-01-01T00:00:00+00:00")
+        mine = add_registry_claim(conn, removed, household_id=DOE_ID)
+
+    assert undo(as_household(client), mine).status_code == 204
+
+
+def test_claims_on_a_removed_item_stay_in_the_list(client, households, engine):
+    with engine.begin() as conn:
+        removed = add_registry_item(conn, deleted_at="2027-01-01T00:00:00+00:00")
+        mine = add_registry_claim(conn, removed, household_id=DOE_ID)
+
+    claims = as_household(client).get(CLAIMS).json()["claims"]
+
+    assert [c["id"] for c in claims] == [mine]

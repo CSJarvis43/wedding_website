@@ -6,7 +6,7 @@ The routes arrive with later issues. The routers are mounted now so they have on
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from pydantic import BaseModel, Field, StrictInt
 from sqlmodel import Session, select
 
@@ -98,3 +98,27 @@ def make_claim(
     }
     session.commit()
     return result
+
+
+@household_router.delete("/claims/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
+def undo_claim(
+    claim_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    household: Annotated[Household, Depends(require_household)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    """Undo one of the household's own claims.
+
+    Someone else's claim and an admin's mark are both a 404, the same as a missing id, so the
+    answer never reveals that another household claimed something. No item lock is needed: undoing
+    only frees units, and the next claim sums them again under its own lock.
+    """
+    found = session.exec(
+        select(RegistryClaim).where(
+            RegistryClaim.id == claim_id, RegistryClaim.household_id == household.id
+        )
+    ).one_or_none()
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Claim not found")
+    session.delete(found)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
