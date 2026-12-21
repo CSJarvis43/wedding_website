@@ -1,0 +1,98 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import type { RegistryItem } from '@/lib/registry'
+
+import { RegistryItemCard } from './RegistryItemCard'
+
+const item: RegistryItem = {
+  id: 1,
+  name: 'Dutch oven',
+  note: 'Any color is fine',
+  price_cents: 35000,
+  store_url: 'https://store.example.com/dutch-oven',
+  image_url: 'https://store.example.com/dutch-oven.jpg',
+  desired: 1,
+  claimed: 0,
+}
+
+function renderCard(overrides: Partial<RegistryItem> = {}) {
+  return render(<RegistryItemCard item={{ ...item, ...overrides }} />)
+}
+
+describe('RegistryItemCard', () => {
+  it('shows the name, note and price', () => {
+    renderCard()
+    expect(screen.getByText('Dutch oven')).toBeInTheDocument()
+    expect(screen.getByText('Any color is fine')).toBeInTheDocument()
+    expect(screen.getByText('$350.00')).toBeInTheDocument()
+  })
+
+  it('leaves out a missing price and note', () => {
+    renderCard({ price_cents: null, note: null })
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Any color is fine')).not.toBeInTheDocument()
+  })
+
+  it('shows neither a count nor "Purchased" for one unwanted-yet item', () => {
+    renderCard({ desired: 1, claimed: 0 })
+    expect(screen.queryByText(/claimed/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Purchased')).not.toBeInTheDocument()
+  })
+
+  it('shows how many of several are claimed', () => {
+    renderCard({ desired: 8, claimed: 3 })
+    expect(screen.getByText('3 of 8 claimed')).toBeInTheDocument()
+    expect(screen.queryByText('Purchased')).not.toBeInTheDocument()
+  })
+
+  it('says Purchased once a single item is claimed', () => {
+    renderCard({ desired: 1, claimed: 1 })
+    expect(screen.getByText('Purchased')).toBeInTheDocument()
+    expect(screen.queryByText(/claimed/)).not.toBeInTheDocument()
+  })
+
+  it('says Purchased once every one of several is claimed', () => {
+    renderCard({ desired: 8, claimed: 8 })
+    expect(screen.getByText('Purchased')).toBeInTheDocument()
+    expect(screen.queryByText(/of 8 claimed/)).not.toBeInTheDocument()
+  })
+
+  it('links to the store in a new tab without leaking the opener', () => {
+    renderCard()
+    const link = screen.getByRole('link', { name: /view at store/i })
+    expect(link).toHaveAttribute('href', 'https://store.example.com/dutch-oven')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
+  it('renders no link for a store URL that is not http(s)', () => {
+    renderCard({ store_url: 'javascript:alert(1)' })
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('loads the picture lazily', () => {
+    const { container } = renderCard()
+    const img = container.querySelector('img')
+    expect(img).toHaveAttribute('src', item.image_url)
+    expect(img).toHaveAttribute('loading', 'lazy')
+  })
+
+  it('swaps a picture that fails to load for the placeholder', () => {
+    const { container } = renderCard()
+    fireEvent.error(container.querySelector('img')!)
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('img', { name: 'No picture' })).toBeInTheDocument()
+  })
+
+  it('shows the placeholder when there is no picture', () => {
+    const { container } = renderCard({ image_url: null })
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('img', { name: 'No picture' })).toBeInTheDocument()
+  })
+
+  it('has no button, since claiming comes later', () => {
+    renderCard()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+})
