@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GUEST_PAGES } from '@/lib/guestPages'
+import { useHousehold } from '@/lib/useHousehold'
 import { routes } from '@/router'
 import { renderRoute } from '@/test/renderRoute'
 import { stubFetch } from '@/test/stubFetch'
@@ -225,5 +226,46 @@ describe('OpenLinkPage', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'))
     expect(queryClient.getQueryData(['household', 'me'])).toBeUndefined()
+  })
+
+  it('resets household views that are already mounted, so they show the new household', async () => {
+    let opened_ = false
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === SESSION) {
+        opened_ = true
+        return opened()
+      }
+      if (url === ME) {
+        return Response.json({
+          display_name: opened_ ? 'The Roe Family' : 'The Doe Family',
+          has_address: false,
+        })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    function Consumer() {
+      const me = useHousehold()
+      return <p>{me.data ? `Hello ${me.data.display_name}` : 'No household'}</p>
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(['household', 'me'], {
+      display_name: 'The Doe Family',
+      has_address: false,
+    })
+    const router = createMemoryRouter(routes, {
+      initialEntries: [`/h/${TOKEN}`],
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Consumer />
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Hello The Roe Family')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(ME, expect.anything())
   })
 })
