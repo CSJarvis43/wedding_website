@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -689,6 +689,299 @@ describe('ImportPostablePage: picking new or existing values', () => {
     ).toBeNull()
     expect(
       within(row).getByText(/contains characters that aren't allowed/),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('ImportPostablePage: confirming', () => {
+  const CONFIRM_URL = '/api/admin/imports/postable'
+  const janeRow = rowPlan(2, {
+    household: { id: 7, display_name: 'Jane & John Doe' },
+  })
+  const secondForSeven = rowPlan(3, {
+    names_together: 'Jane Doe again',
+    household: { id: 7, display_name: 'Jane & John Doe' },
+  })
+  const roeRow = rowPlan(4, {
+    names_together: 'Richard Roe',
+    household: { id: 9, display_name: 'Richard Roe' },
+    display_name: { postable: 'Richard Roe', differs: true, errors: [] },
+    address: {
+      proposed: {
+        line1: '5 Example Ave',
+        line2: '',
+        city: 'Loveland',
+        state: 'CO',
+        zip: '80537',
+      },
+      existing: {
+        line1: '9 Old Example Rd',
+        line2: '',
+        city: 'Loveland',
+        state: 'CO',
+        zip: '80537',
+      },
+      same: false,
+      errors: [],
+    },
+    people: [
+      person({
+        first_name: 'Richard',
+        last_name: 'Roe',
+        guest_id: 91,
+        email: value({
+          proposed: 'richard@example.com',
+          existing: 'old@example.com',
+        }),
+        phone: value({ errors: [{ field: 'phone', message: 'is bad' }] }),
+      }),
+    ],
+  })
+  const skippedRow = rowPlan(5, {
+    household: { id: 40, display_name: 'Ann Bad-Phone' },
+    default_action: 'skip',
+  })
+
+  async function open(
+    rows: ReturnType<typeof rowPlan>[],
+    confirm: () => Response = () =>
+      Response.json({
+        addresses_saved: 2,
+        names_changed: 0,
+        contacts_saved: 3,
+        rows_applied: 2,
+      }),
+  ) {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan(rows)),
+      [CONFIRM_URL]: confirm,
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return { user, fetchMock }
+  }
+
+  const confirmButton = (name: string | RegExp = /^Import \d+ rows?$/) =>
+    screen.getByRole('button', { name })
+
+  it('flags two applied rows for one household, and disables Confirm until one is skipped', async () => {
+    const { user } = await open([janeRow, secondForSeven, roeRow])
+
+    expect(
+      within(panel(/Row 2/)).getByText('Same household as row 3'),
+    ).toBeInTheDocument()
+    expect(
+      within(panel(/Row 3/)).getByText('Same household as row 2'),
+    ).toBeInTheDocument()
+    expect(confirmButton()).toBeDisabled()
+
+    await user.click(
+      within(panel(/Row 3/)).getByRole('checkbox', { name: 'Import this row' }),
+    )
+
+    expect(screen.queryByText('Same household as row 3')).toBeNull()
+    expect(confirmButton('Import 2 rows')).toBeEnabled()
+  })
+
+  it('clears the flag when one row is moved to another household', async () => {
+    const resolved = rowPlan(3, {
+      household: { id: 40, display_name: 'Ann Bad-Phone' },
+      match: {
+        kind: 'chosen',
+        household_id: 40,
+        candidates: [],
+        message: null,
+      },
+    })
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () =>
+        Response.json(postablePlan([janeRow, secondForSeven])),
+      [RESOLVE_URL]: () => Response.json(resolved),
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    const row = await screen.findByRole('region', { name: /Row 3/ })
+    await within(row).findByRole('option', { name: 'Ann Bad-Phone, 1 guest' })
+
+    await user.selectOptions(
+      within(row).getByRole('combobox', { name: 'Household' }),
+      'Ann Bad-Phone, 1 guest',
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByText('Same household as row 2')).toBeNull(),
+    )
+    expect(confirmButton('Import 2 rows')).toBeEnabled()
+  })
+
+  it('has Confirm disabled while nothing is applied', async () => {
+    await open([skippedRow])
+
+    expect(screen.getByRole('button', { name: 'Import 0 rows' })).toBeDisabled()
+  })
+
+  it('posts only the applied rows, in the ConfirmRow shape, with nothing else', async () => {
+    const { user, fetchMock } = await open([janeRow, skippedRow, roeRow])
+    const roe = panel(/Row 4/)
+    await user.click(
+      within(roe).getByRole('checkbox', {
+        name: 'Use new email for Richard Roe',
+      }),
+    )
+    await user.click(
+      within(roe).getByRole('checkbox', { name: "Use Postable's name" }),
+    )
+
+    await user.click(confirmButton('Import 2 rows'))
+
+    await screen.findByRole('status')
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({
+      rows: [
+        {
+          row: 2,
+          household_id: 7,
+          address: {
+            line1: '123 Example St',
+            line2: '',
+            city: 'Berthoud',
+            state: 'CO',
+            zip: '80513',
+            country: '',
+          },
+          use_new_address: false,
+          use_postable_name: false,
+          names_together: '',
+          people: [
+            {
+              guest_id: 11,
+              email: 'jane@example.com',
+              phone: '+12025550100',
+              use_new_email: false,
+              use_new_phone: false,
+            },
+          ],
+        },
+        {
+          row: 4,
+          household_id: 9,
+          address: null,
+          use_new_address: false,
+          use_postable_name: true,
+          names_together: 'Richard Roe',
+          people: [
+            {
+              guest_id: 91,
+              email: 'richard@example.com',
+              phone: null,
+              use_new_email: true,
+              use_new_phone: false,
+            },
+          ],
+        },
+      ],
+    })
+    expect(String(init?.body)).not.toContain('source')
+    expect(init?.body).not.toBeInstanceOf(File)
+  })
+
+  it('says what was updated, links back, refreshes the household list and clears the review', async () => {
+    const { user, fetchMock } = await open([janeRow, roeRow])
+    const householdFetches = () =>
+      fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLDS_URL).length
+    const before = householdFetches()
+
+    await user.click(confirmButton('Import 2 rows'))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Updated 2 addresses and 3 guests.',
+    )
+    expect(
+      screen.getByRole('link', { name: 'Back to households' }),
+    ).toHaveAttribute('href', '/admin')
+    expect(screen.queryByRole('list', { name: 'Summary' })).toBeNull()
+    await waitFor(() => expect(householdFetches()).toBeGreaterThan(before))
+  })
+
+  it('mentions household names that changed', async () => {
+    await open([janeRow], () =>
+      Response.json({
+        addresses_saved: 1,
+        names_changed: 1,
+        contacts_saved: 1,
+        rows_applied: 1,
+      }),
+    )
+
+    await userEvent.setup().click(confirmButton('Import 1 row'))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Updated 1 address, 1 household name and 1 guest.',
+    )
+  })
+
+  it("shows the server's message on a 422 and keeps every choice", async () => {
+    const { user } = await open([janeRow, roeRow], () =>
+      Response.json(
+        { detail: 'Nothing was imported. Row 2: address zip is required.' },
+        { status: 422 },
+      ),
+    )
+    const roe = panel(/Row 4/)
+    await user.click(
+      within(roe).getByRole('checkbox', { name: 'Use the new address' }),
+    )
+
+    await user.click(confirmButton('Import 2 rows'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nothing was imported. Row 2: address zip is required.',
+    )
+    expect(
+      within(panel(/Row 4/)).getByRole('checkbox', {
+        name: 'Use the new address',
+      }),
+    ).toBeChecked()
+    expect(confirmButton('Import 2 rows')).toBeEnabled()
+  })
+
+  it('disables the button while the request runs', async () => {
+    let finish: (r: Response) => void = () => {}
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    const { user } = await open([janeRow], () => pending as unknown as Response)
+
+    await user.click(confirmButton('Import 1 row'))
+
+    expect(confirmButton('Import 1 row')).toBeDisabled()
+    finish(
+      Response.json({
+        addresses_saved: 1,
+        names_changed: 0,
+        contacts_saved: 0,
+        rows_applied: 1,
+      }),
+    )
+    await screen.findByRole('status')
+  })
+
+  it('sends a 401 on confirm to the login page', async () => {
+    const { user } = await open(
+      [janeRow],
+      () => new Response(null, { status: 401 }),
+    )
+
+    await user.click(confirmButton('Import 1 row'))
+
+    expect(
+      await screen.findByRole('heading', { name: /log in/i }),
     ).toBeInTheDocument()
   })
 })

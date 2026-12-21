@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, CircleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
@@ -10,10 +10,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { apiGet, apiPost, apiUpload } from '@/lib/api'
 import {
+  duplicateHouseholds,
   hasImportable,
   initialChoice,
   initialReview,
   staticFlags,
+  toConfirmRows,
+  type ConfirmResult,
   type AddressFields,
   type FieldError,
   type MatchKind,
@@ -27,7 +30,7 @@ import {
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
-import { errorMessage, isUnauthorized, plural } from './importHelpers'
+import { errorMessage, isUnauthorized, plural, textLink } from './importHelpers'
 import { Alert } from './importParts'
 
 type HouseholdSummary = {
@@ -233,10 +236,13 @@ function HouseholdSelect({
 function RowPanel({
   item,
   households,
+  sameAs,
   onChange,
 }: {
   item: ReviewRow
   households: HouseholdSummary[]
+  // The other applied rows for this row's household.
+  sameAs: number[]
   onChange: (next: ReviewRow) => void
 }) {
   const { plan } = item
@@ -260,7 +266,10 @@ function RowPanel({
   const reason = plan.household
     ? 'Nothing valid is left to import in this row.'
     : 'Choose a household to import this row.'
-  const flags = staticFlags(plan)
+  const flags = [
+    ...staticFlags(plan),
+    ...sameAs.map((n) => `Same household as row ${n}`),
+  ]
   const { address } = plan
   const addressDiffers =
     address.proposed !== null &&
@@ -443,6 +452,18 @@ function RowPanel({
   )
 }
 
+function resultText(result: ConfirmResult) {
+  const parts = [plural(result.addresses_saved, 'address', 'addresses')]
+  if (result.names_changed > 0) {
+    parts.push(
+      plural(result.names_changed, 'household name', 'household names'),
+    )
+  }
+  parts.push(plural(result.contacts_saved, 'guest', 'guests'))
+  const last = parts.pop()
+  return `Updated ${parts.join(', ')} and ${last}.`
+}
+
 function Summary({ plan }: { plan: PostablePlan }) {
   return (
     <ul
@@ -474,6 +495,19 @@ export function ImportPostablePage() {
     queryFn: () => apiGet<HouseholdSummary[]>('/api/admin/households'),
   })
   useLoginRedirect(households.error)
+  const queryClient = useQueryClient()
+  const confirm = useMutation({
+    mutationFn: (body: ReturnType<typeof toConfirmRows>) =>
+      apiPost<ConfirmResult>('/api/admin/imports/postable', { rows: body }),
+    onSuccess: () => {
+      preview.reset()
+      setRows([])
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'households'] })
+    },
+  })
+  useLoginRedirect(confirm.error)
+  const duplicates = duplicateHouseholds(rows)
+  const toSend = toConfirmRows(rows)
 
   return (
     <AdminLayout
@@ -506,6 +540,7 @@ export function ImportPostablePage() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!file) return
+          confirm.reset()
           preview.mutate(file)
         }}
       >
@@ -520,6 +555,7 @@ export function ImportPostablePage() {
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null)
               preview.reset()
+              confirm.reset()
               setRows([])
             }}
           />
@@ -543,6 +579,16 @@ export function ImportPostablePage() {
           {errorMessage(preview.error, "Couldn't preview the file. Try again.")}
         </Alert>
       )}
+      {confirm.data && (
+        <div className="mt-10 border-y border-line py-4" role="status">
+          <p className="text-ink">{resultText(confirm.data)}</p>
+          <p className="mt-2">
+            <Link to="/admin" className={textLink}>
+              Back to households
+            </Link>
+          </p>
+        </div>
+      )}
       {preview.data && (
         <div className="mt-10">
           <Summary plan={preview.data} />
@@ -552,6 +598,7 @@ export function ImportPostablePage() {
                 <RowPanel
                   item={item}
                   households={households.data ?? []}
+                  sameAs={duplicates.get(item.plan.row) ?? []}
                   onChange={(next) =>
                     setRows((all) =>
                       all.map((r) => (r.plan.row === next.plan.row ? next : r)),
@@ -561,6 +608,31 @@ export function ImportPostablePage() {
               </li>
             ))}
           </ul>
+          {confirm.isError && !isUnauthorized(confirm.error) && (
+            <Alert>
+              {errorMessage(
+                confirm.error,
+                "Couldn't save the import. Try again.",
+              )}
+            </Alert>
+          )}
+          <div className="mt-10">
+            <Button
+              className="h-11 min-h-11"
+              disabled={
+                toSend.length === 0 || duplicates.size > 0 || confirm.isPending
+              }
+              onClick={() => confirm.mutate(toSend)}
+            >
+              Import {plural(toSend.length, 'row', 'rows')}
+            </Button>
+            {duplicates.size > 0 && (
+              <p className="mt-2 text-ink-muted">
+                Two rows are for the same household. Skip one or change its
+                household first.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </AdminLayout>
