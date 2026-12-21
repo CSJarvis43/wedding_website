@@ -16,9 +16,28 @@ from sqlalchemy import Connection, Table, event, insert, inspect, select, text
 from sqlalchemy.orm import Session as OrmSession
 from sqlmodel import Session
 
-from wedding.models import AuditLog, Event, EventInvitee, Guest, Household, Photo, RsvpResponse
+from wedding.models import (
+    AuditLog,
+    Event,
+    EventInvitee,
+    Guest,
+    Household,
+    Photo,
+    RegistryClaim,
+    RegistryItem,
+    RsvpResponse,
+)
 
-TRACKED = (Household, Guest, Event, EventInvitee, RsvpResponse, Photo)
+TRACKED = (
+    Household,
+    Guest,
+    Event,
+    EventInvitee,
+    RsvpResponse,
+    Photo,
+    RegistryItem,
+    RegistryClaim,
+)
 
 # A role and an ID, never a name, so no personal data lands in audit_log.actor.
 ACTOR = re.compile(r"system|(admin|household):[1-9][0-9]*")
@@ -28,9 +47,14 @@ PENDING_KEY = "audit_pending"
 # What Postgres deletes by cascade when a row of the key table goes: (child table, its foreign
 # key to the parent). A household's guests cascade further, to their answers and invites.
 CASCADES: dict[str, list[tuple[Table, str]]] = {
-    "household": [(Guest.__table__, "household_id"), (Photo.__table__, "household_id")],
+    "household": [
+        (Guest.__table__, "household_id"),
+        (Photo.__table__, "household_id"),
+        (RegistryClaim.__table__, "household_id"),
+    ],
     "guest": [(RsvpResponse.__table__, "guest_id"), (EventInvitee.__table__, "guest_id")],
     "event": [(RsvpResponse.__table__, "event_id"), (EventInvitee.__table__, "event_id")],
+    "registry_item": [(RegistryClaim.__table__, "item_id")],
 }
 
 

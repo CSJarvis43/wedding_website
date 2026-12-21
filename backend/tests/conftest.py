@@ -62,6 +62,7 @@ def isolated_settings(monkeypatch):
     """Keep tests off the developer's real .env and cached config; each test sets what it needs."""
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setenv("RSVP_DEADLINE", "2027-10-20T23:59:00-04:00")
+    monkeypatch.setenv("REGISTRY_REVEAL_AT", "2099-01-01T00:00:00+00:00")
     monkeypatch.setenv("PUBLIC_SITE_URL", "https://example.com")
     get_settings.cache_clear()
     get_engine.cache_clear()

@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
-from wedding import admin_api, guest_api, imports_api
+from wedding import admin_api, guest_api, imports_api, registry_api
 from wedding.db import get_session
 from wedding.settings import get_settings
 
@@ -28,6 +28,9 @@ app = FastAPI(
 app.include_router(admin_api.router)
 app.include_router(guest_api.router)
 app.include_router(imports_api.router)
+app.include_router(registry_api.public_router)
+app.include_router(registry_api.household_router)
+app.include_router(registry_api.admin_router)
 
 
 @app.exception_handler(RequestValidationError)

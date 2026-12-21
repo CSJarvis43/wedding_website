@@ -62,6 +62,8 @@ services:
         value: staging
       - key: RSVP_DEADLINE
         value: "2027-10-20T23:59:00-04:00"
+      - key: REGISTRY_REVEAL_AT
+        value: "2099-01-01T00:00:00+00:00"
       - key: PUBLIC_SITE_URL
         value: https://cb-cj-27-dev-web.onrender.com
       - key: DATABASE_URL

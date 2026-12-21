@@ -3,7 +3,13 @@
 import pytest
 from sqlalchemy import create_engine, text
 from sqlmodel import Session
-from test_audit_log import new_event, new_guest, new_household
+from test_audit_log import (
+    new_event,
+    new_guest,
+    new_household,
+    new_registry_claim,
+    new_registry_item,
+)
 
 from wedding.audit import erase_household, set_audit_actor
 from wedding.models import Audience, EventInvitee, Guest, Photo, RsvpResponse, RsvpStatus
@@ -199,6 +205,69 @@ def test_erasing_a_household_purges_a_current_guests_rows_from_their_old_househo
 
     with Session(engine) as session:
         assert audit_rows_for(session, erased_id, [guest_id]) == 0
+
+
+def test_the_actor_is_recorded_on_a_registry_item_change(engine):
+    with Session(engine) as session:
+        item = new_registry_item(session)
+        set_audit_actor(session, "admin:1")
+
+        item.name = "Another Fake Gift"
+        session.flush()
+
+        assert last_actor(session) == "admin:1"
+
+
+def test_erasing_a_household_purges_its_claims_audit_rows_and_keeps_the_item(engine):
+    with Session(engine) as session:
+        item = new_registry_item(session)
+        erased = new_registry_claim(session, item)
+        kept = new_registry_claim(session, item)
+        erased_household, item_id = erased.household_id, item.id
+        kept_household = kept.household_id
+        session.commit()
+
+    with Session(engine) as session:
+        before = session.execute(
+            text(
+                "select count(*) from audit_log where table_name = 'registry_claim' "
+                "and household_id = :h"
+            ),
+            {"h": erased_household},
+        ).scalar_one()
+        assert before > 0
+        erase_household(session, erased_household)
+        session.commit()
+
+    with Session(engine) as session:
+        left = (
+            session.execute(
+                text("select household_id from audit_log where table_name = 'registry_claim'")
+            )
+            .scalars()
+            .all()
+        )
+        assert erased_household not in left
+        assert kept_household in left
+        assert (
+            session.execute(
+                text("select count(*) from registry_claim where household_id = :h"),
+                {"h": erased_household},
+            ).scalar_one()
+            == 0
+        )
+        assert (
+            session.execute(
+                text("select count(*) from audit_log where table_name = 'registry_item'")
+            ).scalar_one()
+            == 1
+        )
+        assert (
+            session.execute(
+                text("select count(*) from registry_item where id = :i"), {"i": item_id}
+            ).scalar_one()
+            == 1
+        )
 
 
 # Guest email and phone (D23) must not survive an erasure in the audit log.

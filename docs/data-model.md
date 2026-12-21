@@ -12,6 +12,8 @@ erDiagram
     event ||--o{ rsvp_response : "answered for"
     guest ||--o{ event_invitee : "invited as"
     event ||--o{ event_invitee : "invites"
+    registry_item ||--o{ registry_claim : "claimed by"
+    household |o--o{ registry_claim : "claims"
     admin_user ||--o{ admin_session : "logs in with"
     admin_user |o--o{ photo : "reviewed"
 ```
@@ -23,9 +25,10 @@ erDiagram
 - **rsvp_response** holds one answer per guest per event.
 - **photo** is a guest upload stored in R2.
 - **admin_user** and **admin_session** are the two admin accounts and their logins (D2).
+- **registry_item** is a gift the couple wants, and **registry_claim** is one household's (or an admin's) promise to give some units of it.
 - **audit_log** records every change to the guest-data tables (D15). It's polymorphic, so it isn't in the diagram.
 
-There's one setting, `RSVP_DEADLINE`, which sets when guests can no longer change their answers.
+There are two settings. `RSVP_DEADLINE` sets when guests can no longer change their answers. `REGISTRY_REVEAL_AT` sets when admins start seeing who claimed each registry gift.
 
 ## Conventions
 
@@ -138,6 +141,37 @@ Changing an answer overwrites it. The old and new answers are kept in [`audit_lo
 
 Size limits and storage rules for photos belong to the photo-uploads spec.
 
+### registry_item
+
+A gift the couple wants. Public content, not PII. Soft deleted with `deleted_at`.
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | int | PK | |
+| `name` | text | required, `CHECK length(trim(name)) between 1 and 200` | |
+| `note` | text | `CHECK` at most 1000 characters | Shown under the name. |
+| `price_cents` | int | `CHECK >= 0` | Display only, in US dollars. |
+| `store_url` | text | required, `CHECK` starts with `http://` or `https://`, at most 2000 characters | |
+| `image_url` | text | `CHECK` starts with `http://` or `https://`, at most 2000 characters | |
+| `quantity_desired` | int | required, `CHECK >= 1` | |
+| `position` | int | required, default `0` | Display order, ascending, then `id`. |
+| `created_at` | timestamptz | required, default `now()` | |
+| `deleted_at` | timestamptz | | Hidden from guests and the active admin list. |
+
+Index: `(position, id) WHERE deleted_at IS NULL`, for the public list.
+
+### registry_claim
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | int | PK | |
+| `item_id` | int | required, FK → `registry_item.id`, `ON DELETE CASCADE`, indexed | Items are soft deleted, so the cascade only runs on a permanent delete. |
+| `household_id` | int | FK → `household.id`, `ON DELETE CASCADE`, indexed | **PII** (who is giving what). Null for an admin's "mark covered". |
+| `quantity` | int | required, `CHECK >= 1` | |
+| `created_at` | timestamptz | required, default `now()` | |
+
+How many of an item are claimed is the sum of its claims, never stored. The app adds a claim only under a row lock on the item, so the sum never passes `quantity_desired` (D24).
+
 ### admin_user
 
 | Field | Type | Constraints | Notes |
@@ -158,7 +192,7 @@ Size limits and storage rules for photos belong to the photo-uploads spec.
 
 ### audit_log
 
-One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, or `photo` (D15). The admin tables aren't tracked. Admins read it by querying the database. There's no dashboard view yet.
+One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, `photo`, `registry_item`, or `registry_claim` (D15). The admin tables aren't tracked. Admins read it by querying the database. There's no dashboard view yet.
 
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
@@ -226,6 +260,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 
 - A household's active guests with `added_by_household = true` can't outnumber its `plus_one_allowance`. Each one needs a first and last name.
 - Guests can change their answers until `RSVP_DEADLINE`. Admins can edit at any time.
+- A new registry claim needs `claimed + quantity <= quantity_desired`, checked under a row lock on the item, and only on an active item (D24).
 - A household sees an invited-only event if any of its members is invited, labeled with who ("Rehearsal: Jane").
 - The site shows guests only `first_name` and `last_name`, never `nickname`, `dietary_notes`, `email`, `phone`, or a stored address.
 
@@ -244,6 +279,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 | Deleting… | Also deletes |
 |---|---|
 | a household | its guests, and with them their answers and invites. Its photos go too: the R2 objects are deleted first, then the rows. |
+| a household's claims | deleted with the household. The item stays. |
 | a guest | their `rsvp_response` and `event_invitee` rows |
 | an event | its `rsvp_response` and `event_invitee` rows |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
@@ -259,6 +295,7 @@ Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, s
 | household | `display_name`, `address_line1`, `address_line2`, `city`, `state`, `zip` |
 | guest | `first_name`, `last_name`, `nickname`, `email`, `phone`, `dietary_notes` |
 | rsvp_response | `status` (it reveals who's coming) |
+| registry_claim | the row itself: `household_id` with `item_id` and `quantity` |
 | photo | `r2_key` and the photo it points to |
 | admin_user | `email` |
 | audit_log | `changes` (copies of any of the above) |
@@ -267,4 +304,3 @@ Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, s
 
 - **Photo size limits, file types, and storage rules:** the photo-uploads spec.
 - **Rate-limit numbers for lookup:** the RSVP API work.
-- **Registry:** still undecided, so not modeled.
