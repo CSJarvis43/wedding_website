@@ -86,9 +86,8 @@ def lookup_name(body: LookupIn, request: Request, session: DbSession) -> Respons
     matches = match_households(session, body.first_name, body.last_name)
     if body.household_id is not None:
         matches = [h for h in matches if h.id == body.household_id]
-        if not matches:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, NAME_NOT_FOUND)
     if not matches:
+        logger.info("guest lookup no_match ip=%s", ip)
         raise HTTPException(status.HTTP_404_NOT_FOUND, NAME_NOT_FOUND)
     if len(matches) > 1:
         return JSONResponse(

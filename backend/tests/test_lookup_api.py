@@ -202,6 +202,7 @@ def test_typed_names_are_never_logged(client, households, caplog):
     for _ in range(10):  # 429
         lookup(client, TYPED_FIRST, TYPED_LAST)
 
+    assert "guest lookup no_match ip=" in caplog.text
     logged = caplog.text + " ".join(str(r.args) for r in caplog.records)
     for typed in (TYPED_FIRST, TYPED_LAST, "Jane", "Smith"):
         assert typed not in logged
