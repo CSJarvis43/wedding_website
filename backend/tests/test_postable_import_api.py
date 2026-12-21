@@ -216,6 +216,26 @@ def test_an_oversized_confirm_value_is_422_and_never_echoed(admin_client, engine
     assert counts(engine) == before
 
 
+def test_confirming_only_the_default_apply_rows_of_a_repeated_household_succeeds(
+    admin_client, engine
+):
+    home = seed_household(engine)
+    rows = [postable_row(), postable_row(**{"Email": "other@example.com"})]
+
+    plans = preview(admin_client, "csv", export_csv(rows)).json()["rows"]
+
+    assert [p["default_action"] for p in plans] == ["apply", "skip"]
+    chosen = [
+        confirm_row(p["household"]["id"], n=p["row"])
+        for p in plans
+        if p["default_action"] == "apply"
+    ]
+    assert confirm(admin_client, *chosen).status_code == 200
+    assert load(engine, Household, home).address_line1 == "123 Example St"
+    # The server's own check still refuses both rows together.
+    assert confirm(admin_client, *[confirm_row(home, n=n) for n in (2, 3)]).status_code == 422
+
+
 def test_a_ticked_invalid_name_is_still_a_422_on_confirm(admin_client, engine):
     home = seed_household(engine)
     before = counts(engine)

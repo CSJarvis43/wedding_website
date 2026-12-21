@@ -668,13 +668,17 @@ def plan_postable(session: Session, rows: list[SourceRow]) -> PostablePlan:
     for plan in plans:
         if plan.household:
             by_household.setdefault(plan.household.id, []).append(plan.row)
+    applying: set[int] = set()
     for plan in plans:
         if plan.household:
-            plan.flags.extend(
-                f"Same household as row {n}"
-                for n in by_household[plan.household.id]
-                if n != plan.row
-            )
+            rows_here = by_household[plan.household.id]
+            plan.flags.extend(f"Same household as row {n}" for n in rows_here if n != plan.row)
+            # Confirm refuses two rows for one household, so only the first row that would
+            # apply does so by default.
+            if plan.default_action == "apply":
+                if plan.household.id in applying:
+                    plan.default_action = "skip"
+                applying.add(plan.household.id)
 
     return PostablePlan(
         rows=plans,

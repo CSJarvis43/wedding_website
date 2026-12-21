@@ -992,6 +992,22 @@ def test_two_rows_for_one_household_flag_each_other(session):
     assert "Same household as row 11" in flags[4]
 
 
+def test_a_repeat_of_a_household_defaults_to_skip_but_the_first_applies(session):
+    add_household(session, "The Does", [("Jane", "Doe"), ("John", "Smith")])
+
+    result = plan_postable(
+        session,
+        [full_row(n=4), full_row(p1=("John", "Smith", "", ""), n=9), full_row(n=11)],
+    )
+
+    assert [(r.row, r.default_action) for r in result.rows] == [
+        (4, "apply"),
+        (9, "skip"),
+        (11, "skip"),
+    ]
+    assert all(any(f.startswith("Same household") for f in r.flags) for r in result.rows)
+
+
 def test_three_rows_for_one_household_flag_all_three(session):
     add_household(session, "The Does", [("Jane", "Doe")])
 
