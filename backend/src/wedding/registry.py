@@ -44,11 +44,14 @@ def claim(session: Session, item_id: int, household_id: int | None, quantity: in
     separate query. A sum folded into the locking statement would read the snapshot from before
     the wait and let two guests over-claim. Flushes but doesn't commit, so the lock is held until
     the caller commits.
+
+    `quantity` must be at least 1: the database refuses less, but callers validate it first.
     """
     item = session.exec(
         select(RegistryItem)
         .where(RegistryItem.id == item_id, RegistryItem.deleted_at.is_(None))
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).one_or_none()
     if item is None:
         raise ItemNotFound

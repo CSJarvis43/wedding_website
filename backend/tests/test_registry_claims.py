@@ -9,6 +9,7 @@ from pg_helpers import add_household, add_registry_claim, add_registry_item
 from sqlalchemy import create_engine, text
 from sqlmodel import Session
 
+from wedding.models import RegistryItem
 from wedding.registry import ItemNotFound, NotEnoughLeft, claim, claims_revealed, totals
 
 
@@ -103,6 +104,19 @@ def test_an_admin_mark_counts_toward_the_total(conn, session):
     with pytest.raises(NotEnoughLeft) as error:
         claim(session, item_id, household_id, 1)
     assert error.value.remaining == 0
+
+
+def test_claim_checks_the_current_quantity_not_a_copy_the_session_loaded_earlier(conn, session):
+    item_id = add_registry_item(conn, quantity_desired=5)
+    session.get(RegistryItem, item_id)  # the session now holds a copy saying 5
+    conn.execute(
+        text("update registry_item set quantity_desired = 1 where id = :i"), {"i": item_id}
+    )
+
+    with pytest.raises(NotEnoughLeft) as error:
+        claim(session, item_id, None, 2)
+
+    assert error.value.remaining == 1
 
 
 def test_claims_are_revealed_from_the_reveal_time_on():
