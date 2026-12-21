@@ -11,7 +11,7 @@ import time
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import Cookie, Depends, HTTPException, status
+from fastapi import Cookie, Depends, HTTPException, Response, status
 from sqlmodel import Session, col, select
 
 from wedding.audit import set_audit_actor
@@ -40,6 +40,22 @@ def household_for_token(session: Session, token: str) -> Household | None:
     return session.exec(
         select(Household).where(Household.link_token == token, col(Household.deleted_at).is_(None))
     ).first()
+
+
+def set_guest_cookie(response: Response, household: Household) -> None:
+    """Sign the household in by storing its link token in the guest cookie.
+
+    Opening the link and finding oneself by name both end here, so they grant the same access.
+    """
+    response.set_cookie(
+        GUEST_COOKIE,
+        household.link_token,
+        max_age=int(COOKIE_LIFETIME.total_seconds()),
+        path="/api",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
 
 
 def require_household(

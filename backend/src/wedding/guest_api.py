@@ -11,11 +11,10 @@ from sqlmodel import Session
 from wedding.addresses import AddressIn, apply_address
 from wedding.db import get_session
 from wedding.guest_auth import (
-    COOKIE_LIFETIME,
-    GUEST_COOKIE,
     household_for_token,
     link_limiter,
     require_household,
+    set_guest_cookie,
 )
 from wedding.models import Household
 
@@ -50,15 +49,7 @@ def open_link(body: OpenLink, request: Request, session: DbSession, response: Re
         link_limiter.record_failure(ip)
         logger.warning("guest link failed token=%s ip=%s", _token_ref(body.token), ip)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    response.set_cookie(
-        GUEST_COOKIE,
-        household.link_token,
-        max_age=int(COOKIE_LIFETIME.total_seconds()),
-        path="/api",
-        secure=True,
-        httponly=True,
-        samesite="strict",
-    )
+    set_guest_cookie(response, household)
 
 
 CurrentHousehold = Annotated[Household, Depends(require_household)]

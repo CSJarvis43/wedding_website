@@ -3,10 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
+from fastapi import Response
 from sqlalchemy import create_engine, event
 from sqlmodel import Session
 
-from wedding.guest_auth import LookupRateLimiter, household_for_token
+from wedding.guest_auth import LookupRateLimiter, household_for_token, set_guest_cookie
 from wedding.models import Household
 
 TOKEN = "fake-token-000000000001"
@@ -118,3 +119,15 @@ def test_parallel_lookups_from_one_ip_never_exceed_the_limit(lookup_limiter):
         results = list(pool.map(attempt, range(15)))
 
     assert results.count(True) == 10
+
+
+def test_the_guest_cookie_holds_the_token_and_is_locked_down():
+    response = Response()
+
+    set_guest_cookie(response, Household(display_name="The Doe Family", link_token=TOKEN))
+
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"guest_link={TOKEN};")
+    flags = cookie.lower()
+    for flag in ("httponly", "secure", "samesite=strict", "path=/api", f"max-age={400 * 86400}"):
+        assert flag in flags
