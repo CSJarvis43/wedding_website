@@ -4,10 +4,17 @@ The routes arrive with later issues. The routers are mounted now so they have on
 """
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlmodel import Session, col, select
 
+from wedding import registry
+from wedding.auth import require_admin
+from wedding.db import get_session
+from wedding.models import AdminUser
 from wedding.models.registry import RegistryClaim, RegistryItem
+from wedding.settings import get_settings
 
 public_router = APIRouter(prefix="/api/registry", tags=["registry"])
 household_router = APIRouter(prefix="/api/household/registry", tags=["household registry"])
@@ -48,4 +55,44 @@ def admin_item(item: RegistryItem, claimed: int, admin_marks: list[RegistryClaim
             {"id": mark.id, "quantity": mark.quantity, "created_at": mark.created_at}
             for mark in admin_marks
         ],
+    }
+
+
+DbSession = Annotated[Session, Depends(get_session)]
+CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
+Now = Annotated[datetime, Depends(get_now)]
+
+
+def admin_items(session: Session, items: list[RegistryItem]) -> list[dict]:
+    """Every admin response is built here: one totals query and one marks query for all items."""
+    ids = [item.id for item in items]
+    claimed = registry.totals(session, ids)
+    marks: dict[int, list[RegistryClaim]] = {item_id: [] for item_id in ids}
+    if ids:
+        for mark in session.exec(
+            select(RegistryClaim)
+            .where(col(RegistryClaim.item_id).in_(ids), col(RegistryClaim.household_id).is_(None))
+            .order_by(col(RegistryClaim.id))
+        ):
+            marks[mark.item_id].append(mark)
+    return [admin_item(item, claimed[item.id], marks[item.id]) for item in items]
+
+
+def active_items(session: Session) -> list[RegistryItem]:
+    return list(
+        session.exec(
+            select(RegistryItem)
+            .where(col(RegistryItem.deleted_at).is_(None))
+            .order_by(col(RegistryItem.position), col(RegistryItem.id))
+        )
+    )
+
+
+@admin_router.get("/items")
+def list_items(_admin: CurrentAdmin, session: DbSession, now: Now) -> dict:
+    reveal_at = get_settings().registry_reveal_at
+    return {
+        "revealed": registry.claims_revealed(now, reveal_at),
+        "reveal_at": reveal_at,
+        "items": admin_items(session, active_items(session)),
     }
