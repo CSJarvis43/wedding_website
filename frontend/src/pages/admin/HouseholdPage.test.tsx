@@ -18,12 +18,16 @@ const household = {
       last_name: 'Doe',
       nickname: null,
       added_by_household: false,
+      email: 'jane@example.com',
+      phone: '+12025550100',
     },
     {
       first_name: 'John',
       last_name: 'Doe',
       nickname: 'Johnny',
       added_by_household: true,
+      email: null,
+      phone: null,
     },
   ],
   address: {
@@ -67,6 +71,89 @@ describe('HouseholdPage', () => {
     expect(screen.getByText('Apt 4')).toBeInTheDocument()
     expect(screen.getByText('Anytown, NY 12345')).toBeInTheDocument()
     expect(screen.getByLabelText('Address link')).toHaveValue(LINK)
+  })
+
+  describe('contact details', () => {
+    const guest = (overrides: object) => ({
+      ...household.guests[1],
+      first_name: 'Sam',
+      last_name: 'Sample',
+      nickname: null,
+      added_by_household: false,
+      ...overrides,
+    })
+
+    async function rowFor(name: string) {
+      const guests = within(
+        await screen.findByRole('region', { name: 'Guests' }),
+      )
+      const item = guests
+        .getAllByRole('listitem')
+        .find((li) => li.textContent?.includes(name))
+      if (!item) throw new Error(`no row for ${name}`)
+      return within(item)
+    }
+
+    it("links a guest's email and phone", async () => {
+      stubHousehold()
+      renderRoute('/admin/households/7')
+
+      const row = await rowFor('Jane Doe')
+      expect(
+        row.getByRole('link', { name: 'jane@example.com' }),
+      ).toHaveAttribute('href', 'mailto:jane%40example.com')
+      expect(row.getByRole('link', { name: '(202) 555-0100' })).toHaveAttribute(
+        'href',
+        'tel:+12025550100',
+      )
+    })
+
+    it('encodes the email so it cannot add mailto parameters', async () => {
+      stubHousehold({
+        ...household,
+        guests: [guest({ email: 'a?cc=x@example.com', phone: null })],
+      })
+      renderRoute('/admin/households/7')
+
+      const row = await rowFor('Sam Sample')
+      const href = row
+        .getByRole('link', { name: 'a?cc=x@example.com' })
+        .getAttribute('href')
+      expect(href).toBe('mailto:a%3Fcc%3Dx%40example.com')
+      expect(href?.slice('mailto:'.length)).not.toContain('?')
+    })
+
+    it('shows nothing for a guest with neither', async () => {
+      stubHousehold()
+      renderRoute('/admin/households/7')
+
+      const row = await rowFor('John Doe')
+      expect(row.queryByRole('link')).not.toBeInTheDocument()
+      expect(row.queryByText(/no email|no phone|—/i)).not.toBeInTheDocument()
+    })
+
+    it('shows only the one that is set', async () => {
+      stubHousehold({
+        ...household,
+        guests: [
+          guest({ first_name: 'Pat', email: null, phone: '+442079460958' }),
+          guest({ first_name: 'Eli', email: 'eli@example.com', phone: null }),
+        ],
+      })
+      renderRoute('/admin/households/7')
+
+      const pat = await rowFor('Pat Sample')
+      expect(pat.getByRole('link', { name: '+442079460958' })).toHaveAttribute(
+        'href',
+        'tel:+442079460958',
+      )
+      expect(pat.queryByRole('link', { name: /@/ })).not.toBeInTheDocument()
+      const eli = await rowFor('Eli Sample')
+      expect(
+        eli.getByRole('link', { name: 'eli@example.com' }),
+      ).toBeInTheDocument()
+      expect(eli.queryByRole('link', { name: /\d{3}/ })).not.toBeInTheDocument()
+    })
   })
 
   it('says "No address yet" without one', async () => {

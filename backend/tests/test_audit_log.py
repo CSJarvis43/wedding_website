@@ -18,6 +18,8 @@ from wedding.models import (
     Guest,
     Household,
     Photo,
+    RegistryClaim,
+    RegistryItem,
     RsvpResponse,
     RsvpStatus,
 )
@@ -97,6 +99,31 @@ def new_photo(session) -> Photo:
     return photo
 
 
+def new_registry_item(session, **fields) -> RegistryItem:
+    item = RegistryItem(
+        name="Fake Gift",
+        store_url=f"https://example.com/gift-{next(_tokens)}",
+        quantity_desired=2,
+        **fields,
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
+def new_registry_claim(
+    session, item: RegistryItem | None = None, household_id=...
+) -> RegistryClaim:
+    """A claim by a new household, unless `household_id` is given (None is an admin's mark)."""
+    item = item or new_registry_item(session)
+    if household_id is ...:
+        household_id = new_household(session).id
+    claim = RegistryClaim(item_id=item.id, household_id=household_id, quantity=1)
+    session.add(claim)
+    session.flush()
+    return claim
+
+
 TRACKED = {
     "household": new_household,
     "guest": new_guest,
@@ -104,6 +131,8 @@ TRACKED = {
     "event_invitee": new_invitee,
     "rsvp_response": new_rsvp,
     "photo": new_photo,
+    "registry_item": new_registry_item,
+    "registry_claim": new_registry_claim,
 }
 
 
@@ -245,6 +274,8 @@ def test_raw_sql_is_not_logged(session):
 def owning_household(session, table: str, obj) -> int | None:
     if table == "household":
         return obj.id
+    if table == "registry_claim":
+        return obj.household_id
     if table in ("guest", "photo"):
         return obj.household_id
     if table in ("rsvp_response", "event_invitee"):
@@ -256,7 +287,7 @@ def owning_household(session, table: str, obj) -> int | None:
 def test_each_row_records_its_household(session, table):
     obj = TRACKED[table](session)
     expected = owning_household(session, table, obj)
-    assert (expected is None) == (table == "event")
+    assert (expected is None) == (table in ("event", "registry_item"))
 
     [row] = audit_rows(session, table)
     assert row.household_id == expected
@@ -426,3 +457,117 @@ def test_inserting_into_a_household_deleted_in_the_same_flush(session):
     session.flush()
 
     assert ("household", {"id": household.id}, household.id) in deletes(session)
+
+
+# --- Registry ------------------------------------------------------------------------------------
+
+
+def test_an_admin_mark_is_logged_without_a_household(session):
+    claim = new_registry_claim(session, household_id=None)
+
+    [row] = audit_rows(session, "registry_claim")
+    assert row.action == "insert"
+    assert row.row_pk == {"id": claim.id}
+    assert row.household_id is None
+
+
+def test_deleting_an_item_logs_its_claims_each_under_its_own_household(session):
+    item = new_registry_item(session)
+    first = new_registry_claim(session, item)
+    second = new_registry_claim(session, item)
+    mark = new_registry_claim(session, item, household_id=None)
+
+    session.delete(item)
+    session.flush()
+
+    assert deletes(session) == [
+        ("registry_claim", {"id": first.id}, first.household_id),
+        ("registry_claim", {"id": second.id}, second.household_id),
+        ("registry_claim", {"id": mark.id}, None),
+        ("registry_item", {"id": item.id}, None),
+    ]
+
+
+def test_deleting_a_household_logs_its_claims_and_leaves_the_item(session):
+    claim = new_registry_claim(session)
+    household = session.get(Household, claim.household_id)
+
+    session.delete(household)
+    session.flush()
+
+    assert ("registry_claim", {"id": claim.id}, household.id) in deletes(session)
+    assert not [d for d in deletes(session) if d[0] == "registry_item"]
+
+
+# Guest email and phone (D23) are ordinary guest columns, so they are logged like the rest.
+
+
+def test_a_guest_inserted_with_contact_details_logs_them_as_stored(session):
+    household = new_household(session)
+    session.add(
+        Guest(
+            household_id=household.id,
+            first_name="Jane",
+            last_name="Doe",
+            email="jane@example.com",
+            phone="+12025550100",
+        )
+    )
+    session.flush()
+
+    [row] = audit_rows(session, "guest")
+    assert row.action == "insert"
+    assert row.changes["email"] == "jane@example.com"
+    assert row.changes["phone"] == "+12025550100"
+
+
+def test_setting_a_guests_email_and_phone_logs_old_and_new_values(session):
+    guest = new_guest(session)
+
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    row = audit_rows(session, "guest")[-1]
+    assert row.action == "update"
+    assert row.changes == {
+        "email": [None, "jane@example.com"],
+        "phone": [None, "+12025550100"],
+    }
+
+
+def test_changing_only_the_phone_logs_only_the_phone(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    guest.phone = "+442079460958"
+    session.flush()
+
+    assert audit_rows(session, "guest")[-1].changes == {"phone": ["+12025550100", "+442079460958"]}
+
+
+def test_clearing_a_guests_email_logs_the_old_value_and_none(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    session.flush()
+
+    guest.email = None
+    session.flush()
+
+    assert audit_rows(session, "guest")[-1].changes == {"email": ["jane@example.com", None]}
+
+
+def test_setting_the_same_email_and_phone_again_logs_nothing(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+    logged = len(audit_rows(session, "guest"))
+
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    assert len(audit_rows(session, "guest")) == logged

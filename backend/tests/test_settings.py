@@ -12,6 +12,7 @@ from wedding.settings import Settings
         ("DATABASE_URL", "database_url"),
         ("APP_ENV", "app_env"),
         ("RSVP_DEADLINE", "rsvp_deadline"),
+        ("REGISTRY_REVEAL_AT", "registry_reveal_at"),
         ("PUBLIC_SITE_URL", "public_site_url"),
     ],
 )
@@ -51,6 +52,26 @@ def test_rejects_a_rsvp_deadline_without_a_timezone(monkeypatch):
     monkeypatch.setenv("RSVP_DEADLINE", "2027-10-20T23:59:00")
 
     with pytest.raises(ValidationError, match="rsvp_deadline"):
+        Settings(_env_file=None)
+
+
+def test_loads_registry_reveal_at_as_a_timezone_aware_datetime(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("REGISTRY_REVEAL_AT", "2099-01-01T00:00:00-04:00")
+
+    reveal_at = Settings(_env_file=None).registry_reveal_at
+
+    assert reveal_at == datetime(2099, 1, 1, 4, 0, tzinfo=UTC)
+    assert reveal_at.utcoffset() == timezone(timedelta(hours=-4)).utcoffset(None)
+
+
+def test_rejects_a_registry_reveal_at_without_a_timezone(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("REGISTRY_REVEAL_AT", "2099-01-01T00:00:00")
+
+    with pytest.raises(ValidationError, match="registry_reveal_at"):
         Settings(_env_file=None)
 
 

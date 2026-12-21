@@ -337,6 +337,45 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
 - A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
 
+## D23: Guest contact info: optional email and phone, admins only (2026-12-21)
+
+**Context:** D9 wants email for announcements and reminders, and the couple wants a phone for day-of logistics. The Postable import (#44) needs somewhere to put what Postable has.
+
+**Decision:** Optional, nullable `guest.email` and `guest.phone`, per person and not per household, shown only to logged-in admins (D8's rule for addresses) and never to guests. Email is trimmed, NFC, lowercase, at most 254 characters, and not unique. Phone is E.164 through the `phonenumbers` library, with US as the default region. Both are validated in `wedding/contacts.py`, which every writer uses, and backstopped by CHECK constraints (D13). The audit log records changes with their values (D15), and `erase_household` removes those copies.
+
+**Why:** It keeps the admin's contacts in one place, and one validator serves every writer.
+
+**Rejected:**
+- US-digits-only phones: no international guests, ambiguous with extensions, and the dependency it saves doesn't matter.
+- `EmailStr` / `email-validator`: a dependency with its own opinions about domains and a DNS knob to get wrong in tests. A small regex is enough for an admin reading addresses off a spreadsheet.
+- Contacts per household: a couple has two phones.
+- A unique email: couples share one.
+
+**Notes and limits:**
+- There is no browser edit UI yet. #44 is the first writer.
+- Extensions in phone numbers are rejected rather than dropped.
+- A syntactically valid email may still not exist (`jane@exmaple.test` passes).
+
+---
+
+## D24: Registry (2026-12-21)
+
+Partly written. The tables, the setting and the claim rule are decided here (#76). The routes, the guest page and the admin page are described by the PRs that build them, and #82 finalizes this entry.
+
+**Context:** Guests claim gifts from the couple's registry, and the couple must not see who gave what until the wedding. Two guests can tap the last unit at the same moment.
+
+**Decision:**
+- **Claims are rows.** `registry_item` is the gift (public content, soft-deleted with `deleted_at`). `registry_claim` is one household's, or an admin's, promise to give some units: `household_id` is null for an admin's "mark covered". How many are claimed or left is always summed from the claims, never stored.
+- **One function adds a claim:** `wedding.registry.claim()`. It locks the item's row (`SELECT … FOR UPDATE`, only if the item isn't removed), then sums its claims in a separate query, then inserts if `claimed + quantity <= quantity_desired`. Claims on one item queue up behind the lock, and other items aren't held. The sum is a separate query because one folded into the locking statement reads its snapshot from before the wait, and two guests could both take the last unit. A test with two real connections proves it: the second waits on the first's lock, then is refused.
+- **`REGISTRY_REVEAL_AT`** is a required, timezone-aware setting like `RSVP_DEADLINE`. From that moment, `claims_revealed(now, reveal_at)` says admins may see who claimed what. The clock comes from the `get_now()` dependency, so tests move it. The dev Blueprint carries a far-future placeholder. The production Blueprint is `sync: false`, so the real date is typed into the dashboard and never lives in the repo.
+- **Audited (D15).** Items and claims are tracked. Claims carry their household, so erasing a household purges its claims' rows. Deleting an item logs its claims, each under its own household.
+
+**Rejected:** A `claimed` counter column on the item: it drifts and loses who claimed what. `SERIALIZABLE` isolation with retries: more code for no benefit at this size.
+
+**Notes and limits:**
+- `audit_log` rows for claims carry a `household_id`, so any future view of the log must hide them until the reveal.
+- The new required setting must be in every environment before the first deploy that includes it, or the app fails at startup.
+
 ---
 
 ## D23: Registry

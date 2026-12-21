@@ -144,6 +144,9 @@ class GuestDetail(BaseModel):
     last_name: str
     nickname: str | None
     added_by_household: bool
+    # PII, for logged-in admins only (D23). Never in the household list or any guest response.
+    email: str | None
+    phone: str | None
 
 
 class AddressDetail(BaseModel):
@@ -200,6 +203,8 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
                 last_name=g.last_name,
                 nickname=g.nickname,
                 added_by_household=g.added_by_household,
+                email=g.email,
+                phone=g.phone,
             )
             for g in guests
         ],
