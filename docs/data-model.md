@@ -197,11 +197,13 @@ Either way, the backend sets a cookie that holds the household's `link_token` (D
 Matching happens in Python over the active guest list. A few hundred rows makes this instant. The schema needs no extra columns and Postgres needs no extensions.
 
 1. **Clean up** both the typed names and the stored ones: casefold, strip accents (é → e), and drop punctuation and spaces. `O'Brien`, `obrien`, and `O Brien` all become `obrien`.
-2. **Last name:** must equal the cleaned `last_name` of an active guest who isn't `added_by_household`, or one part of a hyphenated last name. "Smith" and "Smith-Jones" both find "Smith-Jones".
+2. **Last name:** must equal the cleaned `last_name` of an active guest who isn't `added_by_household`, or one part of a hyphenated last name. "Smith" and "Smith-Jones" both find "Smith-Jones". The typed last name is never split on hyphens, so typing "Jones-Brown" does not find "Smith-Jones".
 3. **First name:** for those guests, it must match the cleaned `first_name` or `nickname` in one of these ways:
    - exactly
    - as a prefix of at least 3 letters ("Rob" → Robert)
-   - within a small edit distance: 1 for names up to 5 letters, 2 for longer ones ("Jonh" → John)
+   - within a small edit distance: 1 for names up to 5 letters, 2 for longer ones ("Jonh" → John). The length is the stored name's, and the typed name needs at least 2 letters.
+
+   A stored first name or nickname that is blank, missing or only punctuation is skipped.
 4. **Result:**
    - One matching household: the household is recognized.
    - Several: the guest picks theirs from that list. The backend accepts only a household that was in the match.
