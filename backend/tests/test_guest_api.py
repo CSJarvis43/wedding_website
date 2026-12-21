@@ -375,7 +375,7 @@ def test_an_invalid_zip_is_422_and_changes_nothing(client, household, engine):
     open_link(client)
     put_address(client)
 
-    response = put_address(client, {**ADDRESS, "line1": "9 Other Rd", "zip": "8051"})
+    response = put_address(client, {**ADDRESS, "line1": "456 Example Ave", "zip": "8051"})
 
     assert response.status_code == 422
     assert [e["loc"][-1] for e in response.json()["detail"]] == ["zip"]
