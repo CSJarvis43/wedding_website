@@ -11,6 +11,7 @@ import re
 from pydantic import BaseModel, Field, ValidationError
 
 from wedding.addresses import AddressIn
+from wedding.contacts import ContactIn
 from wedding.models.us_states import US_STATE_NAMES
 
 # A loose bound on request size; the real limits are AddressIn's and ContactIn's.
@@ -114,3 +115,27 @@ def check_address(raw: SourceAddress) -> AddressCheck:
             for e in error.errors()
         )
     return AddressCheck(proposed=cells, address=None if errors else address, errors=errors)
+
+
+class ContactCheck(BaseModel):
+    """A person's normalized email and phone (None when blank or invalid) and field errors.
+
+    Each is judged on its own, so a bad phone doesn't drop a good email.
+    """
+
+    email: str | None
+    phone: str | None
+    errors: list[FieldError]
+
+
+def check_contact(email: str, phone: str) -> ContactCheck:
+    values: dict[str, str | None] = {"email": None, "phone": None}
+    errors: list[FieldError] = []
+    for name, cell in (("email", email), ("phone", phone)):
+        try:
+            values[name] = getattr(ContactIn(**{name: cell}), name)
+        except ValidationError as error:
+            errors.extend(
+                FieldError(field=name, message=_error_message(e["msg"])) for e in error.errors()
+            )
+    return ContactCheck(email=values["email"], phone=values["phone"], errors=errors)

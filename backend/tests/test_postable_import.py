@@ -3,7 +3,7 @@
 import pytest
 
 from wedding.models.us_states import US_STATE_CODES, US_STATE_NAMES
-from wedding.postable_import import SourceAddress, check_address, state_code
+from wedding.postable_import import SourceAddress, check_address, check_contact, state_code
 
 # State names
 
@@ -170,3 +170,48 @@ def test_errors_never_contain_the_submitted_text(cells):
     assert check.errors
     for value in cells.values():
         assert value not in str(check.errors)
+
+
+# Contacts
+
+
+def test_an_email_and_phone_are_normalized():
+    check = check_contact(" Jane@Example.COM ", "(202) 555-0100")
+
+    assert check.email == "jane@example.com"
+    assert check.phone == "+12025550100"
+    assert check.errors == []
+
+
+def test_a_digits_only_phone_works():
+    assert check_contact("", "2025550100").phone == "+12025550100"
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blanks_give_none_without_errors(blank):
+    check = check_contact(blank, blank)
+
+    assert (check.email, check.phone, check.errors) == (None, None, [])
+
+
+@pytest.mark.parametrize(
+    ("email", "phone", "field"),
+    [
+        ("not-an-email", "", "email"),
+        ("", "555-0100", "phone"),
+        ("", "202-555-0100 x12", "phone"),
+    ],
+)
+def test_an_invalid_value_gives_an_error_and_never_echoes_it(email, phone, field):
+    check = check_contact(email, phone)
+
+    assert [e.field for e in check.errors] == [field]
+    assert (email or phone) not in str(check.errors)
+
+
+def test_a_bad_phone_does_not_drop_a_good_email():
+    check = check_contact("guest@example.com", "555-0100")
+
+    assert check.email == "guest@example.com"
+    assert check.phone is None
+    assert [e.field for e in check.errors] == ["phone"]
