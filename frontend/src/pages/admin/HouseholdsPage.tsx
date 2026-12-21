@@ -112,7 +112,12 @@ export function HouseholdsPage() {
                       scope="row"
                       className="px-4 py-3 text-left font-normal text-ink"
                     >
-                      {household.display_name}
+                      <Link
+                        to={`/admin/households/${household.id}`}
+                        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
+                      >
+                        {household.display_name}
+                      </Link>
                     </th>
                     <td className="px-4 py-3 text-right text-ink">
                       {household.guest_count}
