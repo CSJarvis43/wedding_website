@@ -1,3 +1,5 @@
+import json
+
 import pg_helpers
 import pytest
 from fastapi.testclient import TestClient
@@ -110,3 +112,45 @@ def test_the_biggest_page_is_fifty(client, conn):
     add_items(conn, 3)
 
     assert client.get("/api/registry/items?limit=50").status_code == 200
+
+
+def test_claimed_never_exceeds_what_is_wanted(client, conn):
+    over = pg_helpers.add_registry_item(conn, name="Over", position=1, quantity_desired=2)
+    household = pg_helpers.add_household(conn)
+    pg_helpers.add_registry_claim(conn, over, household_id=household, quantity=2)
+    pg_helpers.add_registry_claim(conn, over, quantity=1)
+    some = pg_helpers.add_registry_item(conn, name="Some", position=2, quantity_desired=8)
+    pg_helpers.add_registry_claim(conn, some, quantity=3)
+
+    items = {i["id"]: i for i in client.get("/api/registry/items").json()["items"]}
+
+    assert items[over]["claimed"] == 2
+    assert items[some]["claimed"] == 3
+
+
+def test_nothing_says_who_claimed(client, conn):
+    item = pg_helpers.add_registry_item(conn, quantity_desired=3)
+    household = pg_helpers.add_household(conn, display_name="The Secret Family")
+    pg_helpers.add_registry_claim(conn, item, household_id=household, quantity=1)
+    pg_helpers.add_registry_claim(conn, item, quantity=1)
+
+    response = client.get("/api/registry/items")
+    body = response.json()
+
+    assert all(set(i) == PUBLIC_KEYS for i in body["items"])
+    assert set(body) == {"items", "next_offset"}
+    text = json.dumps(body).lower()
+    assert "secret family" not in text
+    assert "household" not in text
+
+
+def test_a_link_cookie_changes_nothing(client, conn):
+    item = pg_helpers.add_registry_item(conn)
+    household = pg_helpers.add_household(conn, link_token="fake-token-000000000099")
+    pg_helpers.add_registry_claim(conn, item, household_id=household)
+
+    anonymous = client.get("/api/registry/items").json()
+    client.cookies.set("guest_link", "fake-token-000000000099")
+    signed_in = client.get("/api/registry/items").json()
+
+    assert signed_in == anonymous
