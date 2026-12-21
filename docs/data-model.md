@@ -12,6 +12,8 @@ erDiagram
     event ||--o{ rsvp_response : "answered for"
     guest ||--o{ event_invitee : "invited as"
     event ||--o{ event_invitee : "invites"
+    registry_item ||--o{ registry_claim : "claimed by"
+    household |o--o{ registry_claim : "claims"
     admin_user ||--o{ admin_session : "logs in with"
     admin_user |o--o{ photo : "reviewed"
 ```
