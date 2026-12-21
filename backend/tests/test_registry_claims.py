@@ -141,6 +141,7 @@ def test_two_guests_claiming_the_last_unit_at_once_cannot_both_get_it(conn, engi
     first_household, second_household = add_household(conn), add_household(conn)
     outcome: dict[str, BaseException | None] = {}
     first, second = Session(engine), Session(engine)
+    thread = None
     try:
         second.execute(text("SET lock_timeout = '5s'"))
         second_pid = second.execute(text("select pg_backend_pid()")).scalar_one()
@@ -170,8 +171,12 @@ def test_two_guests_claiming_the_last_unit_at_once_cannot_both_get_it(conn, engi
         thread.join(timeout=10)
         assert not thread.is_alive()
     finally:
-        first.close()
+        # Release A's lock so B can finish, wait for B's thread, and only then close the sessions.
+        first.rollback()
+        if thread is not None:
+            thread.join(timeout=10)
         second.close()
+        first.close()
 
     assert isinstance(outcome["error"], NotEnoughLeft)
     assert outcome["error"].remaining == 0
