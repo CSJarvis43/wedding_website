@@ -218,3 +218,16 @@ def test_only_the_dev_database_is_on_the_free_tier(blueprint, production_backend
     assert plans[dev_db] == "free"
     assert production_backend["plan"] != "free"
     assert dev_backend["plan"] == "free"
+
+
+def test_personal_link_pages_send_no_referrer_on_both_sites(blueprint, backends):
+    # /h/<token>/<page> carries the household's credential in its URL. With this header no
+    # request from that page (a font, an image, a link out) can leak it in Referer (D22).
+    for backend in backends:
+        site = _frontend_for(blueprint, backend)
+        values = [
+            h["value"]
+            for h in site.get("headers", [])
+            if h["name"] == "Referrer-Policy" and h["path"] == "/h/*"
+        ]
+        assert values == ["no-referrer"], site["name"]
