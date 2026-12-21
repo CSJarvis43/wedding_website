@@ -48,9 +48,14 @@ export function apiGet<T>(path: string): Promise<T> {
   return request<T>(path)
 }
 
-export function apiPost<T = void>(path: string, body?: unknown): Promise<T> {
+export function apiPost<T = void>(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   return request<T>(path, {
     method: 'POST',
+    signal,
     ...(body === undefined
       ? {}
       : {

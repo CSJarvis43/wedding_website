@@ -183,7 +183,7 @@ There are two ways in, and both lead to the same place:
 1. **The personal link or QR** carries the household's `link_token`. The couple copies it from the dashboard and sends it by hand, and can print the QR on invitations.
 2. **Name lookup**, for guests who only have the paper invitation.
 
-Either way, the backend sets a signed cookie that identifies the household. No table is involved. The address form, the RSVP form, the gallery, and uploads all require that cookie.
+Either way, the backend sets a cookie that holds the household's `link_token` (D22), and looks the household up by it on every request. No table is involved. The address form, the RSVP form, the gallery, and uploads all require that cookie. Resetting the token ends every old cookie at once.
 
 ### Link token
 

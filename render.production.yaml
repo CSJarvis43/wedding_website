@@ -24,6 +24,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.22.0
+    headers:
+      # The page's URL holds the household's link token (D22), so send no Referer from it.
+      - path: /h/*
+        name: Referrer-Policy
+        value: no-referrer
     routes:
       # Order matters: the /api rule must come before the catch-all.
       - type: rewrite

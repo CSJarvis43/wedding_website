@@ -1,0 +1,107 @@
+"""Guest access (D22): a household is recognized by its personal link token.
+
+The token in the link is the household's only credential. Opening the link stores it in an
+HTTP-only cookie, and `require_household` looks the household up by it on every request, so
+resetting the token (#66) ends every old link and cookie at once.
+"""
+
+import re
+import threading
+import time
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import Cookie, Depends, HTTPException, status
+from sqlmodel import Session, col, select
+
+from wedding.audit import set_audit_actor
+from wedding.db import get_session
+from wedding.models import Household
+from wedding.models.household import LINK_TOKEN_PATTERN
+
+GUEST_COOKIE = "guest_link"
+# The longest a browser (Chrome) will keep a cookie. Opening the link again renews it.
+COOKIE_LIFETIME = timedelta(days=400)
+
+# Longer than any token we hand out, so an over-long value is rejected before it can reach the
+# database or a log.
+MAX_TOKEN_LENGTH = 200
+
+_TOKEN_FORMAT = re.compile(LINK_TOKEN_PATTERN)
+
+
+def household_for_token(session: Session, token: str) -> Household | None:
+    """The active household that owns this link token, or None.
+
+    A token that isn't shaped like ours is rejected without a query.
+    """
+    if len(token) > MAX_TOKEN_LENGTH or not _TOKEN_FORMAT.fullmatch(token):
+        return None
+    return session.exec(
+        select(Household).where(Household.link_token == token, col(Household.deleted_at).is_(None))
+    ).first()
+
+
+def require_household(
+    session: Annotated[Session, Depends(get_session)],
+    token: Annotated[str | None, Cookie(alias=GUEST_COOKIE)] = None,
+) -> Household:
+    """FastAPI dependency: the household this request's link cookie belongs to, or 401.
+
+    A cookie that is missing, malformed, or matches no active household (including after the
+    link was reset or the household removed) is a 401. It also marks the request's database
+    session with the household as the audit actor, so its changes are logged as `household:<id>`.
+    """
+    household = household_for_token(session, token) if token else None
+    if household is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
+    set_audit_actor(session, f"household:{household.id}")
+    return household
+
+
+class LinkRateLimiter:
+    """Limits failed link opens per client IP in fixed windows.
+
+    In memory: right for a single web instance, and a restart clears it. Only failures count,
+    and the check that decides a failure is a cheap indexed lookup, so there is no reserve step
+    like the admin login's. Guessing a 128-bit token is hopeless anyway. This only stops a script
+    from hammering the database and filling the logs. It trusts the client IP Uvicorn derives
+    from X-Forwarded-For, so it inherits D20's caveat that the header can be spoofed.
+    """
+
+    WINDOW_SECONDS = 15 * 60
+    MAX_FAILURES_PER_IP = 20
+
+    def __init__(self) -> None:
+        self.clock = time.monotonic
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[float, int]] = {}  # ip -> (window start, failures)
+
+    def __len__(self) -> int:
+        return len(self._windows)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._windows.clear()
+
+    def is_blocked(self, ip: str) -> bool:
+        with self._lock:
+            self._sweep()
+            return self._windows.get(ip, (0.0, 0))[1] >= self.MAX_FAILURES_PER_IP
+
+    def record_failure(self, ip: str) -> None:
+        with self._lock:
+            self._sweep()
+            start, failures = self._windows.get(ip, (self.clock(), 0))
+            self._windows[ip] = (start, failures + 1)
+
+    def _sweep(self) -> None:
+        # Drop expired windows, so failures from ever-new IPs can't grow memory forever.
+        now = self.clock()
+        for ip in [
+            k for k, (start, _) in self._windows.items() if now - start >= self.WINDOW_SECONDS
+        ]:
+            del self._windows[ip]
+
+
+link_limiter = LinkRateLimiter()

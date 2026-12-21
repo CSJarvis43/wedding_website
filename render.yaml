@@ -29,6 +29,10 @@ services:
       - path: /*
         name: X-Robots-Tag
         value: noindex, nofollow
+      # The page's URL holds the household's link token (D22), so send no Referer from it.
+      - path: /h/*
+        name: Referrer-Policy
+        value: no-referrer
     routes:
       - type: rewrite
         source: /api/*
