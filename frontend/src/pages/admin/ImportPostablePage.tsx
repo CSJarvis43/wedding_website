@@ -17,6 +17,7 @@ import {
   type AddressFields,
   type FieldError,
   type MatchKind,
+  type PersonChoice,
   type PersonView,
   type PostablePlan,
   type RowPlan,
@@ -91,12 +92,24 @@ function AddressLines({ address }: { address: AddressFields }) {
 function ContactValue({
   label,
   noun,
+  guestName,
   view,
+  picked,
+  onPick,
 }: {
   label: string
   noun: string
+  guestName: string
   view: ValueView
+  picked: boolean
+  onPick: (picked: boolean) => void
 }) {
+  const valuesId = useId()
+  const differs =
+    view.errors.length === 0 &&
+    view.proposed !== null &&
+    view.existing !== null &&
+    !view.same
   return (
     <div>
       <dt className={labelClass}>{label}</dt>
@@ -106,26 +119,70 @@ function ContactValue({
             errors={view.errors}
             wont={`This ${noun} won't be imported.`}
           />
+        ) : differs ? (
+          <>
+            <div id={valuesId}>
+              <p className="text-ink-muted">On file: {view.existing}</p>
+              <p>In Postable: {view.proposed}</p>
+            </div>
+            <Checkbox
+              checked={picked}
+              aria-describedby={valuesId}
+              onCheckedChange={onPick}
+            >
+              Use new {noun} <span className="sr-only">for {guestName}</span>
+            </Checkbox>
+          </>
         ) : view.proposed ? (
-          view.proposed
+          <>
+            <span>{view.proposed}</span>
+            {view.same && <p className="text-ink-muted">Same as on file</p>}
+          </>
         ) : (
           <span className="text-ink-muted">None in Postable</span>
+        )}
+        {view.errors.length > 0 && view.existing && (
+          <p className="text-ink-muted">On file: {view.existing}</p>
+        )}
+        {view.errors.length === 0 && !view.proposed && view.existing && (
+          <p className="text-ink-muted">On file: {view.existing}</p>
         )}
       </dd>
     </div>
   )
 }
 
-function Person({ person }: { person: PersonView }) {
+function Person({
+  person,
+  choice,
+  onChoice,
+}: {
+  person: PersonView
+  choice: PersonChoice
+  onChoice: (next: PersonChoice) => void
+}) {
+  const guestName = `${person.first_name} ${person.last_name}`
   return (
     <div className="border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <p className="font-display text-lg text-ink">
-        {person.first_name} {person.last_name}
-      </p>
+      <p className="font-display text-lg text-ink">{guestName}</p>
       {person.note && <p className="text-ink-muted">{person.note}</p>}
       <dl className="mt-2 grid gap-3 sm:grid-cols-2">
-        <ContactValue label="Email" noun="email" view={person.email} />
-        <ContactValue label="Phone" noun="phone" view={person.phone} />
+        <ContactValue
+          label="Email"
+          noun="email"
+          guestName={guestName}
+          view={person.email}
+          picked={choice.useNewEmail}
+          onPick={(useNewEmail) => onChoice({ ...choice, useNewEmail })}
+        />
+        <ContactValue
+          label="Phone"
+          noun="phone"
+          guestName={guestName}
+          view={person.phone}
+          picked={choice.useNewPhone}
+          onPick={(useNewPhone) => onChoice({ ...choice, useNewPhone })}
+        />
       </dl>
     </div>
   )
@@ -194,6 +251,10 @@ function RowPanel({
     onSuccess: (next) => onChange({ plan: next, choice: initialChoice(next) }),
   })
   useLoginRedirect(resolve.error)
+  const addressId = useId()
+  const nameId = useId()
+  const setChoice = (patch: Partial<ReviewRow['choice']>) =>
+    onChange({ ...item, choice: { ...item.choice, ...patch } })
   const reasonId = useId()
   const importable = hasImportable(plan)
   const reason = plan.household
@@ -201,6 +262,11 @@ function RowPanel({
     : 'Choose a household to import this row.'
   const flags = staticFlags(plan)
   const { address } = plan
+  const addressDiffers =
+    address.proposed !== null &&
+    address.existing !== null &&
+    address.errors.length === 0 &&
+    !address.same
 
   return (
     <section
@@ -255,12 +321,73 @@ function RowPanel({
               </p>
             )}
           </div>
+          {plan.household && plan.display_name.differs && (
+            <div>
+              <h3 className={labelClass}>Household name</h3>
+              <div id={nameId}>
+                <p className="text-ink-muted">
+                  On file: {plan.household.display_name}
+                </p>
+                <p>In Postable: {plan.display_name.postable}</p>
+              </div>
+              {plan.display_name.errors.length > 0 ? (
+                <Errors
+                  errors={plan.display_name.errors.map((message) => ({
+                    field: 'name',
+                    message,
+                  }))}
+                  wont="This name won't be used."
+                />
+              ) : (
+                <Checkbox
+                  checked={item.choice.usePostableName}
+                  aria-describedby={nameId}
+                  onCheckedChange={(usePostableName) =>
+                    setChoice({ usePostableName })
+                  }
+                >
+                  Use Postable&apos;s name
+                </Checkbox>
+              )}
+            </div>
+          )}
           <div>
             <h3 className={labelClass}>Address</h3>
-            {address.proposed ? (
-              <AddressLines address={address.proposed} />
+            {addressDiffers ? (
+              <>
+                <div id={addressId}>
+                  <p className="text-ink-muted">On file:</p>
+                  <AddressLines address={address.existing!} />
+                  <p className="mt-2 text-ink-muted">In Postable:</p>
+                  <AddressLines address={address.proposed!} />
+                </div>
+                <Checkbox
+                  checked={item.choice.useNewAddress}
+                  aria-describedby={addressId}
+                  onCheckedChange={(useNewAddress) =>
+                    setChoice({ useNewAddress })
+                  }
+                >
+                  Use the new address
+                </Checkbox>
+              </>
             ) : (
-              <p className="text-ink-muted">No address in Postable</p>
+              <>
+                {address.proposed ? (
+                  <AddressLines address={address.proposed} />
+                ) : (
+                  <p className="text-ink-muted">No address in Postable</p>
+                )}
+                {address.same && (
+                  <p className="text-ink-muted">Same as the address on file</p>
+                )}
+                {address.existing && !address.same && (
+                  <div className="mt-2">
+                    <p className="text-ink-muted">On file:</p>
+                    <AddressLines address={address.existing} />
+                  </div>
+                )}
+              </>
             )}
             {address.errors.length > 0 && (
               <Errors
@@ -276,7 +403,21 @@ function RowPanel({
             <p className="text-ink-muted">No guest in Postable</p>
           )}
           {plan.people.map((person) => (
-            <Person key={person.slot} person={person} />
+            <Person
+              key={person.slot}
+              person={person}
+              choice={
+                item.choice.people[person.slot] ?? {
+                  useNewEmail: false,
+                  useNewPhone: false,
+                }
+              }
+              onChoice={(next) =>
+                setChoice({
+                  people: { ...item.choice.people, [person.slot]: next },
+                })
+              }
+            />
           ))}
         </div>
       </div>

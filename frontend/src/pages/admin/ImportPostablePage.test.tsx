@@ -508,3 +508,187 @@ describe('ImportPostablePage: changing or skipping a row', () => {
     expect(box).toBeChecked()
   })
 })
+
+describe('ImportPostablePage: picking new or existing values', () => {
+  const onFile = {
+    line1: '9 Old Example Rd',
+    line2: '',
+    city: 'Loveland',
+    state: 'CO',
+    zip: '80537',
+  }
+  const differing = rowPlan(2, {
+    display_name: {
+      postable: 'Jane and John Doe',
+      differs: true,
+      errors: [],
+    },
+    address: {
+      proposed: {
+        line1: '123 Example St',
+        line2: '',
+        city: 'Berthoud',
+        state: 'CO',
+        zip: '80513',
+      },
+      existing: onFile,
+      same: false,
+      errors: [],
+    },
+    people: [
+      person({
+        email: value({
+          proposed: 'new@example.com',
+          existing: 'old@example.com',
+        }),
+        phone: value({ proposed: '+12025550100', existing: null }),
+      }),
+      person({
+        slot: 2,
+        first_name: 'John',
+        last_name: 'Doe',
+        guest_id: 12,
+        email: value({
+          proposed: 'same@example.com',
+          existing: 'same@example.com',
+          same: true,
+        }),
+        phone: value({ proposed: '+12025550111', existing: '+12025550199' }),
+      }),
+    ],
+  })
+  const sameAddress = rowPlan(3, {
+    names_together: 'Richard Roe',
+    household: { id: 9, display_name: 'Richard Roe' },
+    address: {
+      proposed: { ...onFile },
+      existing: { ...onFile },
+      same: true,
+      errors: [],
+    },
+    people: [],
+  })
+
+  async function open() {
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () =>
+        Response.json(postablePlan([differing, sameAddress])),
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return user
+  }
+
+  it('offers "Use the new address" only when a different address is on file, unticked, showing both', async () => {
+    const user = await open()
+    const row = panel('Row 2 Jane and John Doe')
+
+    const box = within(row).getByRole('checkbox', {
+      name: 'Use the new address',
+    })
+    expect(box).not.toBeChecked()
+    expect(within(row).getByText('9 Old Example Rd')).toBeInTheDocument()
+    expect(within(row).getByText('123 Example St')).toBeInTheDocument()
+    expect(box).toHaveAccessibleDescription(/9 Old Example Rd.*123 Example St/)
+
+    await user.click(box)
+    expect(box).toBeChecked()
+    expect(
+      within(panel('Row 3 Richard Roe')).queryByRole('checkbox', {
+        name: 'Use the new address',
+      }),
+    ).toBeNull()
+  })
+
+  it('says when the address is the same as on file', async () => {
+    await open()
+
+    expect(
+      within(panel('Row 3 Richard Roe')).getByText(
+        'Same as the address on file',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('offers "Use new email" and "Use new phone" per guest, only when both values exist and differ', async () => {
+    const user = await open()
+    const row = panel('Row 2 Jane and John Doe')
+
+    const email = within(row).getByRole('checkbox', {
+      name: 'Use new email for Jane Doe',
+    })
+    expect(email).not.toBeChecked()
+    expect(email).toHaveAccessibleDescription(
+      /old@example.com.*new@example.com/,
+    )
+    // Jane's phone has nothing on file, so it is filled without a tick.
+    expect(
+      within(row).queryByRole('checkbox', {
+        name: 'Use new phone for Jane Doe',
+      }),
+    ).toBeNull()
+    // John's email is the same; his phone differs.
+    expect(
+      within(row).queryByRole('checkbox', {
+        name: 'Use new email for John Doe',
+      }),
+    ).toBeNull()
+    expect(within(row).getByText('Same as on file')).toBeInTheDocument()
+    const phone = within(row).getByRole('checkbox', {
+      name: 'Use new phone for John Doe',
+    })
+
+    await user.click(email)
+    await user.click(phone)
+    expect(email).toBeChecked()
+    expect(phone).toBeChecked()
+  })
+
+  it('offers "Use Postable\'s name" only when Names Together differs, showing both', async () => {
+    const user = await open()
+    const row = panel('Row 2 Jane and John Doe')
+
+    const box = within(row).getByRole('checkbox', {
+      name: "Use Postable's name",
+    })
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(
+      /Jane & John Doe.*Jane and John Doe/,
+    )
+    await user.click(box)
+    expect(box).toBeChecked()
+    expect(
+      within(panel('Row 3 Richard Roe')).queryByRole('checkbox', {
+        name: "Use Postable's name",
+      }),
+    ).toBeNull()
+  })
+
+  it("does not offer Postable's name when it has errors, and says why", async () => {
+    const bad = rowPlan(4, {
+      display_name: {
+        postable: 'x',
+        differs: true,
+        errors: ["contains characters that aren't allowed"],
+      },
+    })
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan([bad])),
+    })
+    renderRoute('/admin/import/postable')
+    await choose(csvFile())
+
+    const row = await screen.findByRole('region', { name: /Row 4/ })
+    expect(
+      within(row).queryByRole('checkbox', { name: "Use Postable's name" }),
+    ).toBeNull()
+    expect(
+      within(row).getByText(/contains characters that aren't allowed/),
+    ).toBeInTheDocument()
+  })
+})
