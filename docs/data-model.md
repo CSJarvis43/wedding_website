@@ -1,6 +1,6 @@
 # Core data model
 
-The database schema behind address collection, the RSVP, and the photo gallery. The models and the first Alembic migration are written from this document. Decisions it builds on: D2 (SQLModel + Alembic), D3 (Postgres), D5 (R2), D8 (guest lookup), and D10 (data model conventions).
+The database schema behind address collection, the RSVP, and the photo gallery. The models and the first Alembic migration are written from this document. Decisions it builds on: D2 (SQLModel + Alembic), D3 (Postgres), D5 (R2), D8 (guest lookup), D10 (data model conventions), and D23 (guest contact info).
 
 ## Overview
 
@@ -72,6 +72,8 @@ There are two settings. `RSVP_DEADLINE` sets when guests can no longer change th
 | `first_name` | text | required | **PII.** Shown on the site. |
 | `last_name` | text | required | **PII.** |
 | `nickname` | text | | **PII.** One per guest, used only to search. Never shown to guests. Editable in the dashboard. |
+| `email` | text | CHECK lowercase, 3 to 254 characters | **PII.** Optional. Not unique, since a couple often shares one. Admin only. Normalized by `wedding/contacts.py` (D23). |
+| `phone` | text | CHECK E.164 (`^\+[1-9][0-9]{6,14}$`) | **PII.** Optional, like `+12025550100`. Admin only. Extensions aren't stored. |
 | `added_by_household` | bool | required, default false | True for plus-ones added on the RSVP form. Not used for lookup. |
 | `dietary_notes` | text | | **PII.** Optional, from the RSVP form. Admin only. |
 | `created_at` | timestamptz | required, default `now()` | |
@@ -168,7 +170,7 @@ Index: `(position, id) WHERE deleted_at IS NULL`, for the public list.
 | `quantity` | int | required, `CHECK >= 1` | |
 | `created_at` | timestamptz | required, default `now()` | |
 
-How many of an item are claimed is the sum of its claims, never stored. The app adds a claim only under a row lock on the item, so the sum never passes `quantity_desired` (D23).
+How many of an item are claimed is the sum of its claims, never stored. The app adds a claim only under a row lock on the item, so the sum never passes `quantity_desired` (D24).
 
 ### admin_user
 
@@ -258,9 +260,9 @@ The database can't express these, so the API enforces them. Each one needs a tes
 
 - A household's active guests with `added_by_household = true` can't outnumber its `plus_one_allowance`. Each one needs a first and last name.
 - Guests can change their answers until `RSVP_DEADLINE`. Admins can edit at any time.
-- A new registry claim needs `claimed + quantity <= quantity_desired`, checked under a row lock on the item, and only on an active item (D23).
+- A new registry claim needs `claimed + quantity <= quantity_desired`, checked under a row lock on the item, and only on an active item (D24).
 - A household sees an invited-only event if any of its members is invited, labeled with who ("Rehearsal: Jane").
-- The site shows guests only `first_name` and `last_name`, never `nickname`, `dietary_notes`, or a stored address.
+- The site shows guests only `first_name` and `last_name`, never `nickname`, `dietary_notes`, `email`, `phone`, or a stored address.
 
 ## Removing things
 
@@ -291,7 +293,7 @@ Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, s
 | Table | Fields |
 |---|---|
 | household | `display_name`, `address_line1`, `address_line2`, `city`, `state`, `zip` |
-| guest | `first_name`, `last_name`, `nickname`, `dietary_notes` |
+| guest | `first_name`, `last_name`, `nickname`, `email`, `phone`, `dietary_notes` |
 | rsvp_response | `status` (it reveals who's coming) |
 | registry_claim | the row itself: `household_id` with `item_id` and `quantity` |
 | photo | `r2_key` and the photo it points to |

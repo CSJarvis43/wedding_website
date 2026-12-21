@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError, apiGet } from '@/lib/api'
+import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
@@ -20,6 +21,8 @@ type HouseholdDetail = {
     last_name: string
     nickname: string | null
     added_by_household: boolean
+    email: string | null
+    phone: string | null
   }[]
   address: {
     line1: string
@@ -31,6 +34,9 @@ type HouseholdDetail = {
   address_submitted_at: string | null
   links: Record<string, string>
 }
+
+const CONTACT_LINK =
+  'inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
 
 const COPY_FAILED = "Couldn't copy. Select the link and copy it."
 
@@ -166,6 +172,25 @@ export function HouseholdPage() {
                       {' '}
                       · added by household
                     </span>
+                  )}
+                  {(guest.email || guest.phone) && (
+                    <div className="flex flex-wrap gap-x-6 text-[15px] text-ink-muted">
+                      {guest.email && (
+                        // Encoded, because an address may hold "?", which would add
+                        // mailto: parameters such as cc= and body=.
+                        <a
+                          href={`mailto:${encodeURIComponent(guest.email)}`}
+                          className={CONTACT_LINK}
+                        >
+                          {guest.email}
+                        </a>
+                      )}
+                      {guest.phone && (
+                        <a href={`tel:${guest.phone}`} className={CONTACT_LINK}>
+                          {formatPhone(guest.phone)}
+                        </a>
+                      )}
+                    </div>
                   )}
                 </li>
               ))}

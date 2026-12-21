@@ -337,7 +337,28 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
 - A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
 
-## D23: Registry (2026-12-21)
+## D23: Guest contact info: optional email and phone, admins only (2026-12-21)
+
+**Context:** D9 wants email for announcements and reminders, and the couple wants a phone for day-of logistics. The Postable import (#44) needs somewhere to put what Postable has.
+
+**Decision:** Optional, nullable `guest.email` and `guest.phone`, per person and not per household, shown only to logged-in admins (D8's rule for addresses) and never to guests. Email is trimmed, NFC, lowercase, at most 254 characters, and not unique. Phone is E.164 through the `phonenumbers` library, with US as the default region. Both are validated in `wedding/contacts.py`, which every writer uses, and backstopped by CHECK constraints (D13). The audit log records changes with their values (D15), and `erase_household` removes those copies.
+
+**Why:** It keeps the admin's contacts in one place, and one validator serves every writer.
+
+**Rejected:**
+- US-digits-only phones: no international guests, ambiguous with extensions, and the dependency it saves doesn't matter.
+- `EmailStr` / `email-validator`: a dependency with its own opinions about domains and a DNS knob to get wrong in tests. A small regex is enough for an admin reading addresses off a spreadsheet.
+- Contacts per household: a couple has two phones.
+- A unique email: couples share one.
+
+**Notes and limits:**
+- There is no browser edit UI yet. #44 is the first writer.
+- Extensions in phone numbers are rejected rather than dropped.
+- A syntactically valid email may still not exist (`jane@exmaple.test` passes).
+
+---
+
+## D24: Registry (2026-12-21)
 
 Partly written. The tables, the setting and the claim rule are decided here (#76). The routes, the guest page and the admin page are described by the PRs that build them, and #82 finalizes this entry.
 
