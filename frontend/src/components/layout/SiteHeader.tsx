@@ -35,7 +35,7 @@ function SignedInRow() {
         type="button"
         disabled={signOut.isPending}
         onClick={() => signOut.mutate()}
-        className="inline-flex min-h-11 items-center underline hover:text-lilac-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac-deep"
+        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac-deep"
       >
         {signOut.isPending ? 'Signing out…' : 'Not you? Sign out'}
       </button>

@@ -8,7 +8,7 @@ export type HouseholdMe = { display_name: string; has_address: boolean }
 export const HOUSEHOLD_ME_KEY = ['household', 'me'] as const
 
 // The household this browser's link cookie belongs to. A 401 means nobody is signed in.
-// Not Infinity: a sign-out or link change in another tab corrects itself on the next focus.
+// Not Infinity: a sign-out or link change in another tab corrects itself on the next window focus once the 5-minute stale time has passed.
 export function useHousehold() {
   return useQuery({
     queryKey: HOUSEHOLD_ME_KEY,
