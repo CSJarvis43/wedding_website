@@ -6,7 +6,7 @@ The routes arrive with later issues. The routers are mounted now so they have on
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import func
 from sqlmodel import Session, col, select
@@ -101,6 +101,23 @@ class ItemCreate(BaseModel):
         return note or None
 
 
+class ItemPatch(BaseModel):
+    """Only the fields sent change. Null clears `note`, `price_cents` and `image_url`, and is a
+    422 for the rest: their defaults below are never applied, because only set fields are read."""
+
+    name: Name = None  # type: ignore[assignment]
+    note: Note | None = None
+    price_cents: Price | None = None
+    store_url: Url = None  # type: ignore[assignment]
+    image_url: Url | None = None
+    desired: Desired = None  # type: ignore[assignment]
+
+    @field_validator("note")
+    @classmethod
+    def blank_note_is_none(cls, note: str | None) -> str | None:
+        return note or None
+
+
 DbSession = Annotated[Session, Depends(get_session)]
 CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 Now = Annotated[datetime, Depends(get_now)]
@@ -156,5 +173,29 @@ def create_item(body: ItemCreate, _admin: CurrentAdmin, session: DbSession) -> d
         position=0 if last is None else last + 1,
     )
     session.add(item)
+    session.commit()
+    return admin_items(session, [item])[0]
+
+
+def active_item(session: Session, item_id: int) -> RegistryItem:
+    """The item, locked for this request so edits wait for claims and each other, or a 404."""
+    item = None
+    if 1 <= item_id <= MAX_INT:  # no row has another id; Postgres would error on a bigger one
+        item = session.exec(
+            select(RegistryItem)
+            .where(RegistryItem.id == item_id, col(RegistryItem.deleted_at).is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one_or_none()
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    return item
+
+
+@admin_router.patch("/items/{item_id}")
+def edit_item(item_id: int, body: ItemPatch, _admin: CurrentAdmin, session: DbSession) -> dict:
+    item = active_item(session, item_id)
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(item, "quantity_desired" if field == "desired" else field, value)
     session.commit()
     return admin_items(session, [item])[0]

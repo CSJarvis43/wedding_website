@@ -320,3 +320,132 @@ def test_create_needs_a_store_url(signed_in):
     body = {key: value for key, value in VALID.items() if key != "store_url"}
 
     assert signed_in.post(ITEMS, json=body).status_code == 422
+
+
+# Edit
+
+
+def item_url(item_id) -> str:
+    return f"{ITEMS}/{item_id}"
+
+
+def stored(engine, item_id) -> RegistryItem:
+    with Session(engine) as session:
+        return session.get(RegistryItem, item_id)
+
+
+def test_edit_changes_only_the_fields_sent(signed_in, engine):
+    item_id = add_item(engine, note="Any colour", price_cents=100)
+
+    response = signed_in.patch(item_url(item_id), json={"name": "  Big oven "})
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Big oven"
+    item = stored(engine, item_id)
+    assert (item.name, item.note, item.price_cents, item.quantity_desired) == (
+        "Big oven",
+        "Any colour",
+        100,
+        4,
+    )
+
+
+def test_edit_changes_several_fields_at_once(signed_in, engine):
+    item_id = add_item(engine)
+
+    body = signed_in.patch(item_url(item_id), json={"price_cents": 1200, "desired": 2}).json()
+
+    assert (body["price_cents"], body["desired"]) == (1200, 2)
+
+
+def test_edit_can_clear_the_note_price_and_image(signed_in, engine):
+    item_id = add_item(
+        engine, note="Any colour", price_cents=100, image_url="https://img.example.com/a.jpg"
+    )
+
+    response = signed_in.patch(
+        item_url(item_id), json={"note": None, "price_cents": None, "image_url": None}
+    )
+
+    assert response.status_code == 200
+    item = stored(engine, item_id)
+    assert (item.note, item.price_cents, item.image_url) == (None, None, None)
+
+
+def test_an_empty_edit_changes_nothing(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    assert signed_in.patch(item_url(item_id), json={}).status_code == 200
+
+    assert stored(engine, item_id).name == "Dutch oven"
+    assert audit_rows(engine, "registry_item", "update") == []
+
+
+def test_lowering_desired_below_claimed_keeps_the_claims(signed_in, engine):
+    item_id = add_item(engine, desired=4)
+    add_claim(engine, item_id, None, 3)
+
+    body = signed_in.patch(item_url(item_id), json={"desired": 2}).json()
+
+    assert (body["claimed"], body["over_claimed"]) == (3, True)
+    with Session(engine) as session:
+        assert session.exec(select(RegistryClaim)).all()[0].quantity == 3
+
+
+def test_edit_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.patch(item_url(item_id), json={"name": "Big oven"})
+
+    [row] = audit_rows(engine, "registry_item", "update")
+    assert row.actor == f"admin:{admin.id}"
+
+
+def test_edit_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.patch(item_url(item_id), json={"name": "x"}).status_code == 401
+    assert stored(engine, item_id).name == "Dutch oven"
+
+
+@pytest.mark.parametrize("field", ["name", "store_url", "desired"])
+def test_edit_cannot_clear_a_required_field(signed_in, engine, field):
+    item_id = add_item(engine)
+
+    assert signed_in.patch(item_url(item_id), json={field: None}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": "   "},
+        {"note": "x" * 1001},
+        {"store_url": "ftp://x"},
+        {"image_url": "javascript:alert(1)"},
+        {"desired": 0},
+        {"desired": MAX_DESIRED + 1},
+        {"price_cents": -1},
+        {"price_cents": 2**31},
+        {"name": "bad\x00name"},
+    ],
+    ids=lambda change: str(change)[:40],
+)
+def test_edit_rejects_bad_values(signed_in, engine, change):
+    item_id = add_item(engine)
+
+    response = signed_in.patch(item_url(item_id), json=change)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert stored(engine, item_id).name == "Dutch oven"
+
+
+def test_edit_of_a_missing_or_removed_item_is_404(signed_in, engine):
+    removed = add_item(engine, "Removed")
+    with Session(engine) as session:
+        session.get(RegistryItem, removed).deleted_at = datetime.now(UTC)
+        session.commit()
+
+    for item_id in (9999, removed, 2**31, 0):
+        response = signed_in.patch(item_url(item_id), json={"name": "x"})
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
