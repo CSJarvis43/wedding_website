@@ -566,6 +566,8 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
         flags.append(NO_GUEST_FLAG)
     if dropped:
         flags.append("Some values won't be imported: " + ", ".join(dropped))
+    if household is None:
+        flags.append(match.message or "No household matched")
     if household and not importable:
         flags.append("Nothing to import")
 
@@ -588,4 +590,36 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
         people=people,
         flags=flags,
         default_action="skip" if skip else "apply",
+    )
+
+
+class PostablePlan(BaseModel):
+    rows: list[RowPlan]
+    households_matched: int
+    rows_flagged: int
+    rows_total: int
+
+
+def plan_postable(session: Session, rows: list[SourceRow]) -> PostablePlan:
+    """Plan every row of a file, then flag rows that suggest the same household. Saves nothing."""
+    index = HouseholdIndex.load(session)
+    plans = [plan_row(index, row) for row in rows]
+
+    by_household: dict[int, list[int]] = {}
+    for plan in plans:
+        if plan.household:
+            by_household.setdefault(plan.household.id, []).append(plan.row)
+    for plan in plans:
+        if plan.household:
+            plan.flags.extend(
+                f"Same household as row {n}"
+                for n in by_household[plan.household.id]
+                if n != plan.row
+            )
+
+    return PostablePlan(
+        rows=plans,
+        households_matched=sum(p.household is not None for p in plans),
+        rows_flagged=sum(bool(p.flags) for p in plans),
+        rows_total=len(plans),
     )

@@ -25,6 +25,7 @@ from wedding.postable_import import (
     check_contact,
     match_row,
     parse_postable,
+    plan_postable,
     plan_row,
     state_code,
 )
@@ -927,3 +928,64 @@ def test_the_plan_echoes_only_the_mapped_source(session):
 
     for sentinel in SENTINELS:
         assert sentinel not in text
+
+
+# Planning a whole file
+
+
+def test_two_rows_for_one_household_flag_each_other(session):
+    add_household(session, "The Does", [("Jane", "Doe"), ("John", "Smith")])
+
+    result = plan_postable(
+        session,
+        [full_row(n=4), full_row(p1=("John", "Smith", "", ""), n=9), full_row(n=11)],
+    )
+
+    flags = {r.row: r.flags for r in result.rows}
+    assert "Same household as row 9" in flags[4]
+    assert "Same household as row 4" in flags[9]
+    assert "Same household as row 11" in flags[4]
+
+
+def test_three_rows_for_one_household_flag_all_three(session):
+    add_household(session, "The Does", [("Jane", "Doe")])
+
+    result = plan_postable(session, [full_row(n=n) for n in (2, 3, 4)])
+
+    for r in result.rows:
+        others = {n for n in (2, 3, 4) if n != r.row}
+        assert {f for f in r.flags if f.startswith("Same household")} == {
+            f"Same household as row {n}" for n in others
+        }
+
+
+def test_rows_for_different_households_are_not_flagged(session):
+    add_household(session, "Home A", [("Jane", "Doe")])
+    add_household(session, "Home B", [("John", "Smith")])
+
+    result = plan_postable(session, [full_row(n=2), full_row(p1=("John", "Smith", "", ""), n=3)])
+
+    assert not any("Same household" in f for r in result.rows for f in r.flags)
+
+
+def test_rows_without_a_household_are_not_duplicates(session):
+    add_household(session, "Home A", [("Jane", "Doe")])
+    add_household(session, "Home B", [("John", "Smith")])
+    nobody = full_row(p1=("Mary", "Roe", "", ""))
+    conflict = full_row(p2=("John", "Smith", "", ""))
+
+    result = plan_postable(session, [nobody, conflict, nobody.model_copy(update={"row": 5})])
+
+    assert [r.household for r in result.rows] == [None, None, None]
+    assert not any("Same household" in f for r in result.rows for f in r.flags)
+
+
+def test_the_summary_counts_add_up(session):
+    add_household(session, "Home A", [("Jane", "Doe")])
+    rows = [full_row(n=2), full_row(p1=("Mary", "Roe", "", ""), n=3), full_row(n=4)]
+
+    result = plan_postable(session, rows)
+
+    assert result.rows_total == 3 == len(result.rows)
+    assert result.households_matched == 2
+    assert result.rows_flagged == 3
