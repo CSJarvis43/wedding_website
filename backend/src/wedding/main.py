@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +28,18 @@ app = FastAPI(
 app.include_router(admin_api.router)
 app.include_router(guest_api.router)
 app.include_router(imports_api.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_errors_without_input(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    # FastAPI's default 422 echoes each error's `input`, and for a missing field that is the
+    # whole body: an address, a password, a link token. Send back only where and what kind.
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": [{"loc": list(e["loc"]), "type": e["type"]} for e in exc.errors()]},
+    )
 
 
 def require_docs_enabled() -> None:
