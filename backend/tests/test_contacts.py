@@ -44,11 +44,39 @@ def test_a_non_text_email_is_rejected(value):
         "guest@example.com\nBcc: x@example.com",
         "gu\x00est@example.com",
         "gu\u200best@example.com",
+        # Punctuation left over from a copied spreadsheet cell or address list.
+        "guest@example.com;",
+        "guest@example.com,",
+        "<guest@example.com>",
+        "Jane Doe <guest@example.com>",
+        '"guest"@example.com',
+        "guest@example.com)",
+        "(guest)@example.com",
+        "guest:x@example.com",
+        "guest\\x@example.com",
+        "[guest]@example.com",
+        "guest@exa_mple.com",
+        "guest@-example.test",
+        "guest@example-.test",
     ],
 )
 def test_a_malformed_email_is_rejected(value):
     with pytest.raises(ValueError):
         normalize_email(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "jane.doe+rsvp@example.com",
+        "jane_doe@mail.example.org",
+        "o'brien@example.com",
+        "jane-doe@my-site.test",
+        "josé@exámple.com",
+    ],
+)
+def test_ordinary_emails_are_accepted(value):
+    assert normalize_email(value) == value
 
 
 def test_the_length_limit_is_254_code_points():

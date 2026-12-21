@@ -18,8 +18,12 @@ from wedding.names import has_hidden_characters
 MAX_EMAIL_LENGTH = 254
 DEFAULT_PHONE_REGION = "US"
 
-# One "@", a non-empty local part, and a domain with a dot and no spaces. Deliberately loose.
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Deliberately loose, but strict enough to catch what a copied cell drags along. The local part is
+# anything but whitespace, "@" and the RFC 5322 specials (<>()[]\,;:"), which in practice only
+# appear as leftovers like "jane@example.com;" or "<jane@example.com>". The domain is two or more
+# dot-separated labels of letters (any script) and digits, with hyphens inside but not at the ends.
+_LABEL = r"[^\W_](?:[^\W_]|-)*(?<!-)"
+_EMAIL = re.compile(rf"[^@\s<>()\[\]\\,;:\"]+@{_LABEL}(?:\.{_LABEL})+")
 
 
 def _clean(value: Any) -> str:
@@ -45,8 +49,7 @@ def normalize_email(value: Any) -> str | None:
     # len() counts code points, as the database's char_length() does.
     if len(text) > MAX_EMAIL_LENGTH:
         raise ValueError(f"must be at most {MAX_EMAIL_LENGTH} characters")
-    domain = text.rpartition("@")[2]
-    if not _EMAIL.fullmatch(text) or any(not label for label in domain.split(".")):
+    if not _EMAIL.fullmatch(text):
         raise ValueError("must be a valid email address")
     return text
 
