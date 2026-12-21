@@ -181,7 +181,7 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 There are two ways in, and both lead to the same place:
 
 1. **The personal link or QR** carries the household's `link_token`. The couple copies it from the dashboard and sends it by hand, and can print the QR on invitations.
-2. **Name lookup**, for guests who only have the paper invitation.
+2. **Name lookup**, for guests who only have the paper invitation. It sets the same cookie as the link, so it grants the same access (see D23). It allows 10 attempts per 15 minutes per visitor IP, and every attempt counts.
 
 Either way, the backend sets a cookie that holds the household's `link_token` (D22), and looks the household up by it on every request. No table is involved. The address form, the RSVP form, the gallery, and uploads all require that cookie. Resetting the token ends every old cookie at once.
 
@@ -207,7 +207,7 @@ Matching happens in Python over the active guest list. A few hundred rows makes 
    - Several: the guest picks theirs from that list. The backend accepts only a household that was in the match.
    - None: the page asks the guest to contact the couple.
 
-Both name fields are required, and lookups are rate-limited per visitor. Nothing is shown until both names match, so typing a surname alone never lists guests.
+Both name fields are required, and lookups are rate-limited to 10 attempts per 15 minutes per visitor IP. Nothing is shown until both names match, so typing a surname alone never lists guests.
 
 ## Rules the database enforces on answers
 

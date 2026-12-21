@@ -332,10 +332,23 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 **Notes and limits:**
 - A link in a browser's history or the static host's request log still holds the token. That is unavoidable for a link, and the link itself is the credential. Replacing the history entry only keeps it out of the Back stack.
 - `SECRET_KEY` stays in `.env.example` but is reserved and unused, so nobody wires it in by mistake.
-- Name lookup (the RSVP epic) will put the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
+- Name lookup (D23) puts the household's link token in the same cookie, so passing name lookup is the same as holding the link. If lookup should ever grant less, that work moves to a signed or scoped cookie.
 - The per-IP limit inherits D20's caveat that `X-Forwarded-For` can be spoofed, so nothing should rely on it as a security boundary.
 - In-app browsers (Gmail, Messenger) keep their own cookies, so a guest may need to tap the link again in their main browser.
 - A shared or borrowed device stays recognized for 400 days. A "Not you?" button that clears the cookie is left for the RSVP work.
+
+---
+
+## D23: Registry
+
+### Name lookup (#79)
+
+**Decision:** A guest who has lost their link types their first and last name to `POST /api/household/lookup`. One matching household signs them in with the same `guest_link` cookie the link sets (D22). Several matches return a list of `{id, display_name}` to choose from, and the choice is sent back as `household_id`, which must be one of the matches. No match, or a choice outside the matches, is one 404 with the same text. Matching rules are in `docs/data-model.md`, "Name lookup".
+- **Same access as the link, including the address form.** Anyone who types a matching name pair holds the household's link-level access, and sees the household names in the choice list. The spec accepts that. If lookup should ever grant less, it moves to a scoped cookie.
+- **10 attempts per 15 minutes per client IP**, in memory like D22's, and every attempt counts, including successes. Over the limit is a 429. Invalid requests (422) don't use an attempt. It inherits D20's caveat that `X-Forwarded-For` can be spoofed, and guests behind one shared NAT (the venue) share one limit.
+- **Typed names are PII:** never logged, never echoed in a 422 or 404, never stored.
+
+**Rejected:** A signed or scoped cookie for lookup (more code and a secret, for access the link already gives). A shared RSVP word as a second factor: considered and dropped.
 
 ---
 
