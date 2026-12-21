@@ -335,7 +335,23 @@ def test_only_the_mapped_columns_are_kept_and_no_sentinel_survives():
     (raw,) = parse_spreadsheet(
         "upload.csv", data, required=REQUIRED_COLUMNS, optional=OPTIONAL_COLUMNS
     )
-    assert set(raw.values) == {*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS}
+    assert set(raw.values) == {
+        "First Name",
+        "Last Name",
+        "Partner First Name",
+        "Partner Last Name",
+        "Names Together",
+        "Address1",
+        "Address2",
+        "City",
+        "State/Region",
+        "Postal Code",
+        "Country",
+        "Main Phone",
+        "Email",
+        "Partner/Spouse Email",
+        "Partner/Spouse Phone Number",
+    }
     for fmt, content in (("csv", data), ("xlsx", export_xlsx([postable_row()]))):
         (row,) = parse_postable(fmt, content)
         for sentinel in SENTINELS:
