@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from wedding.db import get_engine, get_session
 from wedding.guest_auth import link_limiter, require_household
 from wedding.main import app
-from wedding.models import AuditLog, Household
+from wedding.models import AuditLog, Guest, Household
 
 TOKEN = "fake-token-000000000001"
 REMOVED_TOKEN = "fake-token-000000000002"
@@ -467,3 +467,27 @@ def test_signout_does_not_touch_the_household(client, household, engine):
 
     assert stored(engine, household.id).link_token == TOKEN
     assert open_link(client).status_code == 204
+
+
+def test_nothing_the_guest_api_returns_contains_a_guests_email_or_phone(client, household, engine):
+    with Session(engine) as session:
+        session.add(
+            Guest(
+                household_id=household.id,
+                first_name="Jane",
+                last_name="Doe",
+                email="jane@example.com",
+                phone="+12025550100",
+            )
+        )
+        session.commit()
+
+    session_response = open_link(client)
+    me = client.get("/api/household/me")
+    saved = put_address(client)
+    rejected = put_address(client, {**ADDRESS, "zip": "bad"})
+
+    assert set(me.json()) == {"display_name", "has_address"}
+    for response in (session_response, me, saved, rejected):
+        assert "jane@example.com" not in response.text
+        assert "+12025550100" not in response.text

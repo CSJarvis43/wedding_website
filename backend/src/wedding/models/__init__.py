@@ -6,6 +6,7 @@ from wedding.models.event import Audience, Event, EventInvitee
 from wedding.models.guest import Guest
 from wedding.models.household import Household
 from wedding.models.photo import Photo, PhotoStatus
+from wedding.models.registry import RegistryClaim, RegistryItem
 from wedding.models.rsvp import RsvpResponse, RsvpStatus
 
 __all__ = [
@@ -20,6 +21,8 @@ __all__ = [
     "Household",
     "Photo",
     "PhotoStatus",
+    "RegistryClaim",
+    "RegistryItem",
     "RsvpResponse",
     "RsvpStatus",
 ]

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     app_env: str
     # When guests can no longer change their answers. Must include a timezone.
     rsvp_deadline: AwareDatetime
+    # When admins start seeing who claimed each registry gift. Must include a timezone.
+    registry_reveal_at: AwareDatetime
     # Where guests open their personal links, e.g. https://example.com. Declared after app_env
     # because the https rule depends on it.
     public_site_url: str

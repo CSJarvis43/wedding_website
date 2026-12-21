@@ -44,7 +44,7 @@ If startup fails with "port is already allocated", something else on your machin
 
 ## Required settings
 
-Every key in `.env.example` is required, and the app and Alembic refuse to start without them. If you pulled a change that added a key (for example `RSVP_DEADLINE`, when guests can no longer change their RSVP), add it to your `.env` first, or `docker compose up` fails at the migration step.
+Every key in `.env.example` is required, and the app and Alembic refuse to start without them. If you pulled a change that added a key (for example `RSVP_DEADLINE`, when guests can no longer change their RSVP, or `REGISTRY_REVEAL_AT`, when admins start seeing who claimed each gift), add it to your `.env` first, or `docker compose up` fails at the migration step.
 
 ## Tests, lint, format
 

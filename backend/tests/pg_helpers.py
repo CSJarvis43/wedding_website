@@ -191,3 +191,25 @@ def add_photo(conn: Connection, household_id: int, **overrides) -> int:
         }
         | overrides,
     )
+
+
+def add_registry_item(conn: Connection, **overrides) -> int:
+    return _insert(
+        conn,
+        "registry_item",
+        {
+            "name": "Fake Gift",
+            "store_url": f"https://example.com/gift-{next(_tokens)}",
+            "quantity_desired": 1,
+        }
+        | overrides,
+    )
+
+
+def add_registry_claim(conn: Connection, item_id: int, **overrides) -> int:
+    """Insert a claim. Pass `household_id=None` (the default) for an admin's mark."""
+    return _insert(
+        conn,
+        "registry_claim",
+        {"item_id": item_id, "household_id": None, "quantity": 1} | overrides,
+    )

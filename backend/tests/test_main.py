@@ -22,6 +22,15 @@ def test_startup_fails_without_rsvp_deadline(monkeypatch):
         pass
 
 
+def test_startup_fails_without_registry_reveal_at(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.delenv("REGISTRY_REVEAL_AT")
+
+    with pytest.raises(ValidationError, match="registry_reveal_at"), TestClient(app):
+        pass
+
+
 # Validation errors never echo what was sent
 
 SECRET_VALUE = "fake-secret-value-0001"
