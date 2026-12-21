@@ -1,6 +1,6 @@
 # Core data model
 
-The database schema behind address collection, the RSVP, and the photo gallery. The models and the first Alembic migration are written from this document. Decisions it builds on: D2 (SQLModel + Alembic), D3 (Postgres), D5 (R2), D8 (guest lookup), D10 (data model conventions), and D23 (guest contact info).
+The database schema behind address collection, the RSVP, and the photo gallery. The models and the first Alembic migration are written from this document. Decisions it builds on: D2 (SQLModel + Alembic), D3 (Postgres), D5 (R2), D8 (guest lookup), D10 (data model conventions), D23 (guest contact info), and D25 (Postable import).
 
 ## Overview
 
@@ -52,7 +52,7 @@ There are two settings. `RSVP_DEADLINE` sets when guests can no longer change th
 | `city` | text | | **PII.** |
 | `state` | char(2) | `CHECK` in fixed list | **PII.** The 50 states, DC, US territories, and the military codes AA, AE, and AP. |
 | `zip` | text | `CHECK` 5 digits or ZIP+4 | **PII.** |
-| `address_submitted_at` | timestamptz | | Set on each submission. |
+| `address_submitted_at` | timestamptz | | Set on each submission, or when an admin imports the address (D25). |
 | `plus_one_allowance` | int | required, default 0, `CHECK >= 0` | How many extra guests this household may add on the RSVP form. |
 | `rsvp_first_submitted_at` | timestamptz | | When the RSVP form was first sent. |
 | `rsvp_updated_at` | timestamptz | | The last change to any answer. |
@@ -62,6 +62,7 @@ There are two settings. `RSVP_DEADLINE` sets when guests can no longer change th
 - Addresses are US only. They live on `household` rather than in a separate table because each household has exactly one, and nothing else has an address.
 - A resubmission replaces the address and updates `address_submitted_at`. The address form never shows a stored address back.
 - The admin creates households and their guests in bulk with a guest list import (D18). It matches existing households and guests by cleaned name and only adds, never changes.
+- The Postable import (D25) fills in an existing household's address and a guest's email and phone, and can replace the display name, only where the admin picks the new value.
 
 ### guest
 
@@ -264,6 +265,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 - Guests can change their answers until `RSVP_DEADLINE`. Admins can edit at any time.
 - A new registry claim needs `claimed + quantity <= quantity_desired`, checked under a row lock on the item, and only on an active item (D24).
 - A household sees an invited-only event if any of its members is invited, labeled with who ("Rehearsal: Jane").
+- Imports never create or delete households or guests. The Postable import (D25) changes a household's address and display name and a guest's email and phone only when the admin picks the new value, and never changes a guest's name.
 - The site shows guests only `first_name` and `last_name`, never `nickname`, `dietary_notes`, `email`, `phone`, or a stored address.
 
 ## Removing things
