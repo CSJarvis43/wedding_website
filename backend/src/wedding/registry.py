@@ -85,6 +85,7 @@ def reorder(session: Session, ids: list[int]) -> None:
     items = session.exec(
         select(RegistryItem)
         .where(col(RegistryItem.deleted_at).is_(None))
+        .order_by(col(RegistryItem.id))  # one lock order, so two reorders can't deadlock
         .with_for_update()
         .execution_options(populate_existing=True)
     ).all()

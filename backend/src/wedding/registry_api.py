@@ -87,11 +87,11 @@ Note = Annotated[
 ]
 Url = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, pattern=r"^https?://", max_length=2000),
+    StringConstraints(strip_whitespace=True, pattern=r"^https?://\S+$", max_length=2000),
     AfterValidator(_no_nul),
 ]
-Price = Annotated[int, Field(ge=0, le=MAX_INT)]
-Desired = Annotated[int, Field(ge=1, le=MAX_DESIRED)]
+Price = Annotated[StrictInt, Field(ge=0, le=MAX_INT)]
+Desired = Annotated[StrictInt, Field(ge=1, le=MAX_DESIRED)]
 
 
 class ItemCreate(BaseModel):

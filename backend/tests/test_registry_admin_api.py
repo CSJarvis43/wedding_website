@@ -302,8 +302,14 @@ BAD_ITEMS = [
     {"desired": -1},
     {"desired": MAX_DESIRED + 1},
     {"desired": 1.5},
+    {"desired": True},
+    {"desired": "2"},
     {"price_cents": -1},
     {"price_cents": 2**31},
+    {"price_cents": "350"},
+    {"store_url": "https://store.example.com/a b"},
+    {"store_url": "https://"},
+    {"image_url": "https://img.example.com/" + "x" * 2000},
 ]
 
 
@@ -427,6 +433,9 @@ def test_edit_cannot_clear_a_required_field(signed_in, engine, field):
         {"price_cents": -1},
         {"price_cents": 2**31},
         {"name": "bad\x00name"},
+        {"store_url": "https://store.example.com/\x00"},
+        {"image_url": "https://img.example.com/" + "x" * 2000},
+        {"desired": True},
     ],
     ids=lambda change: str(change)[:40],
 )
