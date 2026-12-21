@@ -1,11 +1,13 @@
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from pg_helpers import add_registry_claim, add_registry_item
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from wedding.main import app
-from wedding.models import Household
+from wedding.models import AuditLog, Household, RegistryClaim
 
 DOE_TOKEN = "fake-token-000000000001"
 ROE_TOKEN = "fake-token-000000000002"
@@ -88,3 +90,94 @@ def test_listing_with_no_claims_is_empty(client, households):
 
     assert response.status_code == 200
     assert response.json() == {"claims": [], "hidden_for_admin": False}
+
+
+# Claim
+
+
+def claim_rows(engine):
+    with Session(engine) as session:
+        return session.exec(select(RegistryClaim).order_by(RegistryClaim.id)).all()
+
+
+def post_claim(client, item_id, quantity, **extra):
+    return client.post(CLAIMS, json={"item_id": item_id, "quantity": quantity, **extra})
+
+
+def test_claiming_returns_the_claim_and_the_updated_item(client, households, engine, item):
+    response = post_claim(as_household(client), item, 2)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert set(body) == {"claim", "item"}
+    assert body["claim"]["item_id"] == item
+    assert body["claim"]["quantity"] == 2
+    assert isinstance(body["claim"]["id"], int)
+    datetime.fromisoformat(body["claim"]["created_at"])
+    assert body["item"] == {
+        "id": item,
+        "name": "Fake Gift",
+        "note": None,
+        "price_cents": None,
+        "store_url": body["item"]["store_url"],
+        "image_url": None,
+        "desired": 3,
+        "claimed": 2,
+    }
+    assert "household_id" not in response.text
+
+
+def test_the_household_comes_from_the_cookie_not_the_body(client, households, engine, item):
+    response = post_claim(as_household(client), item, 1, household_id=ROE_ID)
+
+    assert response.status_code == 201
+    assert [(c.household_id, c.quantity) for c in claim_rows(engine)] == [(DOE_ID, 1)]
+
+
+def test_claims_add_up_and_the_last_units_can_be_claimed(client, households, item):
+    post_claim(as_household(client, DOE_TOKEN), item, 2)
+
+    roe = post_claim(as_household(client, ROE_TOKEN), item, 1)
+
+    assert roe.status_code == 201
+    assert roe.json()["item"]["claimed"] == 3
+
+
+def test_claiming_without_a_household_is_401_and_adds_nothing(client, households, engine, item):
+    assert post_claim(client, item, 1).status_code == 401
+    assert claim_rows(engine) == []
+
+
+def test_the_claim_is_audited_as_the_household(client, households, engine, item):
+    post_claim(as_household(client), item, 1)
+
+    with Session(engine) as session:
+        rows = session.exec(
+            select(AuditLog).where(
+                AuditLog.table_name == "registry_claim", AuditLog.action == "insert"
+            )
+        ).all()
+    assert [(r.actor, r.household_id) for r in rows] == [(f"household:{DOE_ID}", DOE_ID)]
+
+
+@pytest.mark.parametrize("quantity", [0, -1, 2_147_483_648, "two", True, 1.5, None])
+def test_a_bad_quantity_is_422(client, households, engine, item, quantity):
+    response = post_claim(as_household(client), item, quantity)
+
+    assert response.status_code == 422
+    assert claim_rows(engine) == []
+
+
+@pytest.mark.parametrize("item_id", [0, -1, 2_147_483_648, "one", True, None])
+def test_a_bad_item_id_is_422(client, households, engine, item_id):
+    assert post_claim(as_household(client), item_id, 1).status_code == 422
+
+
+@pytest.mark.parametrize("body", [{}, {"item_id": 1}, {"quantity": 1}])
+def test_a_missing_field_is_422(client, households, body):
+    assert as_household(client).post(CLAIMS, json=body).status_code == 422
+
+
+def test_a_bad_body_without_a_cookie_is_401_first(client, households):
+    # The household dependency raises before FastAPI reports the body's errors.
+    assert client.post(CLAIMS, json={}).status_code == 401

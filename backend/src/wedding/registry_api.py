@@ -6,12 +6,14 @@ The routes arrive with later issues. The routers are mounted now so they have on
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field, StrictInt
 from sqlmodel import Session, select
 
+from wedding import registry
 from wedding.db import get_session
 from wedding.guest_auth import require_household
-from wedding.models import Household, RegistryClaim
+from wedding.models import Household, RegistryClaim, RegistryItem
 
 public_router = APIRouter(prefix="/api/registry", tags=["registry"])
 household_router = APIRouter(prefix="/api/household/registry", tags=["household registry"])
@@ -21,6 +23,30 @@ admin_router = APIRouter(prefix="/api/admin/registry", tags=["admin registry"])
 def get_now() -> datetime:
     """The current time. A dependency, so tests can move the clock past the reveal."""
     return datetime.now(UTC)
+
+
+def public_item(item: RegistryItem, claimed: int) -> dict:
+    """An item as guests see it. `claimed` is clamped, so over-claiming never shows publicly."""
+    return {
+        "id": item.id,
+        "name": item.name,
+        "note": item.note,
+        "price_cents": item.price_cents,
+        "store_url": item.store_url,
+        "image_url": item.image_url,
+        "desired": item.quantity_desired,
+        "claimed": min(claimed, item.quantity_desired),
+    }
+
+
+# Household claims. Ids and quantities fit a Postgres integer, so an absurd number is a 422 and
+# not a database error.
+Int4 = Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]
+
+
+class ClaimIn(BaseModel):
+    item_id: Int4
+    quantity: Int4
 
 
 def claim_out(claim: RegistryClaim) -> dict:
@@ -45,3 +71,25 @@ def list_my_claims(
         .order_by(RegistryClaim.id)
     ).all()
     return {"claims": [claim_out(c) for c in claims], "hidden_for_admin": False}
+
+
+@household_router.post("/claims", status_code=status.HTTP_201_CREATED)
+def make_claim(
+    body: ClaimIn,
+    household: Annotated[Household, Depends(require_household)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict:
+    """Claim units of an item for the signed-in household.
+
+    The response is built before the commit, because `registry.claim` holds the item's row lock
+    until then and a commit expires the objects.
+    """
+    made = registry.claim(session, body.item_id, household.id, body.quantity)
+    session.refresh(made)
+    item = session.get(RegistryItem, body.item_id)
+    result = {
+        "claim": claim_out(made),
+        "item": public_item(item, registry.totals(session, [item.id])[item.id]),
+    }
+    session.commit()
+    return result
