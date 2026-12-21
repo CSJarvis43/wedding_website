@@ -77,6 +77,20 @@ describe('OpenLinkPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('goes to /registry from /h/<token>/registry', async () => {
+    stubFetch({
+      [SESSION]: opened,
+      [ME]: notLoggedIn,
+      '/api/registry/items?offset=0&limit=10': () =>
+        Response.json({ items: [], next_offset: null }),
+    })
+    const router = renderRoute(`/h/${TOKEN}/registry`)
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/registry'),
+    )
+  })
+
   it.each(['anything-else', '..%2Fadmin'])(
     'goes to /welcome for an unlisted page (%s)',
     async (page) => {

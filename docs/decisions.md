@@ -395,6 +395,17 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - The browser clears the household's cached data on sign-out (and when a new link opens). **Every household query must use a `['household', ...]` key** (the header uses `['household', 'me']`), so one cancel + reset catches them all. Reset, not remove: removing drops the cache without telling mounted views, so a mounted page would keep showing the old household.
 - Remaining staleness: `/me` is cached for 5 minutes, so a sign-out or link change in another tab corrects itself on the next window focus after that, not instantly.
 
+### Public registry list (#78)
+
+`/registry` is open to everyone, signed in or not, and lists the couple's active gifts 10 at a time.
+
+- `GET /api/registry/items?offset&limit` (`limit` 1-50, default 10) is on the public router and reads no cookie and no household. Every item is built by the one serializer, `public_item`, which clamps `claimed` to `desired`, so claimers and over-claims can't leak. A test pins the exact key set.
+- Order is `(position, id)`, matching the partial index. The query asks for `limit + 1` rows to know whether another page exists (`next_offset` is `null` on the last), so there is no count query.
+- The page uses an infinite query with a "Show more" button as well as scroll loading: the button is the fallback for keyboards and browsers without `IntersectionObserver`. Offset paging can repeat an item if the list changes mid-scroll, so the page dedupes by id.
+- The query key is `['registry', 'items']` (`REGISTRY_ITEMS_KEY`), deliberately **not** under `['household', ...]`: it holds nothing per household, so sign-out must not clear it. After a claim or undo, #81 invalidates this key so the counts refresh.
+- Item pictures are lazy and decorative (`alt=""`, the name is beside them). A missing or broken picture shows a sage-wash "No picture" tile. Store links open in a new tab with `rel="noopener noreferrer"` and only render for http(s) URLs.
+- The card leaves a marked slot for the claim action (#81). "Registry" is in the guest header nav, and `/h/<token>/registry` opens a personal link and lands on `/registry`.
+
 ### Claim and undo (#80)
 
 **Decision:** Three routes under `/api/household/registry/claims`, all behind the link cookie (401 without it):
