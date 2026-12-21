@@ -199,3 +199,109 @@ def test_erasing_a_household_purges_a_current_guests_rows_from_their_old_househo
 
     with Session(engine) as session:
         assert audit_rows_for(session, erased_id, [guest_id]) == 0
+
+
+# Guest email and phone (D23) must not survive an erasure in the audit log.
+
+ERASED_CONTACTS = (
+    "erased.old@example.com",
+    "+12025550101",
+    "erased.new@example.com",
+    "+12025550102",
+)
+KEPT_CONTACTS = ("kept@example.com", "+12025550103")
+
+
+def rows_mentioning(session, *values: str) -> int:
+    return session.execute(
+        text("select count(*) from audit_log where changes::text ilike any(:patterns)"),
+        {"patterns": [f"%{value}%" for value in values]},
+    ).scalar_one()
+
+
+def test_erasing_a_household_leaves_no_copy_of_its_guests_email_or_phone(engine):
+    old_email, old_phone, new_email, new_phone = ERASED_CONTACTS
+    with Session(engine) as session:
+        erased, kept = new_household(session), new_household(session)
+        erased_guest = Guest(
+            household_id=erased.id,
+            first_name="Jane",
+            last_name="Doe",
+            email=old_email,
+            phone=old_phone,
+        )
+        kept_guest = Guest(
+            household_id=kept.id,
+            first_name="John",
+            last_name="Smith",
+            email=KEPT_CONTACTS[0],
+            phone=KEPT_CONTACTS[1],
+        )
+        session.add_all([erased_guest, kept_guest])
+        session.flush()
+        erased_guest.email, erased_guest.phone = new_email, new_phone
+        session.commit()
+        erased_id, kept_id, kept_guest_id = erased.id, kept.id, kept_guest.id
+
+    with Session(engine) as session:
+        # The log holds an insert and an update for each, so there is something to purge.
+        assert rows_mentioning(session, *ERASED_CONTACTS) == 2
+        kept_before = session.execute(
+            text("select id, changes from audit_log where household_id = :k order by id"),
+            {"k": kept_id},
+        ).all()
+
+    with Session(engine) as session:
+        erase_household(session, erased_id)
+        session.commit()
+
+    with Session(engine) as session:
+        assert rows_mentioning(session, *ERASED_CONTACTS) == 0
+        assert rows_mentioning(session, *KEPT_CONTACTS) == 1
+        kept_after = session.execute(
+            text("select id, changes from audit_log where household_id = :k order by id"),
+            {"k": kept_id},
+        ).all()
+        assert kept_after == kept_before
+        assert session.get(Guest, kept_guest_id).email == KEPT_CONTACTS[0]
+        gone = session.execute(
+            text("select count(*) from household where id = :h"), {"h": erased_id}
+        ).scalar_one()
+        assert gone == 0
+        guests_left = session.execute(
+            text("select count(*) from guest where email = any(:e)"),
+            {"e": [ERASED_CONTACTS[0], ERASED_CONTACTS[2]]},
+        ).scalar_one()
+        assert guests_left == 0
+
+
+def test_erasing_a_household_purges_contact_copies_logged_before_a_guest_moved_out(engine):
+    old_email, old_phone = ERASED_CONTACTS[:2]
+    with Session(engine) as session:
+        erased, kept = new_household(session), new_household(session)
+        guest = Guest(
+            household_id=erased.id,
+            first_name="Jane",
+            last_name="Doe",
+            email=old_email,
+            phone=old_phone,
+        )
+        session.add(guest)
+        session.flush()
+        guest.household_id = kept.id
+        session.commit()
+        erased_id, kept_id = erased.id, kept.id
+
+    with Session(engine) as session:
+        erase_household(session, erased_id)
+        session.commit()
+
+    with Session(engine) as session:
+        # The insert and the move were logged under the erased household, so both go, and
+        # the guest stays in their new household.
+        assert rows_mentioning(session, old_email, old_phone) == 0
+        remaining = session.execute(
+            text("select count(*) from guest where household_id = :k and email = :e"),
+            {"k": kept_id, "e": old_email},
+        ).scalar_one()
+        assert remaining == 1

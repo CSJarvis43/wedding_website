@@ -426,3 +426,77 @@ def test_inserting_into_a_household_deleted_in_the_same_flush(session):
     session.flush()
 
     assert ("household", {"id": household.id}, household.id) in deletes(session)
+
+
+# Guest email and phone (D23) are ordinary guest columns, so they are logged like the rest.
+
+
+def test_a_guest_inserted_with_contact_details_logs_them_as_stored(session):
+    household = new_household(session)
+    session.add(
+        Guest(
+            household_id=household.id,
+            first_name="Jane",
+            last_name="Doe",
+            email="jane@example.com",
+            phone="+12025550100",
+        )
+    )
+    session.flush()
+
+    [row] = audit_rows(session, "guest")
+    assert row.action == "insert"
+    assert row.changes["email"] == "jane@example.com"
+    assert row.changes["phone"] == "+12025550100"
+
+
+def test_setting_a_guests_email_and_phone_logs_old_and_new_values(session):
+    guest = new_guest(session)
+
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    row = audit_rows(session, "guest")[-1]
+    assert row.action == "update"
+    assert row.changes == {
+        "email": [None, "jane@example.com"],
+        "phone": [None, "+12025550100"],
+    }
+
+
+def test_changing_only_the_phone_logs_only_the_phone(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    guest.phone = "+442079460958"
+    session.flush()
+
+    assert audit_rows(session, "guest")[-1].changes == {"phone": ["+12025550100", "+442079460958"]}
+
+
+def test_clearing_a_guests_email_logs_the_old_value_and_none(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    session.flush()
+
+    guest.email = None
+    session.flush()
+
+    assert audit_rows(session, "guest")[-1].changes == {"email": ["jane@example.com", None]}
+
+
+def test_setting_the_same_email_and_phone_again_logs_nothing(session):
+    guest = new_guest(session)
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+    logged = len(audit_rows(session, "guest"))
+
+    guest.email = "jane@example.com"
+    guest.phone = "+12025550100"
+    session.flush()
+
+    assert len(audit_rows(session, "guest")) == logged

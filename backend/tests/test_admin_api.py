@@ -483,8 +483,22 @@ def test_household_detail_lists_active_guests_in_id_order_and_the_address(client
     assert body["display_name"] == "Jane Doe & John Doe"
     assert body["plus_one_allowance"] == 0
     assert body["guests"] == [
-        {"first_name": "Jane", "last_name": "Doe", "nickname": None, "added_by_household": False},
-        {"first_name": "John", "last_name": "Doe", "nickname": None, "added_by_household": False},
+        {
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "nickname": None,
+            "added_by_household": False,
+            "email": None,
+            "phone": None,
+        },
+        {
+            "first_name": "John",
+            "last_name": "Doe",
+            "nickname": None,
+            "added_by_household": False,
+            "email": None,
+            "phone": None,
+        },
     ]
     assert body["address"] == {
         "line1": "123 Example St",
@@ -545,3 +559,65 @@ def test_listing_and_opening_a_household_logs_no_link_token(client, admin, engin
     client.get(f"/api/admin/households/{ids['does']}")
 
     assert not any("fake-token" in r.getMessage() for r in caplog.records)
+
+
+# Guest email and phone (D23)
+
+JANE_EMAIL = "jane@example.com"
+JANE_PHONE = "+12025550100"
+
+
+def give_jane_contact_details(engine) -> None:
+    with Session(engine) as session:
+        jane = session.exec(select(Guest).where(Guest.first_name == "Jane")).one()
+        jane.email = JANE_EMAIL
+        jane.phone = JANE_PHONE
+        session.commit()
+
+
+def test_household_detail_returns_each_guests_email_and_phone_or_null(client, admin, engine):
+    ids = add_households(engine)
+    give_jane_contact_details(engine)
+    login(client)
+
+    guests = client.get(f"/api/admin/households/{ids['does']}").json()["guests"]
+
+    assert [(g["first_name"], g["email"], g["phone"]) for g in guests] == [
+        ("Jane", JANE_EMAIL, JANE_PHONE),
+        ("John", None, None),
+    ]
+
+
+def test_household_detail_with_contact_details_is_still_never_cached(client, admin, engine):
+    ids = add_households(engine)
+    give_jane_contact_details(engine)
+    login(client)
+
+    response = client.get(f"/api/admin/households/{ids['does']}")
+
+    assert JANE_EMAIL in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_household_list_does_not_contain_email_or_phone(client, admin, engine):
+    add_households(engine)
+    give_jane_contact_details(engine)
+    login(client)
+
+    text = client.get("/api/admin/households").text
+
+    assert JANE_EMAIL not in text
+    assert JANE_PHONE not in text
+
+
+def test_listing_and_opening_a_household_logs_no_email_or_phone(client, admin, engine, caplog):
+    ids = add_households(engine)
+    give_jane_contact_details(engine)
+    login(client)
+    caplog.set_level(logging.DEBUG)
+
+    client.get("/api/admin/households")
+    client.get(f"/api/admin/households/{ids['does']}")
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert not any(JANE_EMAIL in m or JANE_PHONE in m for m in messages)

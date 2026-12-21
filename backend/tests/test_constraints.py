@@ -387,3 +387,52 @@ def test_image_content_types_are_accepted(conn, content_type):
 def test_non_image_content_types_are_rejected(conn, content_type):
     with pytest.raises(IntegrityError):
         add_photo(conn, add_household(conn), content_type=content_type)
+
+
+# Guest contact details
+
+
+def test_guest_email_and_phone_default_to_null(conn):
+    guest_id = add_guest(conn, add_household(conn))
+
+    row = conn.execute(
+        text("select email, phone from guest where id = :id"), {"id": guest_id}
+    ).one()
+    assert (row.email, row.phone) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["guest@example.com", "a" * (254 - len("@example.com")) + "@example.com", "abc"],
+)
+def test_valid_guest_emails_are_accepted(conn, email):
+    add_guest(conn, add_household(conn), email=email)
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["Guest@Example.com", "", "a", "ab", "a" * (255 - len("@example.com")) + "@example.com"],
+)
+def test_invalid_guest_emails_are_rejected(conn, email):
+    with pytest.raises(IntegrityError):
+        add_guest(conn, add_household(conn), email=email)
+
+
+@pytest.mark.parametrize("phone", ["+12025550100", "+442079460958", "+1234567"])
+def test_valid_guest_phones_are_accepted(conn, phone):
+    add_guest(conn, add_household(conn), phone=phone)
+
+
+@pytest.mark.parametrize(
+    "phone", ["", "2025550100", "+0123456789", "+1202555010x", "+1234567890123456", "+123456"]
+)
+def test_invalid_guest_phones_are_rejected(conn, phone):
+    with pytest.raises(IntegrityError):
+        add_guest(conn, add_household(conn), phone=phone)
+
+
+def test_two_guests_may_share_an_email_and_a_phone(conn):
+    household_id = add_household(conn)
+
+    add_guest(conn, household_id, email="guest@example.com", phone="+12025550100")
+    add_guest(conn, household_id, email="guest@example.com", phone="+12025550100")
