@@ -1,10 +1,13 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
+from fastapi import Response
 from sqlalchemy import create_engine, event
 from sqlmodel import Session
 
-from wedding.guest_auth import household_for_token
+from wedding.guest_auth import LookupRateLimiter, household_for_token, set_guest_cookie
 from wedding.models import Household
 
 TOKEN = "fake-token-000000000001"
@@ -63,3 +66,68 @@ def test_a_malformed_token_finds_nothing_and_runs_no_query(db, engine, token):
 
     assert household_for_token(db, token) is None
     assert statements == []
+
+
+class FakeClock:
+    now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def lookup_limiter():
+    limiter = LookupRateLimiter()
+    limiter.clock = FakeClock()
+    return limiter
+
+
+def test_the_eleventh_lookup_in_a_window_is_refused(lookup_limiter):
+    assert [lookup_limiter.try_take("1.1.1.1") for _ in range(10)] == [True] * 10
+    assert lookup_limiter.try_take("1.1.1.1") is False
+    assert lookup_limiter.try_take("2.2.2.2") is True
+
+
+def test_a_lookup_is_allowed_again_after_the_window(lookup_limiter):
+    for _ in range(11):
+        lookup_limiter.try_take("1.1.1.1")
+
+    lookup_limiter.clock.now += LookupRateLimiter.WINDOW_SECONDS
+    assert lookup_limiter.try_take("2.2.2.2") is True
+    assert len(lookup_limiter) == 1  # the old window was swept
+    assert lookup_limiter.try_take("1.1.1.1") is True
+
+
+def test_reset_clears_the_lookup_windows(lookup_limiter):
+    for _ in range(11):
+        lookup_limiter.try_take("1.1.1.1")
+
+    lookup_limiter.reset()
+
+    assert len(lookup_limiter) == 0
+    assert lookup_limiter.try_take("1.1.1.1") is True
+
+
+def test_parallel_lookups_from_one_ip_never_exceed_the_limit(lookup_limiter):
+    barrier = threading.Barrier(15)
+
+    def attempt(_):
+        barrier.wait()
+        return lookup_limiter.try_take("1.1.1.1")
+
+    with ThreadPoolExecutor(max_workers=15) as pool:
+        results = list(pool.map(attempt, range(15)))
+
+    assert results.count(True) == 10
+
+
+def test_the_guest_cookie_holds_the_token_and_is_locked_down():
+    response = Response()
+
+    set_guest_cookie(response, Household(display_name="The Doe Family", link_token=TOKEN))
+
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"guest_link={TOKEN};")
+    flags = cookie.lower()
+    for flag in ("httponly", "secure", "samesite=strict", "path=/api", f"max-age={400 * 86400}"):
+        assert flag in flags

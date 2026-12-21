@@ -11,7 +11,7 @@ import time
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import Cookie, Depends, HTTPException, status
+from fastapi import Cookie, Depends, HTTPException, Response, status
 from sqlmodel import Session, col, select
 
 from wedding.audit import set_audit_actor
@@ -40,6 +40,22 @@ def household_for_token(session: Session, token: str) -> Household | None:
     return session.exec(
         select(Household).where(Household.link_token == token, col(Household.deleted_at).is_(None))
     ).first()
+
+
+def set_guest_cookie(response: Response, household: Household) -> None:
+    """Sign the household in by storing its link token in the guest cookie.
+
+    Opening the link and finding oneself by name both end here, so they grant the same access.
+    """
+    response.set_cookie(
+        GUEST_COOKIE,
+        household.link_token,
+        max_age=int(COOKIE_LIFETIME.total_seconds()),
+        path="/api",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
 
 
 def require_household(
@@ -105,3 +121,46 @@ class LinkRateLimiter:
 
 
 link_limiter = LinkRateLimiter()
+
+
+class LookupRateLimiter:
+    """Limits name lookups per client IP in fixed windows.
+
+    Unlike the link limiter, every attempt counts, successes included, because a name pair is a
+    guessable credential and a script could otherwise walk a surname list. The check and the
+    count happen under one lock, so parallel requests can't slip past the limit. In memory, with
+    the same single-instance and X-Forwarded-For caveats as `LinkRateLimiter`.
+    """
+
+    WINDOW_SECONDS = 15 * 60
+    MAX_ATTEMPTS_PER_IP = 10
+
+    def __init__(self) -> None:
+        self.clock = time.monotonic
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[float, int]] = {}  # ip -> (window start, attempts)
+
+    def __len__(self) -> int:
+        return len(self._windows)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._windows.clear()
+
+    def try_take(self, ip: str) -> bool:
+        """Count an attempt from this IP, and say whether it is within the limit."""
+        with self._lock:
+            self._sweep()
+            start, attempts = self._windows.get(ip, (self.clock(), 0))
+            self._windows[ip] = (start, attempts + 1)
+            return attempts + 1 <= self.MAX_ATTEMPTS_PER_IP
+
+    def _sweep(self) -> None:
+        now = self.clock()
+        for ip in [
+            k for k, (start, _) in self._windows.items() if now - start >= self.WINDOW_SECONDS
+        ]:
+            del self._windows[ip]
+
+
+lookup_limiter = LookupRateLimiter()

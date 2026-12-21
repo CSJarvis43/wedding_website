@@ -5,18 +5,21 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StringConstraints
 from sqlmodel import Session
 
 from wedding.addresses import AddressIn, apply_address
 from wedding.db import get_session
 from wedding.guest_auth import (
-    COOKIE_LIFETIME,
     GUEST_COOKIE,
     household_for_token,
     link_limiter,
+    lookup_limiter,
     require_household,
+    set_guest_cookie,
 )
+from wedding.lookup import match_households
 from wedding.models import Household
 
 router = APIRouter(prefix="/api/household", tags=["household"])
@@ -50,15 +53,50 @@ def open_link(body: OpenLink, request: Request, session: DbSession, response: Re
         link_limiter.record_failure(ip)
         logger.warning("guest link failed token=%s ip=%s", _token_ref(body.token), ip)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    response.set_cookie(
-        GUEST_COOKIE,
-        household.link_token,
-        max_age=int(COOKIE_LIFETIME.total_seconds()),
-        path="/api",
-        secure=True,
-        httponly=True,
-        samesite="strict",
-    )
+    set_guest_cookie(response, household)
+
+
+NAME_NOT_FOUND = "We couldn't find you. Please contact the couple."
+
+
+# Typed names are PII, so a name outside these limits is a 422 that never repeats it (main.py).
+TypedName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class LookupIn(BaseModel):
+    first_name: TypedName
+    last_name: TypedName
+    household_id: int | None = None
+
+
+@router.post("/lookup", response_model=None)
+def lookup_name(body: LookupIn, request: Request, session: DbSession) -> Response:
+    """Sign a household in by a guest's typed name, for guests without their personal link.
+
+    One match signs in with the same cookie the link sets. Several matches return a list to
+    choose from, and the choice is sent back as `household_id`, which must be one of the matches.
+    Every attempt from an IP counts toward its limit, found or not. The typed names are never
+    logged or echoed.
+    """
+    ip = request.client.host if request.client else "unknown"
+    if not lookup_limiter.try_take(ip):
+        logger.warning("guest lookup blocked ip=%s", ip)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+        )
+    matches = match_households(session, body.first_name, body.last_name)
+    if body.household_id is not None:
+        matches = [h for h in matches if h.id == body.household_id]
+    if not matches:
+        logger.info("guest lookup no_match ip=%s", ip)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NAME_NOT_FOUND)
+    if len(matches) > 1:
+        return JSONResponse(
+            {"choices": [{"id": h.id, "display_name": h.display_name} for h in matches]}
+        )
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_guest_cookie(response, matches[0])
+    return response
 
 
 @router.post("/signout", status_code=status.HTTP_204_NO_CONTENT)
