@@ -23,6 +23,20 @@ from wedding.guest_import import (
     plan_import,
     rows_from_spreadsheet,
 )
+from wedding.postable_import import (
+    ApplyResult,
+    ConfirmRow,
+    HouseholdIndex,
+    ImportRejected,
+    PostablePlan,
+    RowPlan,
+    SourceRow,
+    UnknownHousehold,
+    apply_postable,
+    parse_postable,
+    plan_postable,
+    plan_row,
+)
 from wedding.spreadsheets import (
     MAX_BYTES,
     MAX_ROWS,
@@ -147,3 +161,55 @@ def confirm_guest_import(
     households, guests = apply_import(session, plan)
     session.commit()
     return ConfirmResult(households_created=households, guests_created=guests)
+
+
+# Postable address book import: fill in addresses and contacts for existing households.
+
+
+@router.post("/postable/preview")
+def preview_postable_import(
+    _admin: CurrentAdmin,
+    session: DbSession,
+    file_format: Annotated[str, Query(alias="format", max_length=10)],
+    data: Annotated[bytes, Depends(read_upload)],
+) -> PostablePlan:
+    """Plan an import of Postable's export, `?format=csv` or `xlsx`. Saves nothing."""
+    try:
+        rows = parse_postable(file_format, data)
+    except SpreadsheetTooLarge as error:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(error)) from None
+    except SpreadsheetError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    return plan_postable(session, rows)
+
+
+class ResolveRequest(BaseModel):
+    row: SourceRow
+    household_id: int = Field(ge=1, le=2**31 - 1)
+
+
+@router.post("/postable/resolve")
+def resolve_postable_row(_admin: CurrentAdmin, session: DbSession, body: ResolveRequest) -> RowPlan:
+    """Plan one row against the household the admin picked, with that household's real data."""
+    try:
+        return plan_row(HouseholdIndex.load(session), body.row, body.household_id)
+    except UnknownHousehold:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That household wasn't found.") from None
+
+
+class PostableConfirmRequest(BaseModel):
+    rows: list[ConfirmRow] = Field(max_length=MAX_ROWS)
+
+
+@router.post("/postable")
+def confirm_postable_import(
+    _admin: CurrentAdmin, session: DbSession, body: PostableConfirmRequest
+) -> ApplyResult:
+    """Save the rows the admin reviewed, all or nothing. They are checked again here."""
+    try:
+        result = apply_postable(session, body.rows)
+    except ImportRejected as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    session.commit()
+    return result
