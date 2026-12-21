@@ -1,6 +1,6 @@
 import pytest
 
-from wedding.names import clean_name
+from wedding.names import clean_name, has_hidden_characters
 
 
 @pytest.mark.parametrize("raw", ["O'Brien", "obrien", "O Brien", "  O-BRIEN  "])
@@ -29,3 +29,24 @@ def test_casefold_handles_special_cases():
 def test_empty_stays_empty():
     assert clean_name("") == ""
     assert clean_name("  .-' ") == ""
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Jane\tDoe",
+        "Jane\nDoe",
+        "Jane\x00",
+        "Jane\u200b",
+        "Jane\u2028Doe",
+        "Jane\u2029",
+        "Jane\ue000",
+    ],
+)
+def test_hidden_characters_are_found(value):
+    assert has_hidden_characters(value)
+
+
+@pytest.mark.parametrize("value", ["#4B", "O'Brien", "São Paulo", "123 Example St", "", "日本橋"])
+def test_ordinary_text_has_no_hidden_characters(value):
+    assert not has_hidden_characters(value)

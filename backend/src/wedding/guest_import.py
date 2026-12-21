@@ -6,7 +6,6 @@ between is never duplicated.
 """
 
 import secrets
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -14,16 +13,13 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select, text
 
 from wedding.models import Guest, Household
-from wedding.names import clean_name
+from wedding.names import clean_name, has_hidden_characters
 from wedding.spreadsheets import Row
 
 REQUIRED_COLUMNS = ("Household", "First name", "Last name")
 OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
 MAX_NAME_LENGTH = 200
 MAX_PLUS_ONES = 10
-# Control, format (zero-width, text-direction), private-use, surrogate and unassigned
-# characters: invisible or deceptive in a name, and NUL breaks Postgres text.
-_HIDDEN_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Cn"}
 
 
 class GuestRow(BaseModel):
@@ -256,7 +252,7 @@ def _check(r: GuestRow) -> tuple[list[str], int | None]:
                 problems.append(f"{label} is missing.")
         elif len(value) > MAX_NAME_LENGTH:
             problems.append(f"{label} is longer than {MAX_NAME_LENGTH} characters.")
-        elif any(unicodedata.category(ch) in _HIDDEN_CATEGORIES for ch in value):
+        elif has_hidden_characters(value):
             problems.append(f"{label} contains characters that aren't allowed.")
         elif label == "Household" and not clean_name(value):
             problems.append("Household needs a letter or number.")
