@@ -1,3 +1,6 @@
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -115,3 +118,90 @@ def test_no_match_and_a_household_outside_the_matches_get_the_same_404(client, h
 
 def test_the_openapi_schema_builds_with_the_lookup_route():
     assert "/api/household/lookup" in app.openapi()["paths"]
+
+
+# Validation
+
+TYPED_FIRST = "Zzyzx"
+TYPED_LAST = "Quuxby"
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "field"),
+    [
+        ("", TYPED_LAST, "first_name"),
+        ("   ", TYPED_LAST, "first_name"),
+        (TYPED_FIRST, "", "last_name"),
+        (TYPED_FIRST, "   ", "last_name"),
+        ("a" * 101, TYPED_LAST, "first_name"),
+        (TYPED_FIRST, "b" * 101, "last_name"),
+    ],
+)
+def test_a_blank_or_over_long_name_is_422_and_never_echoed(client, households, first, last, field):
+    response = lookup(client, first, last)
+
+    assert response.status_code == 422
+    assert [e["loc"][-1] for e in response.json()["detail"]] == [field]
+    for typed in (TYPED_FIRST, TYPED_LAST, "a" * 101, "b" * 101):
+        assert typed not in response.text
+
+
+def test_surrounding_whitespace_is_ignored(client, households):
+    assert lookup(client, "  Jane ", " Doe  ").status_code == 204
+
+
+# Rate limit
+
+
+def test_the_11th_lookup_from_an_ip_is_429(client, households):
+    statuses = [
+        lookup(client, *(("Jane", "Doe") if i % 2 else ("No", "Body"))).status_code
+        for i in range(10)
+    ]
+    assert 429 not in statuses
+    assert set(statuses) == {204, 404}
+
+    response = lookup(client)
+
+    assert response.status_code == 429
+    assert response.json() == {"detail": "Too many attempts. Try again later."}
+    assert "set-cookie" not in response.headers
+
+
+def test_successful_lookups_count(client, households):
+    assert [lookup(client).status_code for _ in range(10)] == [204] * 10
+    assert lookup(client).status_code == 429
+
+
+def test_invalid_requests_do_not_use_a_slot(client, households):
+    for _ in range(15):
+        assert lookup(client, "", TYPED_LAST).status_code == 422
+    assert lookup(client).status_code == 204
+
+
+def test_parallel_lookups_never_exceed_the_limit(client, households):
+    with ThreadPoolExecutor(max_workers=15) as pool:
+        codes = list(pool.map(lambda _: lookup(client).status_code, range(15)))
+
+    assert codes.count(429) == 5
+
+
+# Logging
+
+
+def test_typed_names_are_never_logged(client, households, caplog):
+    caplog.set_level(logging.DEBUG)
+    requests = [
+        (TYPED_FIRST, TYPED_LAST),  # 404
+        ("Jane", "Doe"),  # 204
+        ("Sam", "Smith"),  # 200
+        ("", TYPED_LAST),  # 422
+    ]
+    for first, last in requests:
+        lookup(client, first, last)
+    for _ in range(10):  # 429
+        lookup(client, TYPED_FIRST, TYPED_LAST)
+
+    logged = caplog.text + " ".join(str(r.args) for r in caplog.records)
+    for typed in (TYPED_FIRST, TYPED_LAST, "Jane", "Smith"):
+        assert typed not in logged

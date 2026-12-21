@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from sqlmodel import Session
 
 from wedding.addresses import AddressIn, apply_address
@@ -14,6 +14,7 @@ from wedding.db import get_session
 from wedding.guest_auth import (
     household_for_token,
     link_limiter,
+    lookup_limiter,
     require_household,
     set_guest_cookie,
 )
@@ -57,20 +58,31 @@ def open_link(body: OpenLink, request: Request, session: DbSession, response: Re
 NAME_NOT_FOUND = "We couldn't find you. Please contact the couple."
 
 
+# Typed names are PII, so a name outside these limits is a 422 that never repeats it (main.py).
+TypedName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class LookupIn(BaseModel):
-    first_name: str
-    last_name: str
+    first_name: TypedName
+    last_name: TypedName
     household_id: int | None = None
 
 
 @router.post("/lookup", response_model=None)
-def lookup_name(body: LookupIn, session: DbSession) -> Response:
+def lookup_name(body: LookupIn, request: Request, session: DbSession) -> Response:
     """Sign a household in by a guest's typed name, for guests without their personal link.
 
     One match signs in with the same cookie the link sets. Several matches return a list to
     choose from, and the choice is sent back as `household_id`, which must be one of the matches.
-    The typed names are never logged or echoed.
+    Every attempt from an IP counts toward its limit, found or not. The typed names are never
+    logged or echoed.
     """
+    ip = request.client.host if request.client else "unknown"
+    if not lookup_limiter.try_take(ip):
+        logger.warning("guest lookup blocked ip=%s", ip)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+        )
     matches = match_households(session, body.first_name, body.last_name)
     if body.household_id is not None:
         matches = [h for h in matches if h.id == body.household_id]
