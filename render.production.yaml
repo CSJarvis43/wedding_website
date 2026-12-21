@@ -60,6 +60,10 @@ services:
         value: production
       - key: RSVP_DEADLINE
         value: "2027-10-20T23:59:00-04:00"
+      # The real date is typed into the Render dashboard (sync: false), not kept in the repo. Set it
+      # before the first production deploy, or the app fails at startup.
+      - key: REGISTRY_REVEAL_AT
+        sync: false
       # #49 step 5 must change this to the real domain, or guest links keep the old address.
       - key: PUBLIC_SITE_URL
         value: https://cb-cj-27-web.onrender.com
