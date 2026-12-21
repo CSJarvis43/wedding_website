@@ -1,43 +1,72 @@
 // A thin wrapper around fetch for the backend's JSON API. Requests go to the same origin
 // (Vite proxies /api in dev), so the admin session cookie is sent with them.
 
+// One entry of a 422's `detail` list: which field, and what kind of problem. The server never
+// sends the submitted value back, so there is nothing else to read.
+export type FieldError = { field: string; type: string }
+
 export class ApiError extends Error {
   readonly status: number
   // The server's message (FastAPI's `detail`), when it sent one that's safe to show.
   readonly detail?: string
+  // The fields a 422 named, from `loc[-1]` of each entry in its `detail` list.
+  readonly fieldErrors: FieldError[]
 
-  constructor(status: number, message: string, detail?: string) {
+  constructor(
+    status: number,
+    message: string,
+    detail?: string,
+    fieldErrors: FieldError[] = [],
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.fieldErrors = fieldErrors
   }
 }
 
-async function errorDetail(response: Response): Promise<string | undefined> {
+function fieldErrorsOf(detail: unknown[]): FieldError[] {
+  const found: FieldError[] = []
+  for (const entry of detail) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const { loc, type } = entry as { loc?: unknown; type?: unknown }
+    if (!Array.isArray(loc) || loc.length === 0 || typeof type !== 'string') {
+      continue
+    }
+    found.push({ field: String(loc[loc.length - 1]), type })
+  }
+  return found
+}
+
+async function errorBody(
+  response: Response,
+): Promise<{ detail?: string; fieldErrors: FieldError[] }> {
   try {
     const body: unknown = await response.json()
-    if (
-      typeof body === 'object' &&
-      body !== null &&
-      'detail' in body &&
-      typeof body.detail === 'string'
-    ) {
-      return body.detail
+    if (typeof body === 'object' && body !== null && 'detail' in body) {
+      if (typeof body.detail === 'string') {
+        return { detail: body.detail, fieldErrors: [] }
+      }
+      if (Array.isArray(body.detail)) {
+        return { fieldErrors: fieldErrorsOf(body.detail) }
+      }
     }
   } catch {
     // Not JSON: no message to show.
   }
-  return undefined
+  return { fieldErrors: [] }
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin', ...init })
   if (!response.ok) {
+    const { detail, fieldErrors } = await errorBody(response)
     throw new ApiError(
       response.status,
       `${init.method ?? 'GET'} ${path} failed`,
-      await errorDetail(response),
+      detail,
+      fieldErrors,
     )
   }
   if (response.status === 204) return undefined as T
@@ -62,6 +91,14 @@ export function apiPost<T = void>(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         }),
+  })
+}
+
+export function apiPut<T = void>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   })
 }
 

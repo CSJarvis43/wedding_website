@@ -11,6 +11,8 @@ _STATE_LIST = ", ".join(f"'{code}'" for code in US_STATE_CODES)
 # 22+ URL-safe characters, which is what secrets.token_urlsafe(16) produces. The database CHECK
 # and the code that reads a token from a request both use it.
 LINK_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{22,}$"
+# A ZIP or ZIP+4. The database CHECK and the address form both use it.
+ZIP_PATTERN = r"^[0-9]{5}(-[0-9]{4})?$"
 
 
 class Household(SQLModel, table=True):
@@ -19,7 +21,7 @@ class Household(SQLModel, table=True):
     __tablename__ = "household"
     __table_args__ = (
         CheckConstraint(f"state IN ({_STATE_LIST})", name="state_valid"),
-        CheckConstraint("zip ~ '^[0-9]{5}(-[0-9]{4})?$'", name="zip_format"),
+        CheckConstraint(f"zip ~ '{ZIP_PATTERN}'", name="zip_format"),
         CheckConstraint("plus_one_allowance >= 0", name="plus_one_allowance_nonneg"),
         # The only credential on a guest's personal link: 22+ URL-safe characters, which is
         # what secrets.token_urlsafe(16) produces. Rejects empty or guessable values.

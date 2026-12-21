@@ -111,6 +111,8 @@ def test_rows_group_into_new_households_in_file_order(session):
         ({"last_name": "Doe\x00"}, "Last name contains characters that aren't allowed"),
         ({"first_name": "Jane\u200b"}, "First name contains characters that aren't allowed"),
         ({"household": "Doe\u202eFamily"}, "Household contains characters that aren't allowed"),
+        ({"last_name": "Doe\u2028Roe"}, "Last name contains characters that aren't allowed"),
+        ({"first_name": "Jane\u2029"}, "First name contains characters that aren't allowed"),
         ({"plus_ones": "two"}, "Plus-ones must be a whole number from 0 to 10"),
         ({"plus_ones": "1.5"}, "Plus-ones must be a whole number from 0 to 10"),
         ({"plus_ones": "-1"}, "Plus-ones must be a whole number from 0 to 10"),

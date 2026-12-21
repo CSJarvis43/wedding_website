@@ -1,4 +1,4 @@
-// The guest pages a personal link may open, as /h/<token>/<page>. Empty until a page that
-// needs one exists (the address form is the first). Anything else goes to /welcome, so a link
-// can't send a guest to an arbitrary path. Mutable so tests can set it.
-export const GUEST_PAGES: string[] = []
+// The guest pages a personal link may open, as /h/<token>/<page>. Add a page here when it has
+// a link of its own (the RSVP page will). Anything not listed goes to /welcome, so a link can't
+// send a guest to an arbitrary path. Mutable so tests can add a page of their own.
+export const GUEST_PAGES: string[] = ['address']

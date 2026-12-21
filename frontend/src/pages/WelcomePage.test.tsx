@@ -29,6 +29,15 @@ describe('WelcomePage', () => {
     ).toBeInTheDocument()
   })
 
+  it('links to the address form', async () => {
+    stubFetch({ [ME]: () => Response.json({ display_name: 'The Doe Family' }) })
+    renderRoute('/welcome')
+
+    expect(
+      await screen.findByRole('link', { name: 'Send us your address' }),
+    ).toHaveAttribute('href', '/address')
+  })
+
   it('asks for the personal link on a 401, showing no household data', async () => {
     stubFetch({
       [ME]: () => Response.json({ detail: 'Open your link' }, { status: 401 }),

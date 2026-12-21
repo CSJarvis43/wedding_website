@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, apiGet, apiPost, apiUpload } from './api'
+import { ApiError, apiGet, apiPost, apiPut, apiUpload } from './api'
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -89,5 +89,64 @@ describe('api', () => {
     await apiUpload('/api/x', new File([''], 'guests'))
 
     expect(fetchMock.mock.calls[0][0]).toBe('/api/x?format=')
+  })
+
+  it('apiPut sends a JSON body with the PUT method and resolves on 204', async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }))
+
+    await expect(
+      apiPut('/api/household/address', { line1: '123 Example St' }),
+    ).resolves.toBeUndefined()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/household/address')
+    expect(init.method).toBe('PUT')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(init.body)).toEqual({ line1: '123 Example St' })
+    expect(init.credentials).toBe('same-origin')
+  })
+
+  it('reads the field and error type from a 422 detail list', async () => {
+    stubFetch(
+      Response.json(
+        {
+          detail: [
+            { loc: ['body', 'zip'], type: 'value_error' },
+            { loc: ['body', 'line1'], type: 'missing' },
+          ],
+        },
+        { status: 422 },
+      ),
+    )
+
+    const error = await apiPut('/api/x', {}).catch((e: unknown) => e)
+
+    expect((error as ApiError).status).toBe(422)
+    expect((error as ApiError).fieldErrors).toEqual([
+      { field: 'zip', type: 'value_error' },
+      { field: 'line1', type: 'missing' },
+    ])
+    expect((error as ApiError).detail).toBeUndefined()
+  })
+
+  it('has no field errors for a string detail, and still keeps the detail', async () => {
+    stubFetch(Response.json({ detail: 'Not logged in' }, { status: 401 }))
+
+    const error = await apiPut('/api/x', {}).catch((e: unknown) => e)
+
+    expect((error as ApiError).fieldErrors).toEqual([])
+    expect((error as ApiError).detail).toBe('Not logged in')
+  })
+
+  it('ignores detail entries that are not a located error', async () => {
+    stubFetch(
+      Response.json(
+        { detail: [{ loc: [], type: 'x' }, 'oops', { type: 'y' }] },
+        { status: 422 },
+      ),
+    )
+
+    const error = await apiPut('/api/x', {}).catch((e: unknown) => e)
+
+    expect((error as ApiError).fieldErrors).toEqual([])
   })
 })

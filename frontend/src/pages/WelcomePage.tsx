@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
+import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
@@ -7,8 +8,8 @@ import { ApiError, apiGet } from '@/lib/api'
 
 type HouseholdMe = { display_name: string }
 
-// Where a guest lands after opening their personal link. A placeholder hub: the address form
-// (#64) and later pages link from here. The guest layout provides <main>.
+// Where a guest lands after opening their personal link, with a link to each page they can use.
+// The guest layout provides <main>.
 export function WelcomePage() {
   const me = useQuery({
     queryKey: ['household', 'me'],
@@ -41,6 +42,16 @@ export function WelcomePage() {
   }
 
   return (
-    <SectionHeading level={1}>Welcome, {me.data.display_name}</SectionHeading>
+    <div className="flex flex-col gap-6">
+      <SectionHeading level={1}>Welcome, {me.data.display_name}</SectionHeading>
+      <p>
+        <Link
+          to="/address"
+          className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
+        >
+          Send us your address
+        </Link>
+      </p>
+    </div>
   )
 }

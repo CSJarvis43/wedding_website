@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router'
 
 import { GuestLayout } from './components/layout/GuestLayout'
+import { AddressPage } from './pages/AddressPage'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OpenLinkPage } from './pages/OpenLinkPage'
@@ -18,6 +19,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/welcome', element: <WelcomePage /> },
+      { path: '/address', element: <AddressPage /> },
       // Unknown URLs (and pages linked before they exist) keep the guest frame.
       { path: '*', element: <NotFoundPage /> },
     ],
