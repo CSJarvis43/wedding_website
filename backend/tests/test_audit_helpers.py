@@ -228,6 +228,14 @@ def test_erasing_a_household_purges_its_claims_audit_rows_and_keeps_the_item(eng
         session.commit()
 
     with Session(engine) as session:
+        before = session.execute(
+            text(
+                "select count(*) from audit_log where table_name = 'registry_claim' "
+                "and household_id = :h"
+            ),
+            {"h": erased_household},
+        ).scalar_one()
+        assert before > 0
         erase_household(session, erased_household)
         session.commit()
 
