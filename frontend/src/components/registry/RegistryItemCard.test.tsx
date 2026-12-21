@@ -71,6 +71,11 @@ describe('RegistryItemCard', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
+  it('renders no link for a scheme that only starts with "http"', () => {
+    renderCard({ store_url: 'httpfoo:alert(1)' })
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('loads the picture lazily', () => {
     const { container } = renderCard()
     const img = container.querySelector('img')

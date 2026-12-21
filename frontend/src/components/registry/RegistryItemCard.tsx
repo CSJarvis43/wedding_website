@@ -34,7 +34,7 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
         )}
       </div>
       <div className="flex flex-1 flex-col gap-3 p-(--card-spacing)">
-        <h3 className="font-display text-2xl leading-snug">{item.name}</h3>
+        <h2 className="font-display text-2xl leading-snug">{item.name}</h2>
         {item.note ? <p className="text-ink-muted">{item.note}</p> : null}
         {item.price_cents !== null ? (
           <p className="font-display text-xl">
@@ -52,7 +52,7 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
           </p>
         ) : null}
         {/* #81: the claim action goes here. Purchased items will need a disabled control. */}
-        {item.store_url.startsWith('http') ? (
+        {/^https?:\/\//.test(item.store_url) ? (
           <a
             href={item.store_url}
             target="_blank"

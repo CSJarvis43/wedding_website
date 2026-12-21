@@ -75,7 +75,7 @@ function renderPage() {
 }
 
 const names = () =>
-  screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+  screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
 
 beforeEach(() => {
   FakeObserver.all = []
