@@ -6,6 +6,8 @@ resetting the token (#66) ends every old link and cookie at once.
 """
 
 import re
+import threading
+import time
 from datetime import timedelta
 from typing import Annotated
 
@@ -55,3 +57,51 @@ def require_household(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
     set_audit_actor(session, f"household:{household.id}")
     return household
+
+
+class LinkRateLimiter:
+    """Limits failed link opens per client IP in fixed windows.
+
+    In memory: right for a single web instance, and a restart clears it. Only failures count,
+    and the check that decides a failure is a cheap indexed lookup, so there is no reserve step
+    like the admin login's. Guessing a 128-bit token is hopeless anyway. This only stops a script
+    from hammering the database and filling the logs. It trusts the client IP Uvicorn derives
+    from X-Forwarded-For, so it inherits D20's caveat that the header can be spoofed.
+    """
+
+    WINDOW_SECONDS = 15 * 60
+    MAX_FAILURES_PER_IP = 20
+
+    def __init__(self) -> None:
+        self.clock = time.monotonic
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[float, int]] = {}  # ip -> (window start, failures)
+
+    def __len__(self) -> int:
+        return len(self._windows)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._windows.clear()
+
+    def is_blocked(self, ip: str) -> bool:
+        with self._lock:
+            self._sweep()
+            return self._windows.get(ip, (0.0, 0))[1] >= self.MAX_FAILURES_PER_IP
+
+    def record_failure(self, ip: str) -> None:
+        with self._lock:
+            self._sweep()
+            start, failures = self._windows.get(ip, (self.clock(), 0))
+            self._windows[ip] = (start, failures + 1)
+
+    def _sweep(self) -> None:
+        # Drop expired windows, so failures from ever-new IPs can't grow memory forever.
+        now = self.clock()
+        for ip in [
+            k for k, (start, _) in self._windows.items() if now - start >= self.WINDOW_SECONDS
+        ]:
+            del self._windows[ip]
+
+
+link_limiter = LinkRateLimiter()

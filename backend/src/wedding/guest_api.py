@@ -13,6 +13,7 @@ from wedding.guest_auth import (
     COOKIE_LIFETIME,
     GUEST_COOKIE,
     household_for_token,
+    link_limiter,
     require_household,
 )
 from wedding.models import Household
@@ -37,9 +38,15 @@ class OpenLink(BaseModel):
 @router.post("/session", status_code=status.HTTP_204_NO_CONTENT)
 def open_link(body: OpenLink, request: Request, session: DbSession, response: Response) -> None:
     """Sign a household in from its personal link by storing the link token in a cookie."""
+    ip = request.client.host if request.client else "unknown"
+    if link_limiter.is_blocked(ip):
+        logger.warning("guest link blocked ip=%s", ip)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+        )
     household = household_for_token(session, body.token)
     if household is None:
-        ip = request.client.host if request.client else "unknown"
+        link_limiter.record_failure(ip)
         logger.warning("guest link failed token=%s ip=%s", _token_ref(body.token), ip)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
     response.set_cookie(

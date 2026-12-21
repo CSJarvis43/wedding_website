@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, event
 from sqlmodel import Session, select
 
 from wedding.db import get_engine, get_session
-from wedding.guest_auth import require_household
+from wedding.guest_auth import link_limiter, require_household
 from wedding.main import app
 from wedding.models import AuditLog, Household
 
@@ -41,6 +41,28 @@ def household(engine) -> Household:
         session.commit()
         session.refresh(doe)
         return doe
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def reset_link_limiter():
+    link_limiter.reset()
+    yield
+    link_limiter.reset()
+
+
+@pytest.fixture
+def clock(monkeypatch) -> FakeClock:
+    fake = FakeClock()
+    monkeypatch.setattr(link_limiter, "clock", fake)
+    return fake
 
 
 @pytest.fixture
@@ -185,3 +207,54 @@ def test_changes_in_a_household_request_are_logged_as_that_household(
             )
         ).all()
     assert actors == [f"household:{household.id}"]
+
+
+# Rate limit
+
+BAD = "fake-token-000000009999"
+
+
+def fail_opens(client, times):
+    for _ in range(times):
+        assert open_link(client, BAD).status_code == 404
+
+
+def test_the_21st_failed_open_from_an_ip_is_429_even_with_a_valid_token(client, household, clock):
+    fail_opens(client, 20)
+
+    response = open_link(client)
+
+    assert response.status_code == 429
+    assert response.json() == {"detail": "Too many attempts. Try again later."}
+    assert "set-cookie" not in response.headers
+
+
+def test_successful_opens_do_not_count(client, household, clock):
+    for _ in range(25):
+        assert open_link(client).status_code == 204
+
+
+def test_another_ip_is_not_blocked(client, household, clock, migrated_database):
+    fail_opens(client, 20)
+
+    with TestClient(app, base_url="https://testserver", client=("203.0.113.9", 50000)) as other:
+        assert open_link(other).status_code == 204
+
+
+def test_opening_works_again_once_the_window_passes(client, household, clock):
+    fail_opens(client, 20)
+    assert open_link(client).status_code == 429
+
+    clock.now += 15 * 60
+
+    assert open_link(client).status_code == 204
+
+
+def test_expired_windows_are_swept_so_the_limiter_does_not_grow(client, household, clock):
+    fail_opens(client, 3)
+    assert len(link_limiter) == 1
+
+    clock.now += 15 * 60
+    open_link(client)
+
+    assert len(link_limiter) == 0
