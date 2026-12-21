@@ -48,6 +48,9 @@ from wedding.spreadsheets import SpreadsheetError, parse_spreadsheet
         ("Armed Forces Europe", "AE"),
         ("New  York", "NY"),
         ("North Carolina", "NC"),
+        ("D.C.", "DC"),
+        ("N.Y.", "NY"),
+        (" d.c. ", "DC"),
     ],
 )
 def test_a_state_name_becomes_its_postal_code(cell, code):
@@ -110,6 +113,13 @@ def test_a_state_name_becomes_the_code():
     assert check.errors == []
     assert check.proposed.state == "CO"
     assert check.address.state == "CO"
+
+
+def test_a_state_code_written_with_periods_is_a_valid_address():
+    check = check_address(addr(state="D.C."))
+
+    assert check.errors == []
+    assert check.address.state == "DC"
 
 
 def test_an_unknown_state_gives_a_state_error():

@@ -62,7 +62,7 @@ def state_code(text: str) -> str:
     so `AddressIn` rejects it with its own message."""
     key = _state_key(text)
     if re.fullmatch(r"[a-z]{2}", key):
-        return text.strip().upper()
+        return key.upper()
     return _STATES_BY_NAME.get(key, text)
 
 
