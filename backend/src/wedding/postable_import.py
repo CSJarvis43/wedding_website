@@ -192,6 +192,9 @@ class SourceRow(BaseModel):
     person1: SourcePerson = SourcePerson()
     person2: SourcePerson = SourcePerson()
     address: SourceAddress = SourceAddress()
+    # Names of columns whose cell was over the limit. The cell is blanked, so it is never
+    # held, shown or logged; the preview marks the value as dropped.
+    too_long: list[str] = Field(default_factory=list, max_length=20)
 
     @property
     def people(self) -> list[tuple[int, SourcePerson]]:
@@ -205,30 +208,40 @@ class SourceRow(BaseModel):
 
 
 def _source_row(raw: Row) -> SourceRow:
-    v = raw.values
+    too_long: list[str] = []
+
+    def v(column: str) -> str:
+        """A cell, or blank when it is over the limit. The value is never kept or named."""
+        cell = raw.values[column]
+        if len(cell) > _LOOSE:
+            too_long.append(column)
+            return ""
+        return cell
+
     return SourceRow(
         row=raw.number,
-        names_together=v["Names Together"],
+        names_together=v("Names Together"),
         person1=SourcePerson(
-            first_name=v["First Name"],
-            last_name=v["Last Name"],
-            email=v["Email"],
-            phone=v["Main Phone"],
+            first_name=v("First Name"),
+            last_name=v("Last Name"),
+            email=v("Email"),
+            phone=v("Main Phone"),
         ),
         person2=SourcePerson(
-            first_name=v["Partner First Name"],
-            last_name=v["Partner Last Name"],
-            email=v["Partner/Spouse Email"],
-            phone=v["Partner/Spouse Phone Number"],
+            first_name=v("Partner First Name"),
+            last_name=v("Partner Last Name"),
+            email=v("Partner/Spouse Email"),
+            phone=v("Partner/Spouse Phone Number"),
         ),
         address=SourceAddress(
-            line1=v["Address1"],
-            line2=v["Address2"],
-            city=v["City"],
-            state=v["State/Region"],
-            zip=v["Postal Code"],
-            country=v["Country"],
+            line1=v("Address1"),
+            line2=v("Address2"),
+            city=v("City"),
+            state=v("State/Region"),
+            zip=v("Postal Code"),
+            country=v("Country"),
         ),
+        too_long=too_long,
     )
 
 
@@ -478,11 +491,37 @@ def _stored_address(household: Household) -> AddressFields | None:
     )
 
 
-def _address_view(household: Household | None, raw: SourceAddress) -> AddressView:
+_ADDRESS_COLUMNS = {
+    "Address1": "line1",
+    "Address2": "line2",
+    "City": "city",
+    "State/Region": "state",
+    "Postal Code": "zip",
+    "Country": "country",
+}
+TOO_LONG = "is too long"
+
+
+def _address_view(
+    household: Household | None, raw: SourceAddress, too_long: list[str] = ()
+) -> AddressView:
     check = check_address(raw)
+    errors = [
+        *check.errors,
+        *(
+            FieldError(field=_ADDRESS_COLUMNS[c], message=TOO_LONG)
+            for c in too_long
+            if c in _ADDRESS_COLUMNS
+        ),
+    ]
     existing = _stored_address(household) if household else None
-    same = check.address is not None and existing is not None and (check.proposed == existing)
-    return AddressView(proposed=check.proposed, existing=existing, same=same, errors=check.errors)
+    same = (
+        not errors
+        and check.address is not None
+        and existing is not None
+        and (check.proposed == existing)
+    )
+    return AddressView(proposed=check.proposed, existing=existing, same=same, errors=errors)
 
 
 def _value_view(proposed: str | None, existing: str | None, errors: list[FieldError]) -> ValueView:
@@ -492,6 +531,12 @@ def _value_view(proposed: str | None, existing: str | None, errors: list[FieldEr
         same=proposed is not None and proposed == existing,
         errors=errors,
     )
+
+
+_CONTACT_COLUMNS = {
+    1: ("Email", "Main Phone"),
+    2: ("Partner/Spouse Email", "Partner/Spouse Phone Number"),
+}
 
 
 def _match_guest(
@@ -522,7 +567,7 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
         raise UnknownHousehold(household_id)
     household = index.households[match.household_id] if match.household_id is not None else None
 
-    address = _address_view(household, row.address)
+    address = _address_view(household, row.address, row.too_long)
     people: list[PersonView] = []
     taken: set[int] = set()
     dropped: list[str] = []
@@ -538,6 +583,11 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
         has_contact = bool(person.email or person.phone)
         email_errors = [e for e in contact_in.errors if e.field == "email"]
         phone_errors = [e for e in contact_in.errors if e.field == "phone"]
+        email_column, phone_column = _CONTACT_COLUMNS[slot]
+        if email_column in row.too_long:
+            email_errors.append(FieldError(field="email", message=TOO_LONG))
+        if phone_column in row.too_long:
+            phone_errors.append(FieldError(field="phone", message=TOO_LONG))
         email = _value_view(contact_in.email, guest.email if guest else None, email_errors)
         phone = _value_view(contact_in.phone, guest.phone if guest else None, phone_errors)
         dropped += [
@@ -564,6 +614,7 @@ def plan_row(index: HouseholdIndex, row: SourceRow, household_id: int | None = N
                 f"Person {slot} needs a first and last name to import their email and phone"
             )
 
+    flags.extend(f"{column} is too long, so it was ignored" for column in row.too_long)
     if not row.has_identity:
         flags.append("No name in this row")
     if match.kind == "names_together" and any(p.email.proposed or p.phone.proposed for p in people):

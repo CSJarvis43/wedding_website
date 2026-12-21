@@ -167,6 +167,55 @@ def test_a_bad_phone_with_a_good_address_previews_as_apply(admin_client, engine,
         assert secret not in caplog.text
 
 
+LONG = "Z" * 1001
+
+
+@pytest.mark.parametrize(
+    "column",
+    ["Address1", "Email", "Main Phone", "First Name", "Names Together", "Postal Code"],
+)
+def test_a_cell_over_1000_characters_is_dropped_not_a_500_and_never_echoed(
+    admin_client, engine, caplog, column
+):
+    seed_household(engine)
+    client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    client.cookies.set("admin_session", admin_client.cookies["admin_session"])
+
+    with caplog.at_level(logging.DEBUG):
+        response = preview(client, "csv", export_csv([postable_row(**{column: LONG})]))
+
+    assert response.status_code == 200
+    assert "ZZZZZ" not in response.text
+    assert "ZZZZZ" not in caplog.text
+    plan = response.json()["rows"][0]
+    if column == "Address1":
+        assert plan["address"]["errors"]
+        assert any("address" in flag for flag in plan["flags"])
+    if column == "Email":
+        assert plan["people"][0]["email"]["errors"]
+    assert any(column in flag and "too long" in flag for flag in plan["flags"])
+
+
+def test_an_oversized_confirm_value_is_422_and_never_echoed(admin_client, engine, caplog):
+    home = seed_household(engine)
+    ids = guest_ids(engine, home)
+    before = counts(engine)
+    cases = [
+        confirm_row(home, address={**ADDRESS, "line1": LONG}),
+        confirm_row(home, names_together=LONG),
+        confirm_row(home, people=[person(ids["Jane"], email=LONG)]),
+        confirm_row(home, people=[person(ids["Jane"], phone=LONG)]),
+    ]
+
+    for row in cases:
+        with caplog.at_level(logging.DEBUG):
+            response = confirm(admin_client, row)
+        assert response.status_code == 422
+        assert "ZZZZZ" not in response.text
+    assert "ZZZZZ" not in caplog.text
+    assert counts(engine) == before
+
+
 def test_the_preview_saves_nothing_and_writes_no_file(admin_client, engine, monkeypatch, tmp_path):
     seed_household(engine)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
