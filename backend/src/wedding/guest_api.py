@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from wedding.addresses import AddressIn, apply_address
 from wedding.db import get_session
 from wedding.guest_auth import (
     COOKIE_LIFETIME,
@@ -65,8 +66,23 @@ CurrentHousehold = Annotated[Household, Depends(require_household)]
 
 class HouseholdMe(BaseModel):
     display_name: str
+    # Whether an address is on file, never the address itself: a guest is never shown it back (D8).
+    has_address: bool
 
 
 @router.get("/me")
 def me(household: CurrentHousehold) -> HouseholdMe:
-    return HouseholdMe(display_name=household.display_name)
+    return HouseholdMe(
+        display_name=household.display_name, has_address=household.address_line1 is not None
+    )
+
+
+@router.put("/address", status_code=status.HTTP_204_NO_CONTENT)
+def save_address(address: AddressIn, household: CurrentHousehold, session: DbSession) -> None:
+    """Save the household's mailing address, replacing any earlier one.
+
+    The household is the cookie's, never the body's. Nothing here returns an address.
+    """
+    apply_address(household, address)
+    session.add(household)
+    session.commit()

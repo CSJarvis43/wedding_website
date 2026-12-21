@@ -6,10 +6,12 @@ Validation here is what the database CHECK constraints backstop, so a bad addres
 
 import re
 import unicodedata
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, field_validator
 
+from wedding.models import Household
 from wedding.models.household import ZIP_PATTERN
 from wedding.models.us_states import US_STATE_CODES
 from wedding.names import has_hidden_characters
@@ -87,3 +89,16 @@ class AddressIn(BaseModel):
         if not _ZIP.fullmatch(text):
             raise ValueError("must be a ZIP like 80513 or 80513-1234")
         return text
+
+
+def apply_address(household: Household, address: AddressIn) -> None:
+    """Set the household's address and when it was submitted. Doesn't commit.
+
+    Done on the ORM object, so the audit log (D15) records it. A blank line 2 clears the old one.
+    """
+    household.address_line1 = address.line1
+    household.address_line2 = address.line2
+    household.city = address.city
+    household.state = address.state
+    household.zip = address.zip
+    household.address_submitted_at = datetime.now(UTC)

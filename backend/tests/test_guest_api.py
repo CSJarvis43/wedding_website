@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import pytest
@@ -128,13 +128,15 @@ def test_me_without_a_cookie_is_401(client, household):
     assert client.get("/api/household/me").status_code == 401
 
 
-def test_me_after_opening_the_link_returns_only_the_display_name(client, household):
+def test_me_after_opening_the_link_returns_the_name_and_whether_an_address_is_on_file(
+    client, household
+):
     open_link(client)
 
     response = client.get("/api/household/me")
 
     assert response.status_code == 200
-    assert response.json() == {"display_name": "The Doe Family"}
+    assert response.json() == {"display_name": "The Doe Family", "has_address": False}
 
 
 def test_me_responses_are_never_cached_including_errors(client, household):
@@ -265,3 +267,168 @@ def test_expired_windows_are_swept_so_the_limiter_does_not_grow(client, househol
     open_link(client)
 
     assert len(link_limiter) == 0
+
+
+# The address
+
+OTHER_TOKEN = "fake-token-000000000003"
+ADDRESS = {
+    "line1": "123 Example St",
+    "line2": "Apt 4",
+    "city": "Anytown",
+    "state": "CO",
+    "zip": "80513",
+}
+
+
+@pytest.fixture
+def other_household(engine) -> Household:
+    with Session(engine) as session:
+        other = Household(display_name="The Poe Family", link_token=OTHER_TOKEN)
+        session.add(other)
+        session.commit()
+        session.refresh(other)
+        return other
+
+
+def put_address(client, body=None):
+    return client.put("/api/household/address", json=ADDRESS if body is None else body)
+
+
+def stored(engine, household_id: int) -> Household:
+    with Session(engine) as session:
+        return session.get(Household, household_id)
+
+
+def address_of(row: Household) -> dict:
+    return {
+        "line1": row.address_line1,
+        "line2": row.address_line2,
+        "city": row.city,
+        "state": row.state,
+        "zip": row.zip,
+    }
+
+
+def test_the_address_without_a_cookie_is_401_and_changes_nothing(client, household, engine):
+    response = put_address(client)
+
+    assert response.status_code == 401
+    assert stored(engine, household.id).address_line1 is None
+
+
+def test_an_address_is_saved_trimmed_on_the_cookies_household_only(
+    client, household, other_household, engine
+):
+    open_link(client)
+    before = datetime.now(UTC)
+
+    response = put_address(
+        client,
+        {
+            "line1": "  123 Example St ",
+            "line2": " Apt 4 ",
+            "city": " Anytown ",
+            "state": "co",
+            "zip": " 80513 ",
+        },
+    )
+
+    after = datetime.now(UTC)
+    assert response.status_code == 204
+    assert response.content == b""
+    row = stored(engine, household.id)
+    assert address_of(row) == ADDRESS
+    assert before <= row.address_submitted_at <= after
+    untouched = stored(engine, other_household.id)
+    assert address_of(untouched) == dict.fromkeys(ADDRESS)
+    assert untouched.address_submitted_at is None
+
+
+def test_the_household_comes_from_the_cookie_not_the_body(
+    client, household, other_household, engine
+):
+    open_link(client)
+
+    put_address(client, {**ADDRESS, "household_id": other_household.id, "id": other_household.id})
+
+    assert stored(engine, other_household.id).address_line1 is None
+    assert stored(engine, household.id).address_line1 == "123 Example St"
+
+
+def test_sending_again_with_a_blank_line2_clears_it_and_moves_the_time_forward(
+    client, household, engine
+):
+    open_link(client)
+    put_address(client)
+    first = stored(engine, household.id).address_submitted_at
+
+    response = put_address(client, {**ADDRESS, "line2": "  "})
+
+    assert response.status_code == 204
+    row = stored(engine, household.id)
+    assert row.address_line2 is None
+    assert row.address_submitted_at > first
+
+
+def test_an_invalid_zip_is_422_and_changes_nothing(client, household, engine):
+    open_link(client)
+    put_address(client)
+
+    response = put_address(client, {**ADDRESS, "line1": "9 Other Rd", "zip": "8051"})
+
+    assert response.status_code == 422
+    assert [e["loc"][-1] for e in response.json()["detail"]] == ["zip"]
+    assert stored(engine, household.id).address_line1 == "123 Example St"
+
+
+def test_saving_an_address_is_logged_as_that_household(client, household, engine):
+    open_link(client)
+
+    put_address(client)
+
+    with Session(engine) as session:
+        actors = session.exec(
+            select(AuditLog.actor).where(
+                AuditLog.table_name == "household", AuditLog.action == "update"
+            )
+        ).all()
+    assert actors == [f"household:{household.id}"]
+
+
+def test_me_says_whether_an_address_is_on_file(client, household):
+    open_link(client)
+    assert client.get("/api/household/me").json()["has_address"] is False
+
+    put_address(client)
+
+    assert client.get("/api/household/me").json()["has_address"] is True
+
+
+def test_nothing_the_guest_api_returns_contains_an_address(client, household):
+    open_link(client)
+    responses = [
+        put_address(client),
+        client.get("/api/household/me"),
+        put_address(client, {**ADDRESS, "zip": "bad"}),
+        put_address(client, {"line2": "Apt 4"}),
+        client.put("/api/household/address", content="not json"),
+    ]
+
+    for response in responses:
+        for value in ADDRESS.values():
+            assert value not in response.text
+
+
+def test_a_removed_households_cookie_cannot_save_an_address(client, household, engine):
+    open_link(client)
+    with Session(engine) as session:
+        row = session.get(Household, household.id)
+        row.deleted_at = datetime(2027, 1, 1, tzinfo=UTC) - timedelta(days=1)
+        session.add(row)
+        session.commit()
+
+    response = put_address(client)
+
+    assert response.status_code == 401
+    assert stored(engine, household.id).address_line1 is None
