@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -58,7 +58,9 @@ describe('HouseholdPage', () => {
       await screen.findByRole('heading', { name: 'Jane Doe & John Doe' }),
     ).toBeInTheDocument()
     expect(screen.getByText('Jane Doe')).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('John Doe')
+    const guests = within(screen.getByRole('region', { name: 'Guests' }))
+    expect(guests.getAllByRole('listitem')[1]).toHaveTextContent('John Doe')
+    expect(guests.getByText(/added by household/)).toBeInTheDocument()
     expect(screen.getByText(/Johnny/)).toBeInTheDocument()
     expect(screen.getByText(/Plus-ones allowed/)).toHaveTextContent('1')
     expect(screen.getByText('123 Example St')).toBeInTheDocument()

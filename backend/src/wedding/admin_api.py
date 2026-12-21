@@ -136,6 +136,9 @@ def list_households(_admin: CurrentAdmin, session: DbSession) -> list[HouseholdS
     ]
 
 
+MAX_ID = 2**31 - 1  # the household id column is a 32-bit integer
+
+
 class GuestDetail(BaseModel):
     first_name: str
     last_name: str
@@ -165,6 +168,8 @@ class HouseholdDetail(BaseModel):
 
 @router.get("/households/{household_id}")
 def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+    if not 1 <= household_id <= MAX_ID:  # no row has one; Postgres would error on a bigger one
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
     household = session.exec(
         select(Household).where(Household.id == household_id, col(Household.deleted_at).is_(None))
     ).first()

@@ -103,6 +103,10 @@ def test_public_site_url_has_no_trailing_slash(monkeypatch, given, expected):
         "ftp://example.com",
         "https://",
         "",
+        "https://user:pw@example.com",
+        "https://example.com:abc",
+        "https://example.com?",
+        "https://example.com#",
     ],
 )
 def test_rejects_a_public_site_url_that_is_not_a_bare_origin(monkeypatch, bad):

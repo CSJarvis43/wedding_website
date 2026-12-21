@@ -455,8 +455,20 @@ def test_household_detail_is_404_for_an_unknown_or_removed_household(client, adm
         gone_id = gone.id
     login(client)
 
-    assert client.get("/api/admin/households/999999").status_code == 404
-    assert client.get(f"/api/admin/households/{gone_id}").status_code == 404
+    for household_id in (999999, gone_id):
+        response = client.get(f"/api/admin/households/{household_id}")
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Household not found"}
+
+
+@pytest.mark.parametrize("household_id", ["0", "2147483648", "9" * 40])
+def test_household_detail_is_404_for_an_id_no_row_can_have(client, admin, household_id):
+    login(client)
+
+    response = client.get(f"/api/admin/households/{household_id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Household not found"}
 
 
 def test_household_detail_lists_active_guests_in_id_order_and_the_address(client, admin, engine):
@@ -513,6 +525,7 @@ def test_household_detail_is_never_cached(client, admin, engine):
 
     response = client.get(f"/api/admin/households/{ids['does']}")
 
+    assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
 
 
