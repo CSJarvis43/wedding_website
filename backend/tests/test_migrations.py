@@ -13,7 +13,10 @@ CORE_TABLES = {
     "admin_user",
     "admin_session",
     "audit_log",
+    "registry_item",
+    "registry_claim",
 }
+REGISTRY_TABLES = {"registry_item", "registry_claim"}
 
 
 def table_names(url: str) -> set[str]:
@@ -82,6 +85,8 @@ def test_check_notices_a_changed_server_default(migrated_database, alembic_confi
         ("photo", "household_id"),
         ("photo", "reviewed_by"),
         ("admin_session", "admin_user_id"),
+        ("registry_claim", "item_id"),
+        ("registry_claim", "household_id"),
     ],
 )
 def test_foreign_keys_that_cascade_are_indexed(migrated_database, table, column):
@@ -94,7 +99,13 @@ def test_foreign_keys_that_cascade_are_indexed(migrated_database, table, column)
     assert [column] in [index["column_names"] for index in indexes]
 
 
-def test_downgrade_to_0001_removes_only_the_audit_log(migrated_database, alembic_config):
+def test_downgrade_to_0001_removes_the_audit_log_and_registry(migrated_database, alembic_config):
     command.downgrade(alembic_config, "0001")
 
-    assert table_names(migrated_database) == CORE_TABLES - {"audit_log"}
+    assert table_names(migrated_database) == CORE_TABLES - {"audit_log"} - REGISTRY_TABLES
+
+
+def test_downgrade_to_0002_removes_only_the_registry_tables(migrated_database, alembic_config):
+    command.downgrade(alembic_config, "0002")
+
+    assert table_names(migrated_database) == CORE_TABLES - REGISTRY_TABLES
