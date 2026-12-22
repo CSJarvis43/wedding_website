@@ -116,6 +116,7 @@ Control borders (3 or more):
 | field-border on surface (fields) | 3.9 |
 | field-border on bg ("Pause photos" toggle) | 3.5 |
 | field-border on lilac-wash (toggle hover) | 3.2 |
+| field-border on apricot-wash (name lookup fields) | 3.09 |
 
 Rules that follow from this:
 
