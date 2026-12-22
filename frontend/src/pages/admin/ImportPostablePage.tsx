@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, CircleAlert } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
@@ -238,12 +238,17 @@ function RowPanel({
   households,
   sameAs,
   onChange,
+  onResolveStart,
+  onResolveEnd,
 }: {
   item: ReviewRow
   households: HouseholdSummary[]
   // The other applied rows for this row's household.
   sameAs: number[]
-  onChange: (next: ReviewRow) => void
+  onChange: (next: ReviewRow, generation?: number) => void
+  // The page tracks lookups still in flight, and which preview they belong to.
+  onResolveStart: () => number
+  onResolveEnd: (generation: number) => void
 }) {
   const { plan } = item
   const headingId = useId()
@@ -254,7 +259,12 @@ function RowPanel({
         row: plan.source,
         household_id: householdId,
       }),
-    onSuccess: (next) => onChange({ plan: next, choice: initialChoice(next) }),
+    onMutate: () => onResolveStart(),
+    onSuccess: (next, _householdId, generation) =>
+      onChange({ plan: next, choice: initialChoice(next) }, generation),
+    onSettled: (_data, _error, _householdId, generation) => {
+      if (generation !== undefined) onResolveEnd(generation)
+    },
   })
   useLoginRedirect(resolve.error)
   const addressId = useId()
@@ -485,6 +495,14 @@ export function ImportPostablePage() {
   const duplicateId = useId()
   const [file, setFile] = useState<File | null>(null)
   const [rows, setRows] = useState<ReviewRow[]>([])
+  // Household lookups still running for the current preview. A lookup that finishes after
+  // a new file was chosen belongs to the old preview and is dropped.
+  const previewGeneration = useRef(0)
+  const [resolving, setResolving] = useState(0)
+  const newPreview = () => {
+    previewGeneration.current += 1
+    setResolving(0)
+  }
   const preview = useMutation({
     mutationFn: (upload: File) =>
       apiUpload<PostablePlan>('/api/admin/imports/postable/preview', upload),
@@ -542,6 +560,7 @@ export function ImportPostablePage() {
           event.preventDefault()
           if (!file) return
           confirm.reset()
+          newPreview()
           preview.mutate(file)
         }}
       >
@@ -555,6 +574,7 @@ export function ImportPostablePage() {
             className="h-11 py-2 text-[15px] file:mr-4 file:h-full file:border-0 file:bg-lilac-wash file:px-3 file:text-ink"
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null)
+              newPreview()
               preview.reset()
               confirm.reset()
               setRows([])
@@ -600,11 +620,25 @@ export function ImportPostablePage() {
                   item={item}
                   households={households.data ?? []}
                   sameAs={duplicates.get(item.plan.row) ?? []}
-                  onChange={(next) =>
+                  onChange={(next, generation) => {
+                    if (
+                      generation !== undefined &&
+                      generation !== previewGeneration.current
+                    )
+                      return
                     setRows((all) =>
                       all.map((r) => (r.plan.row === next.plan.row ? next : r)),
                     )
-                  }
+                  }}
+                  onResolveStart={() => {
+                    setResolving((n) => n + 1)
+                    return previewGeneration.current
+                  }}
+                  onResolveEnd={(generation) => {
+                    if (generation === previewGeneration.current) {
+                      setResolving((n) => Math.max(0, n - 1))
+                    }
+                  }}
                 />
               </li>
             ))}
@@ -620,19 +654,30 @@ export function ImportPostablePage() {
           <div className="mt-10">
             <Button
               className="h-11 min-h-11"
-              aria-describedby={duplicates.size > 0 ? duplicateId : undefined}
+              aria-describedby={
+                resolving > 0 || duplicates.size > 0 ? duplicateId : undefined
+              }
               disabled={
-                toSend.length === 0 || duplicates.size > 0 || confirm.isPending
+                toSend.length === 0 ||
+                duplicates.size > 0 ||
+                resolving > 0 ||
+                confirm.isPending
               }
               onClick={() => confirm.mutate(toSend)}
             >
               Import {plural(toSend.length, 'row', 'rows')}
             </Button>
-            {duplicates.size > 0 && (
+            {resolving > 0 ? (
               <p id={duplicateId} className="mt-2 text-ink-muted">
-                Two rows are for the same household. Skip one or change its
-                household first.
+                Waiting for household details…
               </p>
+            ) : (
+              duplicates.size > 0 && (
+                <p id={duplicateId} className="mt-2 text-ink-muted">
+                  Two rows are for the same household. Skip one or change its
+                  household first.
+                </p>
+              )
             )}
           </div>
         </div>

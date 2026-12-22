@@ -988,3 +988,111 @@ describe('ImportPostablePage: confirming', () => {
     ).toBeInTheDocument()
   })
 })
+
+function deferred() {
+  let release: (r: Response) => void = () => {}
+  const promise = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  return { promise, release }
+}
+
+describe('ImportPostablePage: a household change that is still loading', () => {
+  const CONFIRM_URL = '/api/admin/imports/postable'
+  const moved = rowPlan(2, {
+    household: { id: 40, display_name: 'Ann Bad-Phone' },
+    match: { kind: 'chosen', household_id: 40, candidates: [], message: null },
+  })
+
+  async function chooseAnn(user: ReturnType<typeof userEvent.setup>) {
+    const row = panel(/Row 2/)
+    await within(row).findByRole('option', { name: 'Ann Bad-Phone, 1 guest' })
+    await user.selectOptions(
+      within(row).getByRole('combobox', { name: 'Household' }),
+      'Ann Bad-Phone, 1 guest',
+    )
+  }
+
+  it('disables Import with a reason until the details arrive, then imports the new household', async () => {
+    const resolve = deferred()
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan([rowPlan(2)])),
+      [RESOLVE_URL]: () => resolve.promise,
+      [CONFIRM_URL]: () =>
+        Response.json({
+          addresses_saved: 1,
+          names_changed: 0,
+          contacts_saved: 0,
+          rows_applied: 1,
+        }),
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+
+    await chooseAnn(user)
+
+    const button = screen.getByRole('button', { name: /^Import \d+ rows?$/ })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription(/Waiting for household details/)
+
+    resolve.release(Response.json(moved))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^Import \d+ rows?$/ }),
+      ).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Import 1 row' }))
+    await screen.findByRole('status')
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
+    expect(JSON.parse(init?.body as string).rows[0].household_id).toBe(40)
+  })
+
+  it('ignores an answer that arrives after a new file was previewed', async () => {
+    const resolve = deferred()
+    let previews = 0
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => {
+        previews += 1
+        return Response.json(
+          postablePlan([
+            previews === 1
+              ? rowPlan(2)
+              : rowPlan(2, {
+                  names_together: 'Newfile Person',
+                  household: { id: 9, display_name: 'Richard Roe' },
+                }),
+          ]),
+        )
+      },
+      [RESOLVE_URL]: () => resolve.promise,
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    await chooseAnn(user)
+
+    await user.upload(
+      screen.getByLabelText(/spreadsheet/i),
+      csvFile('second.csv'),
+    )
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    await screen.findByText('Newfile Person')
+
+    resolve.release(Response.json(moved))
+    await new Promise((r) => setTimeout(r, 20))
+
+    const row = panel(/Row 2/)
+    expect(within(row).getByText('Newfile Person')).toBeInTheDocument()
+    expect(
+      within(row).getByRole('combobox', { name: 'Household' }),
+    ).toHaveDisplayValue('Richard Roe, 1 guest')
+    expect(
+      screen.getByRole('button', { name: /^Import \d+ rows?$/ }),
+    ).toBeEnabled()
+  })
+})
