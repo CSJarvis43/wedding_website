@@ -19,7 +19,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | Token | Hex | Use |
 |---|---|---|
 | `--color-bg` | `#F7F3F2` | Page background (warm mist) |
-| `--color-surface` | `#FFFFFF` | Form fields |
+| `--color-surface` | `#FFFFFF` | Form fields, cards, table rows, picture backgrounds |
 | `--color-ink` | `#2E2A36` | Body text and headings ("plum ink"). Never pure black. |
 | `--color-ink-muted` | `#5F5A68` | Secondary text and help text |
 | `--color-ink-muted-warm` | `#4F4A57` | Secondary text on the apricot wash |
@@ -33,7 +33,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | `--color-lilac` | `#C3B1E1` | Primary button fill, selected states |
 | `--color-lilac-hover` | `#B39DD8` | Primary button hover |
 | `--color-lilac-deep` | `#6E5B8C` | The "&" between the names, focus ring |
-| `--color-lilac-wash` | `#ECE6F4` | Registry card |
+| `--color-lilac-wash` | `#ECE6F4` | The home page's Registry card, row and control hover. Not gift cards. |
 | `--color-lilac-light` | `#D9C9F0` | The "&" on the fig footer |
 | `--color-sage` | `#A3B8A0` | Hairline rules and dividers only. **Not for text.** |
 | `--color-sage-deep` | `#4F6B4C` | Eyebrow labels, form labels, event names |
@@ -44,11 +44,11 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | Token | Hex | Use |
 |---|---|---|
 | `--color-terracotta` | `#A9573A` | Date line, text links, secondary buttons, RSVP deadline |
-| `--color-terracotta-deep` | `#7E3F28` | Terracotta text on the apricot wash (event times, labels) |
+| `--color-terracotta-deep` | `#7E3F28` | Terracotta text on a wash (event times, labels, links) |
 | `--color-marigold` | `#D19A45` | Short title rules. **Not for text.** |
 | `--color-fig` | `#6B2D3E` | Footer background, final "Send RSVP" button, error marker |
 | `--color-fig-hover` | `#7D3A4C` | Final "Send RSVP" button hover |
-| `--color-apricot-wash` | `#F4E2D3` | Schedule band, invitation-code panel, Questions card |
+| `--color-apricot-wash` | `#F4E2D3` | Schedule band, name-lookup panel, Questions card |
 
 **Signature stripe:** a 6px band under the header in five equal segments, left to right: sage, lilac, marigold, terracotta, fig.
 
@@ -88,8 +88,9 @@ Safe text pairings:
 | lilac-deep on bg | 5.4 |
 | lilac-deep on surface | 5.9 |
 | terracotta on bg | 4.6 |
-| terracotta on surface (secondary buttons in admin rows) | 5.1 |
+| terracotta on surface (secondary buttons and links in rows and on cards) | 5.1 |
 | terracotta-deep on bg | 7.2 |
+| terracotta-deep on surface (hovered links on cards) | 8.0 |
 | ink on lilac (button) | 7.1 |
 | ink on lilac-hover (button hover) | 5.8 |
 | ink on apricot-wash | 11.1 |
@@ -98,6 +99,8 @@ Safe text pairings:
 | ink-muted on lilac-wash | 5.5 |
 | ink-muted on sage-wash | 5.4 |
 | terracotta-deep on apricot-wash | 6.3 |
+| terracotta-deep on lilac-wash (links in hovered rows) | 6.5 |
+| terracotta-deep on sage-wash (links in note panels) | 6.5 |
 | ink-muted-warm on apricot-wash | 6.8 |
 | sage-deep on apricot-wash | 4.7 |
 | sage-deep on sage-wash | 4.8 |
@@ -118,7 +121,7 @@ Rules that follow from this:
 
 - `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
 - Text on a lilac button is always `--color-ink`, never white.
-- On the apricot wash, terracotta text must be `--color-terracotta-deep` (plain terracotta is 4.0, which fails).
+- On a wash, terracotta text must be `--color-terracotta-deep`. Plain terracotta fails on lilac-wash (4.2), apricot-wash (4.1) and sage-wash (4.2).
 - Field borders use `--color-field-border` (3.9 on white), not a light grey.
 - A new pairing that isn't in the table needs its ratio computed (4.5 or more for text, 3 or more for large text and UI borders) and added here in the same PR.
 
@@ -142,6 +145,7 @@ Two families, **self-hosted** with `@fontsource` (installed with pnpm, imported 
 | Eyebrow label | Jost | 500–600 | 12–13px | UPPERCASE, letter-spacing 0.24–0.3em, sage-deep |
 | Body | Jost | 400 | 16px | ink, line-height 1.6–1.7 |
 | Small / help text | Jost | 400 | 14–15px | ink-muted |
+| Price | Jost | 500 | 16px | ink |
 | Nav links | Jost | 500 | 12px | UPPERCASE, letter-spacing 0.24em, ink |
 | Buttons | Jost | 600 | 13px | UPPERCASE, letter-spacing 0.24em |
 
@@ -167,7 +171,7 @@ Signature details:
 - **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
 - **Hero:** one column with no photo: the date line, the couple's names, the reply-by line and the RSVP / Plan your trip buttons. The collage panes carry the photos (D19).
 - **Schedule:** full-width apricot band with three event columns. Each event's 2px top border rotates sage, marigold, lilac.
-- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile.
+- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile. Lilac-wash is this Registry card's color only: gift cards on the registry page are white (section 4).
 - **Mobile first:** everything must work at 360px wide with no horizontal scroll. The nav wraps (or collapses to a menu) and never overflows.
 
 ---
@@ -193,7 +197,10 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 - Use a real `<button>` for actions and `<a>` for navigation.
 
 ### Links
-- Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`. On the apricot wash use terracotta-deep.
+- Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`.
+- On any wash, and in a hovered table row, links are terracotta-deep.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (links in a hovered household row stay terracotta; the gift card's store link is lilac-deep).
 
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
@@ -268,7 +275,7 @@ Copy into the PR description for any UI change (it is also in the PR template):
 - [ ] Square corners, no shadows, no gradients (the stripe's hard stops excepted)
 - [ ] Page background is light; the fig footer is the only dark band
 - [ ] Sage and marigold used only for lines and decoration, never text
-- [ ] Terracotta text on the apricot wash uses terracotta-deep
+- [ ] Terracotta text on a wash uses terracotta-deep
 - [ ] Every text/background pairing is in the contrast table
 - [ ] Works at 360px wide with no horizontal scroll
 - [ ] Visible focus states, 44px touch targets, labelled form fields
