@@ -156,7 +156,7 @@ Signature details:
 - The ampersand between the names is **Bodoni Moda italic** in `--color-lilac-deep`: `Partner A <em class="amp">&amp;</em> Partner B`.
 - Dates are written `Saturday · 11.20.2027` in tracked Jost capitals, in terracotta.
 - The RSVP deadline ("October 23, 2027") is bold terracotta wherever it appears in body text.
-- Use sentence case for headings. Only eyebrows, nav, dates and buttons are uppercase.
+- Use sentence case for headings. Only eyebrows, nav, dates, buttons, form labels and tags are uppercase.
 - No other fonts. Never Inter, Roboto, Arial, Geist or a script font.
 
 ---
@@ -290,15 +290,75 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 
 ## 5. Admin pages
 
-The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and is data-heavy. It uses the **same tokens, fonts, square corners, no shadows and light page** as the guest site, so it never looks like a different product. It differs only in density:
+The admin dashboard (guest list, registry, RSVPs) is used by the couple, not guests, and is data-heavy. It uses the **same tokens, fonts, square corners, no shadows and light page** as the guest site, so it never looks like a different product. It differs only in density:
 
 - Body and table text 14–15px; table headers are Jost 12px uppercase tracked in `--color-sage-deep`.
 - Tighter spacing: use the lower end of the spacing scale (8–24px), and section padding of 32–48px.
-- Tables: white `--color-surface` rows with 1px `--color-line` row separators, no zebra shading. A selected or hovered row uses `--color-lilac-wash`.
+- Tables: white `--color-surface` rows with 1px `--color-line` row separators, no zebra shading. A selected or hovered row uses `--color-lilac-wash`, and its links turn terracotta-deep.
 - Controls (buttons, fields) keep their guest-site look and a 44px minimum touch target, but may drop to 44px tall from 52px.
 - Page titles use Bodoni Moda at the H2 size. Don't use the display or H1 sizes.
 - The signature stripe and the fig footer still appear. The five-color stripe sits under the header on every page, admin included.
 - All accessibility rules in section 6 apply unchanged.
+
+### Nav
+- Monogram and "Admin" on the left. "Households" and "Registry" (nav link type) and a small secondary "Log out" button on the right, wrapping at 360px.
+- The current section has `aria-current="page"` and a 2px marigold underline. Pages reached from the households list count as Households.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (the links sit on their own row under the monogram, the underline is lilac-deep, and the household and import pages have no "Log out").
+
+### Page title with actions
+- Title and its marigold rule on the left, the page's actions on the right as small buttons, wrapping under the title when narrow.
+- On the households list the actions are the two imports, as secondary buttons.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Summary strip
+- Counts between two 1px `--color-line` hairlines, under the title: households, guests, and households waiting for an address.
+- The number is Jost 500 ink, its label ink-muted. Counts cover the whole list, whatever the search or filter shows.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Search and filter
+- A 44px search field labelled "Find a household", and joined radio segments "All", "Waiting", "On file" (44px, 12px, legend "Address").
+- Search ignores case and combines with the filter. No matches shows "No households match." in the table.
+- The search text stays in the browser and out of the URL, since it can hold names.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Status
+- Always an icon and text. "Waiting" (clock icon, ink, Jost 500) stands out; "On file" (check icon, ink-muted) recedes.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Tables
+- Below 480px the Guests column is hidden and the count ("2 guests", ink-muted) sits under the household name.
+- Row links turn terracotta-deep when the row is hovered (`group/row` on the row, `group-hover/row:text-terracotta-deep` on the link).
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Household page and back link
+- Back link: a text link with an arrow and the page's name ("Households"), above the title. The household page and both import pages use the same one.
+- From 768px, two columns at 3:2: guests on the left, address and personal link on the right. One column below.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Registry list
+- White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
+- 44px up and down buttons (ink arrows, no border) reorder. "Mark covered" (only while some are left; asks how many), "Edit" and "Remove" are text buttons. "Remove" asks for confirmation first.
+- A gift marked by an admin shows "N marked by you" and a "Remove mark" text button.
+- More claimed than wanted is an error note: "N more claimed than you asked for".
+- Before the reveal, a note panel with a lock icon above the list: "Who claimed what appears on [date]. Until then, you only see how many are covered."
+- After the reveal the banner goes, and each item lists its claimers under a hairline and a "From" eyebrow: name, quantity, date.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (no picture; the arrows, "Edit" and "Remove" are terracotta-bordered buttons; the name is 24px).
+Not built yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (mark covered and remove mark, over-claimed note, reveal banner, claimers).
+
+### Item form
+- At most 720px wide. Fields are 44px tall; price and quantity sit side by side from 640px. Optional fields say "(optional)" in the label.
+- Help text (ink-muted, 14px) and then any error note sit under their field, both linked with `aria-describedby`.
+- A small lilac submit button and a "Cancel" text button.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (fields are 52px, no label says "(optional)", the picture link has no help text, and "Cancel" is a secondary button).
 
 ---
 
@@ -307,7 +367,7 @@ The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and i
 - Every text pairing comes from the contrast table above.
 - Visible focus on everything interactive: `outline: 2px solid var(--color-lilac-deep); outline-offset: 2px`. On the fig footer, use `--color-lilac-light`.
 - Touch targets at least 44 × 44px.
-- Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">`, forms built from `<label>`, `<fieldset>` and `<legend>`.
+- Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">` (`"Admin"` on admin pages), forms built from `<label>`, `<fieldset>` and `<legend>`.
 - Icons are stroke icons in `currentColor`: inline SVG, or lucide (the project's icon library, `iconLibrary` in `components.json`, which draws stroke icons). Icon-only buttons have an `aria-label`. No emoji in the UI.
 - Respect `prefers-reduced-motion`. Animation is subtle fades only, with one exception: the photo collage's drift (D19). It has a visible pause toggle (WCAG 2.2.2), and under `prefers-reduced-motion` it stands still and the toggle isn't shown.
 
