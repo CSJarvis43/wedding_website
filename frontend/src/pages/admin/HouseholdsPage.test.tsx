@@ -7,6 +7,24 @@ import { stubFetch } from '../../test/stubFetch'
 
 const me = () => Response.json({ email: 'admin@example.com' })
 
+const MIXED = [
+  {
+    id: 1,
+    display_name: 'Jane Doe & John Doe',
+    guest_count: 2,
+    has_address: true,
+  },
+  { id: 2, display_name: 'Jane Roe', guest_count: 1, has_address: false },
+  { id: 3, display_name: 'Richard Roe', guest_count: 3, has_address: false },
+]
+
+async function summaryItems() {
+  const summary = await screen.findByRole('list', { name: 'Summary' })
+  return within(summary)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -88,6 +106,33 @@ describe('HouseholdsPage', () => {
 
     expect(await screen.findByText('No households yet.')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('totals the households, guests and those waiting for an address', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json(MIXED),
+    })
+    renderRoute('/admin')
+
+    expect(await summaryItems()).toEqual([
+      '3 households',
+      '6 guests',
+      '2 waiting for an address',
+    ])
+  })
+
+  it('has no totals when there are no households', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json([]),
+    })
+    renderRoute('/admin')
+
+    await screen.findByText('No households yet.')
+    expect(
+      screen.queryByRole('list', { name: 'Summary' }),
+    ).not.toBeInTheDocument()
   })
 
   it('logs out and returns to the login page', async () => {

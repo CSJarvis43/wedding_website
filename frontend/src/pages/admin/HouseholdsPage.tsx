@@ -23,6 +23,31 @@ const linkClass =
 const headerCell =
   'px-4 py-3 text-left text-xs font-medium tracking-caps text-sage-deep uppercase'
 
+// Totals for the whole list, whatever is filtered out of the table below.
+function Totals({ households }: { households: HouseholdSummary[] }) {
+  const guests = households.reduce((sum, h) => sum + h.guest_count, 0)
+  const waiting = households.filter((h) => !h.has_address).length
+  const totals = [
+    [households.length, households.length === 1 ? 'household' : 'households'],
+    [guests, guests === 1 ? 'guest' : 'guests'],
+    [waiting, 'waiting for an address'],
+  ] as const
+
+  return (
+    <ul
+      aria-label="Summary"
+      className="flex flex-wrap gap-x-8 gap-y-2 border-y border-line py-3"
+    >
+      {totals.map(([count, label]) => (
+        <li key={label}>
+          <span className="font-medium text-ink">{count}</span>{' '}
+          <span className="text-ink-muted">{label}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function HouseholdsPage() {
   const households = useQuery({
     queryKey: ['admin', 'households'],
@@ -83,50 +108,53 @@ export function HouseholdsPage() {
           <p className="text-ink-muted">No households yet.</p>
         )}
         {households.data && households.data.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse bg-surface text-[15px]">
-              <thead>
-                <tr className="border-b border-line">
-                  <th scope="col" className={headerCell}>
-                    Household
-                  </th>
-                  <th scope="col" className={`${headerCell} text-right`}>
-                    Guests
-                  </th>
-                  <th scope="col" className={headerCell}>
-                    Address
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {households.data.map((household) => (
-                  <tr
-                    key={household.id}
-                    className="border-b border-line hover:bg-lilac-wash"
-                  >
-                    <th
-                      scope="row"
-                      className="px-4 py-3 text-left font-normal text-ink"
-                    >
-                      <Link
-                        to={`/admin/households/${household.id}`}
-                        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
-                      >
-                        {household.display_name}
-                      </Link>
+          <div className="flex flex-col gap-6">
+            <Totals households={households.data} />
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse bg-surface text-[15px]">
+                <thead>
+                  <tr className="border-b border-line">
+                    <th scope="col" className={headerCell}>
+                      Household
                     </th>
-                    <td className="px-4 py-3 text-right text-ink">
-                      {household.guest_count}
-                    </td>
-                    <td
-                      className={`px-4 py-3 ${household.has_address ? 'text-ink' : 'text-ink-muted'}`}
-                    >
-                      {household.has_address ? 'Address on file' : 'Waiting'}
-                    </td>
+                    <th scope="col" className={`${headerCell} text-right`}>
+                      Guests
+                    </th>
+                    <th scope="col" className={headerCell}>
+                      Address
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {households.data.map((household) => (
+                    <tr
+                      key={household.id}
+                      className="border-b border-line hover:bg-lilac-wash"
+                    >
+                      <th
+                        scope="row"
+                        className="px-4 py-3 text-left font-normal text-ink"
+                      >
+                        <Link
+                          to={`/admin/households/${household.id}`}
+                          className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
+                        >
+                          {household.display_name}
+                        </Link>
+                      </th>
+                      <td className="px-4 py-3 text-right text-ink">
+                        {household.guest_count}
+                      </td>
+                      <td
+                        className={`px-4 py-3 ${household.has_address ? 'text-ink' : 'text-ink-muted'}`}
+                      >
+                        {household.has_address ? 'Address on file' : 'Waiting'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
