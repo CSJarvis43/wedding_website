@@ -3,7 +3,6 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query'
-import { Minus, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -24,6 +23,7 @@ import {
 } from '@/lib/useHousehold'
 
 import { NameLookupForm } from './NameLookupForm'
+import { QuantityPicker } from './QuantityPicker'
 import { StepTitle } from './StepTitle'
 import { useEarlierMutation } from './useEarlierMutation'
 
@@ -37,57 +37,6 @@ function onlyLeft(error: unknown): number | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
   const found = /^Only (\d+) left$/.exec(error.detail ?? '')
   return found ? Number(found[1]) : null
-}
-
-const stepperClass =
-  'border-field-border bg-surface text-ink hover:border-field-border hover:bg-lilac-wash hover:text-ink'
-
-function QuantityPicker({
-  value,
-  max,
-  busy,
-  onChange,
-}: {
-  value: number
-  max: number
-  busy: boolean
-  onChange: (value: number) => void
-}) {
-  return (
-    <div role="group" aria-label="How many?" className="flex flex-col gap-2">
-      <span className="text-xs font-medium tracking-caps text-sage-deep uppercase">
-        How many?
-      </span>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label="One fewer"
-          className={stepperClass}
-          disabled={busy || value <= 1}
-          focusableWhenDisabled
-          onClick={() => onChange(value - 1)}
-        >
-          <Minus aria-hidden="true" />
-        </Button>
-        <span aria-live="polite" className="min-w-8 text-center font-medium">
-          {value}
-        </span>
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label="One more"
-          className={stepperClass}
-          disabled={busy || value >= max}
-          focusableWhenDisabled
-          onClick={() => onChange(value + 1)}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
-        <span className="text-ink-muted">{max} still needed</span>
-      </div>
-    </div>
-  )
 }
 
 // The content of the claim dialog, one step at a time. `item` is as it was when it opened.
