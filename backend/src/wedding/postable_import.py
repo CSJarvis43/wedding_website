@@ -15,7 +15,7 @@ from sqlmodel import Session, col, select
 
 from wedding.addresses import AddressIn, apply_address
 from wedding.contacts import ContactIn, apply_contact
-from wedding.guest_import import lock_imports
+from wedding.guest_import import household_name_taken, lock_imports
 from wedding.models import Guest, Household
 from wedding.models.us_states import US_STATE_NAMES
 from wedding.names import clean_name, has_hidden_characters
@@ -857,6 +857,17 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
         row = item.row
         household = households[row.household_id]
         changed = False
+        # First, because the check queries the database, which flushes: done later, one row's
+        # changes to its household would be audited as two.
+        name = row.names_together.strip()
+        if row.use_postable_name and name != household.display_name:
+            renamed = clean_name(name) != clean_name(household.display_name)
+            if renamed and household_name_taken(session, name, household.id):
+                problems.append(_problem(row.row, "name is already used by another household."))
+                continue
+            household.display_name = name
+            result["names_changed"] += 1
+            changed = True
         if (
             item.address is not None
             and not _same_address(household, item.address)
@@ -864,11 +875,6 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
         ):
             apply_address(household, item.address)
             result["addresses_saved"] += 1
-            changed = True
-        name = row.names_together.strip()
-        if row.use_postable_name and name != household.display_name:
-            household.display_name = name
-            result["names_changed"] += 1
             changed = True
         for person, contact in item.contacts:
             guest = guests[person.guest_id]
@@ -879,6 +885,8 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
                 result["contacts_saved"] += 1
                 changed = True
         result["rows_applied"] += changed
+    if problems:  # nothing is committed, so the rows applied above are dropped too
+        raise ImportRejected(_join_problems(problems))
     session.flush()
     return ApplyResult(**result)
 

@@ -281,6 +281,8 @@ The database can't express these, so the API enforces them. Each one needs a tes
 
 ## Removing things
 
+Among active rows, household names are unique, and so are guests' first and last names within a household, compared by cleaned name. A removed household keeps its registry claims. The guest import flags rows for removed households and guests instead of adding them again (D26).
+
 `household`, `guest`, and `event` are soft deleted by setting `deleted_at`, so nobody silently drops off the list.
 
 - **A removed household** hides the household and all its guests. Its link and QR stop working, and it doesn't match in name lookup. Its photos stay in the gallery.

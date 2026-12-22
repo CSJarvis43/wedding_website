@@ -13,13 +13,11 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select, text
 
 from wedding.models import Guest, Household
-from wedding.names import clean_name, has_hidden_characters
+from wedding.names import MAX_PLUS_ONES, clean_name, name_problem
 from wedding.spreadsheets import Row
 
 REQUIRED_COLUMNS = ("Household", "First name", "Last name")
 OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
-MAX_NAME_LENGTH = 200
-MAX_PLUS_ONES = 10
 
 
 class GuestRow(BaseModel):
@@ -135,6 +133,7 @@ def plan_import(session: Session, rows: list[GuestRow], *, lock: bool = False) -
 
     existing = _existing_households(session, list(groups), lock=lock)
     known_guests = _existing_guests(session, [h.id for h in existing.values()])
+    _flag_removed(session, groups, existing, known_guests, flagged)
 
     households: list[PlannedHousehold] = []
     valid_rows: list[GuestRow] = []
@@ -204,6 +203,15 @@ def lock_imports(session: Session) -> None:
     session.exec(text("SELECT pg_advisory_xact_lock(hashtext('wedding.guest_import'))"))
 
 
+def household_name_taken(session: Session, name: str, household_id: int | None) -> bool:
+    """Whether another active household has this name, compared by cleaned name (D26)."""
+    key = clean_name(name)
+    others = session.exec(
+        select(Household.id, Household.display_name).where(col(Household.deleted_at).is_(None))
+    )
+    return any(id_ != household_id and clean_name(other) == key for id_, other in others)
+
+
 def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
     """Create the plan's new households and guests. Returns (households, guests) created.
 
@@ -250,10 +258,8 @@ def _check(r: GuestRow) -> tuple[list[str], int | None]:
         if not value:
             if required:
                 problems.append(f"{label} is missing.")
-        elif len(value) > MAX_NAME_LENGTH:
-            problems.append(f"{label} is longer than {MAX_NAME_LENGTH} characters.")
-        elif has_hidden_characters(value):
-            problems.append(f"{label} contains characters that aren't allowed.")
+        elif problem := name_problem(value):
+            problems.append(f"{label} {problem}.")
         elif label == "Household" and not clean_name(value):
             problems.append("Household needs a letter or number.")
 
@@ -298,14 +304,62 @@ def _existing_households(
     return found
 
 
-def _existing_guests(session: Session, household_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
-    """Cleaned (first, last) names of non-removed guests, by household."""
+def _flag_removed(
+    session: Session,
+    groups: dict[str, _Group],
+    existing: dict[str, Household],
+    known_guests: dict[int, set[tuple[str, str]]],
+    flagged: dict[int, str],
+) -> None:
+    """Flag and drop the rows of removed households and guests, so a re-import can't add them
+    again. An active household or guest with the same name wins over a removed one.
+    """
+    removed_households = {
+        clean_name(name)
+        for name in session.exec(
+            select(Household.display_name).where(col(Household.deleted_at).is_not(None))
+        )
+    }
+    same_named: dict[str, list[int]] = {}
+    for id_, name in session.exec(
+        select(Household.id, Household.display_name).where(col(Household.deleted_at).is_(None))
+    ):
+        same_named.setdefault(clean_name(name), []).append(id_)
+    removed_guests = _existing_guests(
+        session, [id_ for key in existing for id_ in same_named[key]], removed=True
+    )
+    for key, group in groups.items():
+        match = existing.get(key)
+        if match is None:
+            if key in removed_households:
+                for r in group.rows:
+                    flagged[r.row] = "This household was removed. Restore it to import this row."
+                group.rows = []
+            continue
+        # Every active household with this name, since duplicates made earlier still exist.
+        gone = {
+            guest for id_ in same_named[key] for guest in removed_guests.get(id_, set())
+        } - known_guests.get(match.id, set())
+        kept = []
+        for r in group.rows:
+            if (clean_name(r.first_name), clean_name(r.last_name)) in gone:
+                flagged[r.row] = "This guest was removed. Restore them to import this row."
+            else:
+                kept.append(r)
+        group.rows = kept
+
+
+def _existing_guests(
+    session: Session, household_ids: list[int], *, removed: bool = False
+) -> dict[int, set[tuple[str, str]]]:
+    """Cleaned (first, last) names of active (or removed) guests, by household."""
     if not household_ids:
         return {}
+    deleted = col(Guest.deleted_at)
     guests = session.exec(
-        select(Guest).where(
-            col(Guest.household_id).in_(household_ids), col(Guest.deleted_at).is_(None)
-        )
+        select(Guest)
+        .where(col(Guest.household_id).in_(household_ids))
+        .where(deleted.is_not(None) if removed else deleted.is_(None))
     )
     found: dict[int, set[tuple[str, str]]] = {}
     for guest in guests:

@@ -498,6 +498,26 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 
 ---
 
+## D26: Editing and removing households and guests (2026-12-22)
+
+**Context:** Households and guests could only be imported and viewed (#102). D18's imports only add, so a typo, a changed plus-one allowance or a guest who shouldn't be there needed a database edit.
+
+**Decision:**
+- Admins edit, add, remove and restore households and guests under `/api/admin/households`. Changes go through ORM objects, so the audit log (D15) records them. No migration.
+- Removing is a soft delete (D10). A removed household keeps its registry claims, and they still count as covered.
+- Among active rows, household names are unique, and so are guests' first and last names within a household, compared with `clean_name()`. Imports and name lookup rely on them. Adding, renaming or restoring into a name in use is refused. Duplicates that already exist can still be edited.
+- The plus-one allowance is 0 to 10, and not below the number of guests the household has added.
+- Writes take the guest import's advisory lock, so an edit can't race an import.
+- The guest import flags rows for removed households and guests instead of adding them again. An active match wins over a removed one. This amends D18.
+
+**Why:** Mistakes need fixing without database access, and a re-uploaded spreadsheet shouldn't undo a removal. Keeping claims means a restore loses nothing.
+
+**Rejected:** Releasing claims on removal (a restore couldn't bring them back). Adding removed rows again on import. Moving guests between households and merging households (not needed yet).
+
+**Limits:** If two households already shared a name and one is removed whole, re-importing adds its guests to the other. A renamed household or guest no longer matches its old spreadsheet row, so re-importing that file adds it again under the old name.
+
+---
+
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.

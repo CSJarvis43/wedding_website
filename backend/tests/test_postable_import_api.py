@@ -824,3 +824,33 @@ def test_an_id_too_big_for_the_database_is_422_not_a_crash(admin_client, engine,
 
     assert as_household.status_code == as_guest.status_code == 422
     assert resolved.status_code in (404, 422)
+
+
+def test_confirm_refuses_a_name_another_household_already_has(admin_client, engine):
+    seed_household(engine, "The Does")
+    roes = seed_household(engine, "The Roes", guests=(("Richard", "Roe"),))
+    before = counts(engine)
+
+    response = confirm(
+        admin_client,
+        confirm_row(roes, address=None, use_postable_name=True, names_together="the does"),
+    )
+
+    assert response.status_code == 422
+    assert "Row 2: name is already used by another household." in response.json()["detail"]
+    assert load(engine, Household, roes).display_name == "The Roes"
+    assert counts(engine) == before
+
+
+def test_confirm_refuses_two_rows_that_take_the_same_new_name(admin_client, engine):
+    does = seed_household(engine, "The Does")
+    roes = seed_household(engine, "The Roes", guests=(("Richard", "Roe"),))
+
+    response = confirm(
+        admin_client,
+        confirm_row(does, address=None, use_postable_name=True, names_together="Smith Home"),
+        confirm_row(roes, n=3, address=None, use_postable_name=True, names_together="Smith Home"),
+    )
+
+    assert response.status_code == 422
+    assert load(engine, Household, does).display_name == "The Does"

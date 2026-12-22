@@ -482,6 +482,8 @@ def test_household_detail_lists_active_guests_in_id_order_and_the_address(client
     assert body["id"] == ids["does"]
     assert body["display_name"] == "Jane Doe & John Doe"
     assert body["plus_one_allowance"] == 0
+    ids_in_order = [g.pop("id") for g in body["guests"]]
+    assert ids_in_order == sorted(ids_in_order)
     assert body["guests"] == [
         {
             "first_name": "Jane",

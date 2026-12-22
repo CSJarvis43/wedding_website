@@ -241,20 +241,47 @@ def test_an_existing_household_matches_ignoring_case_accents_and_punctuation(ses
     }
 
 
-def test_removed_households_and_guests_do_not_count_as_existing(session):
+def test_rows_for_removed_households_and_guests_are_flagged(session):
     add_household(session, "Richard Roe", guests=[("Richard", "Roe")], deleted=True)
-    add_household(session, "The Doe Family", guests=[("Jane", "Doe", "deleted")], token="b" * 22)
+    add_household(
+        session,
+        "The Doe Family",
+        guests=[("Jane", "Doe", "deleted"), ("John", "Doe")],
+        token="b" * 22,
+    )
 
     plan = plan_import(
         session,
-        [row(2, "Richard Roe", "Richard", "Roe"), row(3, "The Doe Family", "Jane", "Doe")],
+        [
+            row(2, "richard roe", "Richard", "Roe"),
+            row(3, "The Doe Family", "Jane", "Doe"),
+            row(4, "The Doe Family", "John", "Doe"),
+        ],
     )
 
-    assert [(h.name, h.status) for h in plan.households] == [
-        ("Richard Roe", "new"),
-        ("The Doe Family", "existing"),
+    assert [(f.row, f.message) for f in plan.flagged] == [
+        (2, "This household was removed. Restore it to import this row."),
+        (3, "This guest was removed. Restore them to import this row."),
     ]
-    assert plan.households[1].guests[0].status == "new"
+    assert [(h.name, h.status) for h in plan.households] == [("The Doe Family", "existing")]
+    assert [g.first_name for g in plan.households[0].guests] == ["John"]
+    assert [r.row for r in plan.rows] == [4]
+    assert (plan.counts.new_households, plan.counts.new_guests) == (0, 0)
+
+
+def test_an_active_household_or_guest_wins_over_a_removed_one(session):
+    add_household(session, "The Doe Family", deleted=True)
+    add_household(
+        session,
+        "The Doe Family",
+        guests=[("Jane", "Doe", "deleted"), ("Jane", "Doe")],
+        token="b" * 22,
+    )
+
+    plan = plan_import(session, [row(2, "The Doe Family", "Jane", "Doe")])
+
+    assert plan.flagged == []
+    assert plan.households[0].guests[0].status == "existing"
 
 
 def test_an_existing_households_allowance_is_kept_and_a_different_value_noted(session):
@@ -302,3 +329,12 @@ def test_planning_with_lock_holds_the_matched_households_until_the_transaction_e
     finally:
         session.rollback()
         other.dispose()
+
+
+def test_a_guest_removed_from_a_duplicate_household_is_not_added_to_the_other(session):
+    add_household(session, "The Doe Family", guests=[("Jane", "Doe")])
+    add_household(session, "The Doe Family", guests=[("John", "Doe", "deleted")], token="b" * 22)
+
+    plan = plan_import(session, [row(2, "The Doe Family", "John", "Doe")])
+
+    assert [f.row for f in plan.flagged] == [2]
