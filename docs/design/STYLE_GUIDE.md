@@ -225,7 +225,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
 - The backdrop is pale: `--color-bg` at 85%. It and the dialog fade in and out together, with no other motion.
 - A dialog taller than the screen scrolls inside, with the close button staying put. Focus moves in on open, Escape closes, and focus returns to the trigger.
-- Each step focuses its title. If the trigger is gone on close, focus goes to the card's other action, its heading, or the page title.
+- Each step focuses its title, with no focus ring since it isn't a control. If the trigger is gone on close, focus goes to the card's other action, its heading, or the page title.
 
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
