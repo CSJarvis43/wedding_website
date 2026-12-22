@@ -1284,3 +1284,80 @@ describe('an old error once another change succeeds', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })
+
+describe('cleanup and pending state', () => {
+  const click = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }))
+
+  it('drops the cached admin answers on logout', async () => {
+    const remove = vi.spyOn(QueryClient.prototype, 'removeQueries')
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+      '/api/admin/logout': () => new Response(null, { status: 204 }),
+    })
+    const router = renderRoute('/admin/registry')
+
+    await click('Log out')
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+    expect(remove).toHaveBeenCalledWith({ queryKey: ['admin'] })
+  })
+
+  it('reopens an edit without the previous error', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    expect(await form.findByRole('alert')).toBeInTheDocument()
+
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+    await click('Edit Dutch oven')
+
+    expect(
+      screen.getByRole('form', { name: 'Edit Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('clears a failed remove on Cancel', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+    await click('Remove Dutch oven')
+    await click('Confirm')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await click('Cancel')
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['an add', 'Add item'],
+    ['an edit', 'Save'],
+  ])('disables submit while %s is pending', async (_, submit) => {
+    const never = () => new Promise<Response>(() => {})
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : listOf([OVEN]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+
+    if (submit === 'Save') {
+      const { user, form, save } = await startEditing()
+      await user.type(form.getByLabelText('Name'), ' 2')
+      await save()
+    } else {
+      await addItem(VALID)
+    }
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: submit })[0]).toBeDisabled(),
+    )
+  })
+})
