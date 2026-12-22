@@ -88,6 +88,7 @@ Safe text pairings:
 | lilac-deep on bg | 5.4 |
 | lilac-deep on surface | 5.9 |
 | terracotta on bg | 4.6 |
+| terracotta on surface (secondary buttons in admin rows) | 5.1 |
 | terracotta-deep on bg | 7.2 |
 | ink on lilac (button) | 7.1 |
 | ink on lilac-hover (button hover) | 5.8 |
