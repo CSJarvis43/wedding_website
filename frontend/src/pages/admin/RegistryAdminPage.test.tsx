@@ -851,3 +851,59 @@ describe('keyboard focus', () => {
     )
   })
 })
+
+describe('an edit while the list changes underneath', () => {
+  // Another admin changes the oven's price and quantity; reordering refetches the list.
+  async function editThenRefetch() {
+    let current = [OVEN, item(4, 'Bath towels')]
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': () => {
+        current = [
+          current[1],
+          { ...current[0], price_cents: 40000, desired: 6 },
+        ]
+        return new Response(null, { status: 204 })
+      },
+      '/api/admin/registry/items/3': () => Response.json(current[1]),
+    })
+    renderRoute('/admin/registry')
+    const editing = await startEditing()
+    await editing.user.click(
+      screen.getByRole('button', { name: 'Move Bath towels up' }),
+    )
+    await waitFor(async () =>
+      expect((await rows())[0]).toHaveTextContent('Bath towels'),
+    )
+    return { ...editing, fetchMock }
+  }
+
+  const patches = (fetchMock: Fetch) =>
+    writes(fetchMock).filter(([method]) => method === 'PATCH')
+
+  it("sends only what this admin changed, not the other's old values", async () => {
+    const { user, form, save, fetchMock } = await editThenRefetch()
+
+    await user.clear(form.getByLabelText('Name'))
+    await user.type(form.getByLabelText('Name'), 'Stand mixer')
+    await save()
+
+    await waitFor(() =>
+      expect(patches(fetchMock)).toEqual([
+        ['PATCH', '/api/admin/registry/items/3', { name: 'Stand mixer' }],
+      ]),
+    )
+  })
+
+  it('sends nothing when this admin changed nothing', async () => {
+    const { save, fetchMock } = await editThenRefetch()
+
+    await save()
+
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull(),
+    )
+    expect(patches(fetchMock)).toEqual([])
+  })
+})

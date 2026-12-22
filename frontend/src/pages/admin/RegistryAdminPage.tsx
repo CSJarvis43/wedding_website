@@ -185,8 +185,9 @@ export function RegistryAdminPage() {
       return refresh()
     },
   })
-  // One item is edited at a time.
-  const [editingId, setEditingId] = useState<number | null>(null)
+  // One item is edited at a time. This is the item as it was when its form opened: a save
+  // sends what differs from it, so a refetch can't turn another admin's change into ours.
+  const [editing, setEditing] = useState<AdminItem | null>(null)
   const reorder = useMutation({
     mutationFn: ({ ids }: Reorder) => saveOrder(ids),
     onSuccess: refresh,
@@ -208,7 +209,7 @@ export function RegistryAdminPage() {
     }) => updateItem(id, changes),
     onSuccess: async (_, { id }) => {
       await refresh()
-      setEditingId((current) => (current === id ? null : current))
+      setEditing((current) => (current?.id === id ? null : current))
       focusOn(`edit-${id}`)
     },
     // A 404 means the list on screen is out of date.
@@ -234,9 +235,9 @@ export function RegistryAdminPage() {
       reorder.error,
   )
 
-  function edit(id: number | null) {
+  function edit(item: AdminItem | null) {
     update.reset()
-    setEditingId(id)
+    setEditing(item)
   }
 
   function closeEdit(id: number) {
@@ -244,10 +245,10 @@ export function RegistryAdminPage() {
     focusOn(`edit-${id}`)
   }
 
-  function save(item: AdminItem, input: ItemInput) {
-    const changes = changesTo(item, input)
-    if (Object.keys(changes).length === 0) closeEdit(item.id)
-    else update.mutate({ id: item.id, changes })
+  function save(opened: AdminItem, input: ItemInput) {
+    const changes = changesTo(opened, input)
+    if (Object.keys(changes).length === 0) closeEdit(opened.id)
+    else update.mutate({ id: opened.id, changes })
   }
   const logout = useLogout()
   const items = registry.data?.items
@@ -319,7 +320,7 @@ export function RegistryAdminPage() {
         {items && items.length > 0 && (
           <ul aria-label="Registry items" className="border-t border-line">
             {items.map((item, index) =>
-              item.id === editingId ? (
+              item.id === editing?.id ? (
                 <li key={item.id} className={ROW}>
                   <h3 id={`edit-item-${item.id}`} className="text-2xl">
                     Edit {item.name}
@@ -327,13 +328,13 @@ export function RegistryAdminPage() {
                   <div className="mt-4">
                     <AdminItemForm
                       labelledBy={`edit-item-${item.id}`}
-                      initial={item}
+                      initial={editing}
                       submitLabel="Save"
                       pending={update.isPending}
                       error={
                         update.variables?.id === item.id ? update.error : null
                       }
-                      onSubmit={(input) => save(item, input)}
+                      onSubmit={(input) => save(editing, input)}
                       onCancel={() => closeEdit(item.id)}
                     />
                   </div>
@@ -346,7 +347,7 @@ export function RegistryAdminPage() {
                   last={index === items.length - 1}
                   moving={reorder.isPending}
                   onMove={(step) => move(index, step)}
-                  onEdit={() => edit(item.id)}
+                  onEdit={() => edit(item)}
                   saving={update.isPending}
                   onRemove={() => remove.mutate(item.id)}
                   onCancelRemove={() => {
