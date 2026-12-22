@@ -2226,3 +2226,69 @@ describe('an old failure to remove a mark', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+describe('a mark saved when the list cannot be fetched again', () => {
+  const MARKS = '/api/admin/registry/items/3/marks'
+  const before = item(3, 'Dutch oven', { desired: 1 })
+  const after = {
+    ...before,
+    claimed: 1,
+    admin_marks: [{ id: 100, quantity: 1, created_at: '2027-03-01T18:00:00Z' }],
+  }
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const saved = () => soon().then(() => Response.json(after, { status: 201 }))
+  const failed = () => new Response(null, { status: 500 })
+
+  async function markOven(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await found('Mark covered: Dutch oven'))
+    await user.click(named('Mark covered'))
+  }
+
+  it('shows the mark from the answer', async () => {
+    let lists = 0
+    const { user } = stubRegistry([before], {
+      '/api/admin/registry/items': () =>
+        lists++ === 0 ? listOf([before]) : failed(),
+      [MARKS]: saved,
+    })
+
+    await markOven(user)
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    expect(screen.getByText('1 of 1 claimed')).toBeInTheDocument()
+  })
+
+  it('keeps it when an older fetch was still on its way', async () => {
+    let lists = 0
+    const { user } = stubRegistry([before], {
+      // The first load, a fetch that never answers, and then failures.
+      '/api/admin/registry/items': () => {
+        lists += 1
+        if (lists === 1) return listOf([before])
+        return lists === 2 ? new Promise<Response>(() => {}) : failed()
+      },
+      [MARKS]: saved,
+    })
+    await user.click(await found('Mark covered: Dutch oven'))
+    refetch()
+
+    await user.click(named('Mark covered'))
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+  })
+
+  it('holds the step still while the list is fetched', async () => {
+    let lists = 0
+    const { user } = stubRegistry([before], {
+      '/api/admin/registry/items': () =>
+        lists++ === 0 ? listOf([before]) : new Promise<Response>(() => {}),
+      [MARKS]: saved,
+    })
+
+    await markOven(user)
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    expect(screen.getByText('Mark Dutch oven as covered?')).toBeInTheDocument()
+    expect(screen.queryByText(/already covered/)).toBeNull()
+  })
+})

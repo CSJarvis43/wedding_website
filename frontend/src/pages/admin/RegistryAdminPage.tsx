@@ -16,6 +16,7 @@ import { TextButton } from '@/components/ui/text-link'
 import { ApiError } from '@/lib/api'
 import {
   type AdminItem,
+  type AdminRegistry,
   changesTo,
   createItem,
   deleteItem,
@@ -264,6 +265,21 @@ export function RegistryAdminPage() {
     queryFn: getAdminItems,
   })
   const refresh = useRefreshRegistry()
+  const queryClient = useQueryClient()
+  // Puts a saved item in the list at once, so it shows even if fetching the list fails.
+  // The refetch that follows cancels any fetch already on its way, which keeps this write.
+  function showSaved(saved: AdminItem) {
+    queryClient.setQueryData<AdminRegistry>(
+      REGISTRY_ADMIN_KEY,
+      (list) =>
+        list && {
+          ...list,
+          items: list.items.map((item) =>
+            item.id === saved.id ? saved : item,
+          ),
+        },
+    )
+  }
   // Bumped after each add, which remounts the form empty.
   const [added, setAdded] = useState(0)
   const create = useMutation({
@@ -340,6 +356,7 @@ export function RegistryAdminPage() {
     mutationFn: ({ id, quantity }: MarkRequest) => markCovered(id, quantity),
     onSuccess: async (saved, { id }) => {
       clearStale()
+      showSaved(saved)
       await refresh()
       setStep((current) =>
         current?.id === id && current.step === 'mark' ? null : current,
