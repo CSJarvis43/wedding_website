@@ -11,14 +11,17 @@ import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
 import { ApiError, apiPost } from '@/lib/api'
 import {
-  isSignedOut,
   isUnauthorized,
   refreshClaims,
   resetHousehold,
   useMyClaims,
 } from '@/lib/household'
 import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
-import { HOUSEHOLD_ME_KEY, useHousehold } from '@/lib/useHousehold'
+import {
+  HOUSEHOLD_ME_KEY,
+  useHousehold,
+  useSignedOut,
+} from '@/lib/useHousehold'
 
 import { NameLookupForm } from './NameLookupForm'
 import { StepTitle } from './StepTitle'
@@ -95,7 +98,7 @@ export function ClaimDialog({
 }) {
   const queryClient = useQueryClient()
   const me = useHousehold()
-  const signedOut = isSignedOut(me)
+  const signedOut = useSignedOut(me)
   const claims = useMyClaims(me.data !== undefined && !signedOut)
   const [lastLeft, setLastLeft] = useState(item.desired - item.claimed)
   const [picked, setQuantity] = useState(1)
@@ -136,12 +139,9 @@ export function ClaimDialog({
   const error =
     outcome?.error && outcome.error !== dismissed ? outcome.error : null
 
-  // While "Try again" is out, /me has neither data nor error, which would read as signed out.
-  const [retrying, setRetrying] = useState(false)
-
   // Once shown, the name lookup stays until /me says who this is: a refetch, or one that fails
   // some other way, must not take away what has been typed.
-  const needsLookup = isUnauthorized(error) || (signedOut && !retrying)
+  const needsLookup = isUnauthorized(error) || signedOut
   const [lookingUp, setLookingUp] = useState(false)
   if (needsLookup && !lookingUp) setLookingUp(true)
   if (!needsLookup && lookingUp && me.isSuccess) setLookingUp(false)
@@ -250,7 +250,7 @@ export function ClaimDialog({
     )
   }
 
-  if (retrying || me.isError) {
+  if (me.isError) {
     return (
       <>
         <StepTitle key="failed">{item.name}</StepTitle>
@@ -258,12 +258,7 @@ export function ClaimDialog({
         <Button
           variant="secondary"
           className="self-start"
-          disabled={retrying}
-          focusableWhenDisabled
-          onClick={() => {
-            setRetrying(true)
-            void me.refetch().finally(() => setRetrying(false))
-          }}
+          onClick={() => void me.refetch()}
         >
           Try again
         </Button>

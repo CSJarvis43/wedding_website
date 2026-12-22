@@ -9,19 +9,14 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
-import {
-  isSignedOut,
-  isUnauthorized,
-  resetHousehold,
-  useMyClaims,
-} from '@/lib/household'
+import { isUnauthorized, resetHousehold, useMyClaims } from '@/lib/household'
 import {
   fetchRegistryPage,
   REGISTRY_ITEMS_KEY,
   type Claim,
   type RegistryItem,
 } from '@/lib/registry'
-import { useHousehold } from '@/lib/useHousehold'
+import { useHousehold, useSignedOut } from '@/lib/useHousehold'
 
 // What the dialog is about. These are snapshots, kept until the next opening, since a refetch
 // can change or drop the card.
@@ -63,7 +58,7 @@ export function RegistryPage() {
   })
 
   const me = useHousehold()
-  const signedOut = isSignedOut(me)
+  const signedOut = useSignedOut(me)
   const household = signedOut ? undefined : me.data
   const claims = useMyClaims(household !== undefined)
   const myClaims = household && claims.isSuccess ? claims.data : undefined

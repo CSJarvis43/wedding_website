@@ -1106,3 +1106,45 @@ describe('"Not you?" on the confirm step', () => {
     expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
+
+describe('a /me that failed some other way before the dialog opened', () => {
+  it('shows loading, then the error step, never the name lookup', async () => {
+    const server = fakeRegistry()
+    server.state.me = () => answer(500)
+    renderRegistry()
+    await screen.findByRole('button', { name: "I'll get this" })
+    await waitFor(() => expect(server.reads('/me')).toBe(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    const me = held()
+    server.state.me = me.reply
+
+    const { user, dialog } = await openClaim()
+
+    expect(await dialog.findByText('Loading…')).toBeInTheDocument()
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
+    await act(async () => me.release(answer(500)))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    )
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
+
+    server.state.me = null
+    await user.click(dialog.getByRole('button', { name: 'Try again' }))
+    expect(await confirm(dialog)).toBeInTheDocument()
+  })
+
+  it('still shows the lookup at once to a guest known to be signed out', async () => {
+    const server = fakeRegistry()
+    server.state.me = () => answer(401)
+    renderRegistry()
+    await screen.findByRole('button', { name: "I'll get this" })
+    await waitFor(() => expect(server.reads('/me')).toBe(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    server.state.me = () => new Promise<Response>(() => {})
+
+    const { dialog } = await openClaim()
+
+    expect(dialog.getByRole('textbox', { name: 'First name' })).toBeVisible()
+    expect(dialog.queryByText('Loading…')).not.toBeInTheDocument()
+  })
+})
