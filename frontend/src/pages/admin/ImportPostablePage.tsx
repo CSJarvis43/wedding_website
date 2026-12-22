@@ -63,7 +63,8 @@ const FIELD_LABELS: Record<string, string> = {
   phone: 'Phone',
 }
 
-const labelClass = 'text-xs font-medium tracking-caps text-sage-deep uppercase'
+const labelClass =
+  'font-body text-xs font-medium tracking-caps text-sage-deep uppercase'
 
 function Errors({ errors, wont }: { errors: FieldError[]; wont: string }) {
   return (
