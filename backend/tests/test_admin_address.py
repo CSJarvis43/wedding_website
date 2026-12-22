@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from wedding.auth import hash_password, login_limiter
 from wedding.main import app
-from wedding.models import AdminUser, Household
+from wedding.models import AdminUser, AuditLog, Household
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
@@ -290,3 +290,36 @@ def test_guest_and_admin_reject_the_same_addresses(client, admin, engine, change
             "zip": "12345",
         }
         assert row.address_submitted_at == EARLIER_ADDRESS["address_submitted_at"]
+
+
+# Audit and caching
+
+
+def test_saving_is_logged_as_the_admin_with_the_old_and_new_address(client, admin, engine):
+    doe = add_household(engine, "The Doe Family", "fake-token-000000000001", **EARLIER_ADDRESS)
+    login(client)
+
+    put_address(client, doe.id)
+
+    with Session(engine) as session:
+        entry = session.exec(
+            select(AuditLog).where(AuditLog.table_name == "household", AuditLog.action == "update")
+        ).one()
+    assert entry.actor == f"admin:{admin.id}"
+    assert entry.household_id == doe.id
+    assert entry.changes["address_line1"] == ["789 Example Rd", "123 Example St"]
+
+
+def test_no_response_to_an_address_save_may_be_cached(client, admin, household):
+    unauthorized = put_address(client, household.id)
+    login(client)
+    responses = {
+        204: put_address(client, household.id),
+        401: unauthorized,
+        404: put_address(client, 999999),
+        422: put_address(client, household.id, {**ADDRESS, "zip": "8051"}),
+    }
+
+    for status_code, response in responses.items():
+        assert response.status_code == status_code
+        assert response.headers["cache-control"] == "no-store"
