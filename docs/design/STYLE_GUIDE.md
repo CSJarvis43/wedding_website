@@ -200,6 +200,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 - Field: white fill, 1px `--color-field-border`, square corners, 52px tall, 16px text (16px stops iOS from zooming).
 - The invitation-code lookup sits in an apricot-wash panel with its label in terracotta-deep.
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
+- Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
 - Errors: text in `--color-ink` with a 2px `--color-fig` left marker and an icon, linked with `aria-describedby`. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
 
 ### Photos
