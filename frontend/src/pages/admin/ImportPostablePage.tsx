@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { textLinkClass } from '@/components/ui/text-link'
+import { TextLink } from '@/components/ui/text-link'
 import { apiGet, apiPost, apiUpload } from '@/lib/api'
 import {
   duplicateHouseholds,
@@ -616,9 +616,7 @@ export function ImportPostablePage() {
         <div className="mt-10 border-y border-line py-4" role="status">
           <p className="text-ink">{resultText(confirm.data)}</p>
           <p className="mt-2">
-            <Link to="/admin" className={textLinkClass}>
-              Back to households
-            </Link>
+            <TextLink to="/admin">Back to households</TextLink>
           </p>
         </div>
       )}

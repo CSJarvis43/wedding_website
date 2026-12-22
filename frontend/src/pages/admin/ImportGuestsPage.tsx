@@ -7,7 +7,7 @@ import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { textLinkClass } from '@/components/ui/text-link'
+import { TextLink, textLinkClass } from '@/components/ui/text-link'
 import { apiPost, apiUpload } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
@@ -352,9 +352,7 @@ export function ImportGuestsPage() {
             and {plural(confirm.data.guests_created, 'guest', 'guests')}.
           </p>
           <p className="mt-2">
-            <Link to="/admin" className={textLinkClass}>
-              Back to households
-            </Link>
+            <TextLink to="/admin">Back to households</TextLink>
           </p>
         </div>
       )}
