@@ -197,3 +197,163 @@ describe('claiming a gift', () => {
     expect(await confirm(dialog)).toBeInTheDocument()
   })
 })
+
+const ADMIN =
+  "You're signed in to the admin dashboard. Use Mark covered there instead."
+const ENDED =
+  'Your sign-in ended, so nothing was claimed. Open your personal link to continue.'
+
+const noClaimButton = (dialog: ReturnType<typeof within>) =>
+  expect(
+    dialog.queryByRole('button', { name: "Yes, I'll get this" }),
+  ).not.toBeInTheDocument()
+
+describe('a refused claim', () => {
+  it('lowers the picker to the number left and keeps claiming possible', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1, { desired: 3 })] })
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await dialog.findByRole('button', { name: 'One more' }))
+    server.state.post = () => answer(409, 'Only 1 left')
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Only 1 left')
+    expect(dialog.queryByText('How many?')).not.toBeInTheDocument()
+
+    server.state.post = null
+    await user.click(await confirm(dialog))
+
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(server.sent().map(([, , body]) => body.quantity)).toEqual([2, 1])
+  })
+
+  it('clamps the quantity when fewer are left than were picked', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1, { desired: 5 })] })
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    const more = await dialog.findByRole('button', { name: 'One more' })
+    await user.click(more)
+    await user.click(more)
+    server.state.post = () => answer(409, 'Only 2 left')
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByText('2 still needed')).toBeInTheDocument()
+    expect(dialog.getByText('2')).toHaveAttribute('aria-live', 'polite')
+  })
+
+  it('takes the claim button away when none are left', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => answer(409, 'Only 0 left')
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Someone else got there first. This gift is covered.',
+    )
+    noClaimButton(dialog)
+    await waitFor(() =>
+      expect(dialog.getByRole('heading', { name: 'Gift 1' })).toHaveFocus(),
+    )
+    await user.click(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('says so when the gift is gone', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => answer(404, 'Item not found')
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'This gift is no longer on the registry.',
+    )
+    noClaimButton(dialog)
+  })
+
+  it('refreshes claims and gifts after a server error, and allows a retry', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    const claimsRead = server.reads('/claims')
+    const itemsRead = server.reads('/items')
+    server.state.post = () => answer(500)
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    )
+    expect(server.reads('/claims')).toBeGreaterThan(claimsRead)
+    expect(server.reads('/items')).toBeGreaterThan(itemsRead)
+    expect(await confirm(dialog)).toBeInTheDocument()
+  })
+
+  it('explains an admin session that started mid-dialog, on the page too', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => {
+      server.state.hidden = true
+      return answer(403, ADMIN)
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByText(ADMIN)).toBeInTheDocument()
+    noClaimButton(dialog)
+    expect(screen.getByText(/so claims are hidden here/)).toBeInTheDocument()
+  })
+
+  it('tells an admin browser at once, keeping the claim button on the card', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1, { desired: 3 })] })
+    server.state.hidden = true
+    renderRegistry()
+    await screen.findByText(/so claims are hidden here/)
+
+    const { dialog } = await openClaim()
+
+    expect(await dialog.findByText(ADMIN)).toBeInTheDocument()
+    expect(dialog.queryByText('How many?')).not.toBeInTheDocument()
+    noClaimButton(dialog)
+    expect(server.sent()).toEqual([])
+  })
+
+  it('says the sign-in ended on a 401, also while asking who is there again', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => {
+      // /me never answers, so it stays in the middle of asking.
+      server.state.me = () => new Promise<Response>(() => {})
+      return answer(401)
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByText(ENDED)).toBeInTheDocument()
+    noClaimButton(dialog)
+  })
+
+  it('says the sign-in ended when it was gone by the time the dialog asked', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    await screen.findByRole('button', { name: "I'll get this" })
+    server.state.me = () => answer(401)
+
+    const { dialog } = await openClaim()
+
+    expect(await dialog.findByText(ENDED)).toBeInTheDocument()
+    noClaimButton(dialog)
+    expect(server.sent()).toEqual([])
+  })
+})

@@ -1,15 +1,32 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Minus, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
-import { refreshClaims } from '@/lib/household'
+import { ApiError } from '@/lib/api'
+import {
+  isSignedOut,
+  isUnauthorized,
+  refreshClaims,
+  resetHousehold,
+  useMyClaims,
+} from '@/lib/household'
 import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
 import { useHousehold } from '@/lib/useHousehold'
 
 import { StepTitle } from './StepTitle'
+
+const hasStatus = (error: unknown, status: number) =>
+  error instanceof ApiError && error.status === status
+
+// The number in a 409's "Only N left", or null for anything else.
+function onlyLeft(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const found = /^Only (\d+) left$/.exec(error.detail ?? '')
+  return found ? Number(found[1]) : null
+}
 
 const stepperClass =
   'border-field-border bg-surface text-ink hover:border-field-border hover:bg-lilac-wash hover:text-ink'
@@ -70,13 +87,28 @@ export function ClaimDialog({
 }) {
   const queryClient = useQueryClient()
   const me = useHousehold()
-  const left = item.desired - item.claimed
-  const [quantity, setQuantity] = useState(1)
+  const signedOut = isSignedOut(me)
+  const claims = useMyClaims(me.data !== undefined && !signedOut)
+  const [left, setLeft] = useState(item.desired - item.claimed)
+  const [picked, setQuantity] = useState(1)
+  // A refused claim can lower what's left below what was picked.
+  const quantity = Math.min(picked, left)
   const claim = useMutation({
     mutationKey: ['claim', item.id],
     mutationFn: (count: number) => claimItem(item.id, count),
     // Awaited, so the page is up to date before the thank-you appears.
     onSuccess: () => refreshClaims(queryClient),
+    onError: async (error) => {
+      // Not awaited: the message shouldn't wait for /me to be asked again.
+      if (isUnauthorized(error)) {
+        void resetHousehold(queryClient)
+        return
+      }
+      // Any other failure may still have saved the claim, if only the answer was lost.
+      await refreshClaims(queryClient)
+      const short = onlyLeft(error)
+      if (short !== null) setLeft(short)
+    },
   })
 
   const back = <TextButton onClick={onClose}>Back to the registry</TextButton>
@@ -102,6 +134,29 @@ export function ClaimDialog({
     )
   }
 
+  // A step that can only be closed.
+  const deadEnd = (step: string, message: ReactNode) => (
+    <>
+      <StepTitle key={step}>{item.name}</StepTitle>
+      {message}
+      <TextButton className="self-start" onClick={onClose}>
+        Back to the registry
+      </TextButton>
+    </>
+  )
+  const problem = (message: string) => (
+    <ErrorNote role="alert">{message}</ErrorNote>
+  )
+
+  if (isUnauthorized(claim.error) || signedOut) {
+    return deadEnd(
+      'ended',
+      problem(
+        'Your sign-in ended, so nothing was claimed. Open your personal link to continue.',
+      ),
+    )
+  }
+
   if (me.isError) {
     return (
       <>
@@ -123,6 +178,30 @@ export function ClaimDialog({
     )
   }
 
+  if (claims.data?.hidden_for_admin || hasStatus(claim.error, 403)) {
+    return deadEnd(
+      'admin',
+      <p>
+        You&apos;re signed in to the admin dashboard. Use Mark covered there
+        instead.
+      </p>,
+    )
+  }
+
+  if (hasStatus(claim.error, 404)) {
+    return deadEnd(
+      'not-found',
+      problem('This gift is no longer on the registry.'),
+    )
+  }
+
+  if (left === 0) {
+    return deadEnd(
+      'gone',
+      problem('Someone else got there first. This gift is covered.'),
+    )
+  }
+
   return (
     <>
       <StepTitle key="confirm">{item.name}</StepTitle>
@@ -134,6 +213,13 @@ export function ClaimDialog({
         The couple will see it&apos;s covered, but not who it&apos;s from, until
         the wedding day.
       </p>
+      {claim.isError ? (
+        <ErrorNote role="alert">
+          {onlyLeft(claim.error) === null
+            ? 'Something went wrong. Try again.'
+            : `Only ${left} left`}
+        </ErrorNote>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Button onClick={() => claim.mutate(quantity)}>
           Yes, I&apos;ll get this
