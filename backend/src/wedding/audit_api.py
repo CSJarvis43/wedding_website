@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import tuple_
 from sqlmodel import Session, SQLModel, col, select
 
@@ -184,16 +184,20 @@ def household_history(
     table: Table | None = None,
     action: AuditAction | None = None,
     actor: Actor | None = None,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
     before: Annotated[int | None, Query(ge=1, le=MAX_ROW_ID)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> History:
     """A page of the household's audit rows, newest first.
 
-    One save's rows share `occurred_at` (the transaction's time), so `id` breaks the tie. `before`
-    is the id of the last row already shown: paging by position would repeat rows whenever a save
-    landed between two requests.
+    One save's rows share `occurred_at` (the transaction's time), so `id` breaks the tie.
+    `since` is included and `until` isn't. `before` is the id of the last row already shown:
+    paging by position would repeat rows whenever a save landed between two requests.
     """
     _require_household(session, household_id)
+    if since is not None and until is not None and since >= until:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "since must be before until")
     reveal_at = get_settings().registry_reveal_at
     revealed = registry.claims_revealed(now, reveal_at)
     visible = _visible(household_id, revealed)
@@ -207,6 +211,10 @@ def household_history(
         conditions.append(col(AuditLog.actor) == actor.value)
     elif actor is not None:
         conditions.append(col(AuditLog.actor).startswith(f"{actor.value}:"))
+    if since is not None:
+        conditions.append(col(AuditLog.occurred_at) >= since)
+    if until is not None:
+        conditions.append(col(AuditLog.occurred_at) < until)
     if before is not None:
         # Looked up as the page is, so the id of a hidden row is as unknown as any other.
         shown_at = session.exec(

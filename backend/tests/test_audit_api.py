@@ -555,3 +555,55 @@ def test_unknown_filter_values_are_rejected(signed_in, engine, params):
     response = signed_in.get(history(add_household(engine)), params=params)
 
     assert response.status_code == 422
+
+
+# Dates
+
+
+def test_history_can_be_limited_to_a_date_range(signed_in, engine):
+    household_id = add_household(engine)
+    for row_id, seconds in [(4001, -1), (4002, 0), (4003, 3600), (4004, 7200)]:
+        add_log_row(engine, household_id, id=row_id, occurred_at=LATER + timedelta(seconds=seconds))
+
+    # LATER is 12:00 UTC: 07:00 at -05:00, and 14:00 is 19:30 at +05:30. `since` is included
+    # and `until` is not.
+    found = page(
+        signed_in,
+        household_id,
+        since="2090-01-01T07:00:00-05:00",
+        until="2090-01-01T19:30:00+05:30",
+    )
+
+    assert found == ([4003, 4002], None)
+    assert page(signed_in, household_id, since="2090-01-01T14:00:00Z")[0] == [4004]
+    assert page(signed_in, household_id, until="2090-01-01T12:00:00Z")[0][0] == 4001
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"since": "2090-01-01T00:00:00"},
+        {"until": "2090-01-01"},
+        {"since": "yesterday"},
+        {"since": "2090-01-02T00:00:00Z", "until": "2090-01-01T00:00:00Z"},
+        {"since": "2090-01-01T00:00:00Z", "until": "2089-12-31T19:00:00-05:00"},
+    ],
+)
+def test_bad_date_ranges_are_rejected(signed_in, engine, params):
+    response = signed_in.get(history(add_household(engine)), params=params)
+
+    assert response.status_code == 422
+
+
+def test_the_widest_dates_are_accepted(signed_in, engine):
+    # An offset can put these outside years 1 to 9999 in UTC, which must not be a 500.
+    household_id = add_household(engine)
+
+    found = entries(
+        signed_in,
+        household_id,
+        since="0001-01-01T00:00:00+14:00",
+        until="9999-12-31T23:59:59-14:00",
+    )
+
+    assert len(found) == 1
