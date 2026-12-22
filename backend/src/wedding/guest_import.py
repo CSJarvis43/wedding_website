@@ -133,6 +133,7 @@ def plan_import(session: Session, rows: list[GuestRow], *, lock: bool = False) -
 
     existing = _existing_households(session, list(groups), lock=lock)
     known_guests = _existing_guests(session, [h.id for h in existing.values()])
+    _flag_removed(session, groups, existing, known_guests, flagged)
 
     households: list[PlannedHousehold] = []
     valid_rows: list[GuestRow] = []
@@ -294,14 +295,52 @@ def _existing_households(
     return found
 
 
-def _existing_guests(session: Session, household_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
-    """Cleaned (first, last) names of non-removed guests, by household."""
+def _flag_removed(
+    session: Session,
+    groups: dict[str, _Group],
+    existing: dict[str, Household],
+    known_guests: dict[int, set[tuple[str, str]]],
+    flagged: dict[int, str],
+) -> None:
+    """Flag and drop the rows of removed households and guests, so a re-import can't add them
+    again. An active household or guest with the same name wins over a removed one.
+    """
+    removed_households = {
+        clean_name(name)
+        for name in session.exec(
+            select(Household.display_name).where(col(Household.deleted_at).is_not(None))
+        )
+    }
+    removed_guests = _existing_guests(session, [h.id for h in existing.values()], removed=True)
+    for key, group in groups.items():
+        match = existing.get(key)
+        if match is None:
+            if key in removed_households:
+                for r in group.rows:
+                    flagged[r.row] = "This household was removed. Restore it to import this row."
+                group.rows = []
+            continue
+        gone = removed_guests.get(match.id, set()) - known_guests.get(match.id, set())
+        kept = []
+        for r in group.rows:
+            if (clean_name(r.first_name), clean_name(r.last_name)) in gone:
+                flagged[r.row] = "This guest was removed. Restore them to import this row."
+            else:
+                kept.append(r)
+        group.rows = kept
+
+
+def _existing_guests(
+    session: Session, household_ids: list[int], *, removed: bool = False
+) -> dict[int, set[tuple[str, str]]]:
+    """Cleaned (first, last) names of active (or removed) guests, by household."""
     if not household_ids:
         return {}
+    deleted = col(Guest.deleted_at)
     guests = session.exec(
-        select(Guest).where(
-            col(Guest.household_id).in_(household_ids), col(Guest.deleted_at).is_(None)
-        )
+        select(Guest)
+        .where(col(Guest.household_id).in_(household_ids))
+        .where(deleted.is_not(None) if removed else deleted.is_(None))
     )
     found: dict[int, set[tuple[str, str]]] = {}
     for guest in guests:
