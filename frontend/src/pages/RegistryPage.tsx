@@ -1,17 +1,26 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 
 import { RegistryItemCard } from '@/components/registry/RegistryItemCard'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
+import { Note } from '@/components/ui/note'
+import {
+  isSignedOut,
+  isUnauthorized,
+  resetHousehold,
+  useMyClaims,
+} from '@/lib/household'
 import {
   fetchRegistryPage,
   REGISTRY_ITEMS_KEY,
   type RegistryItem,
 } from '@/lib/registry'
+import { useHousehold } from '@/lib/useHousehold'
 
-// The public registry: open to everyone, signed in or not. Ten items at a time, more as the
+// The public registry: open to everyone, signed in or not. A signed-in household also sees
+// what it has claimed. Ten items at a time, more as the
 // guest scrolls, with a "Show more" button for keyboards and browsers without scroll watching.
 // The guest layout provides <main>.
 export function RegistryPage() {
@@ -30,6 +39,34 @@ export function RegistryPage() {
     initialPageParam: 0,
     getNextPageParam: (last) => last.next_offset ?? undefined,
   })
+
+  const me = useHousehold()
+  const signedOut = isSignedOut(me)
+  const household = signedOut ? undefined : me.data
+  const claims = useMyClaims(household !== undefined)
+  const myClaims = household && claims.isSuccess ? claims.data : undefined
+
+  // The sign-in ended between /me and the claims. Once only, so a disagreement can't loop.
+  const queryClient = useQueryClient()
+  const claimsUnauthorized = isUnauthorized(claims.error)
+  const resetDone = useRef(false)
+  useEffect(() => {
+    if (!claimsUnauthorized || resetDone.current) return
+    resetDone.current = true
+    void resetHousehold(queryClient)
+  }, [claimsUnauthorized, queryClient])
+
+  // How many of each item the household has claimed.
+  const mine = useMemo(() => {
+    const totals = new Map<number, number>()
+    for (const claim of myClaims?.claims ?? []) {
+      totals.set(
+        claim.item_id,
+        (totals.get(claim.item_id) ?? 0) + claim.quantity,
+      )
+    }
+    return totals
+  }, [myClaims])
 
   // Offset paging can repeat an item if the list changes mid-scroll, so keep the first of each.
   const items = useMemo(() => {
@@ -92,9 +129,31 @@ export function RegistryPage() {
   } else {
     body = (
       <>
+        {signedOut ? (
+          <Note>To claim a gift, open the personal link we sent you.</Note>
+        ) : myClaims?.hidden_for_admin ? (
+          <Note>
+            You&apos;re signed in to the admin dashboard, so claims are hidden
+            here.
+          </Note>
+        ) : null}
+        {household && claims.isError && !claimsUnauthorized ? (
+          <div className="flex flex-col items-start gap-6">
+            <ErrorNote role="alert">
+              Couldn&apos;t load your claims. Try again.
+            </ErrorNote>
+            <Button variant="secondary" onClick={() => void claims.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
         <div className="grid gap-6 md:grid-cols-2">
           {items.map((item) => (
-            <RegistryItemCard key={item.id} item={item} />
+            <RegistryItemCard
+              key={item.id}
+              item={item}
+              mine={mine.get(item.id)}
+            />
           ))}
         </div>
         {hasNextPage ? (

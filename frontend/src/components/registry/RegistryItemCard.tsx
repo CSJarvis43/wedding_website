@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { Check, Gift } from 'lucide-react'
 import { useState } from 'react'
 
@@ -6,8 +7,14 @@ import { TextLink } from '@/components/ui/text-link'
 import { formatPrice, type RegistryItem } from '@/lib/registry'
 
 // One gift on the public registry: a white card with a hairline, and the whole picture in a
-// 4:3 box.
-export function RegistryItemCard({ item }: { item: RegistryItem }) {
+// 4:3 box. `mine` is how many of it the signed-in household has claimed.
+export function RegistryItemCard({
+  item,
+  mine = 0,
+}: {
+  item: RegistryItem
+  mine?: number
+}) {
   const [imageFailed, setImageFailed] = useState(false)
   const left = Math.max(0, item.desired - item.claimed)
   const showImage = item.image_url !== null && !imageFailed
@@ -66,10 +73,15 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
             No picture
           </div>
         )}
-        {left === 0 && (
-          <p className="absolute bottom-0 left-0 inline-flex items-center gap-2 bg-sage-wash px-3 py-2 text-xs font-medium tracking-caps text-ink uppercase">
+        {(mine > 0 || left === 0) && (
+          <p
+            className={cn(
+              'absolute bottom-0 left-0 inline-flex items-center gap-2 px-3 py-2 text-xs font-medium tracking-caps text-ink uppercase',
+              mine > 0 ? 'bg-lilac' : 'bg-sage-wash',
+            )}
+          >
             <Check aria-hidden="true" className="size-4" />
-            Purchased
+            {mine > 0 ? `Yours (${mine})` : 'Purchased'}
           </p>
         )}
       </div>
