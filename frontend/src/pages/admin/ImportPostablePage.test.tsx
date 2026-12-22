@@ -1204,3 +1204,22 @@ describe('ImportPostablePage: rows that would change nothing', () => {
     ).toEqual([2])
   })
 })
+
+describe('ImportPostablePage: back link', () => {
+  it('sits above the title, inside the page', async () => {
+    stubFetch({ '/api/admin/me': me })
+    renderRoute('/admin/import/postable')
+
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Import Postable addresses',
+    })
+    const back = within(screen.getByRole('main')).getByRole('link', {
+      name: 'Households',
+    })
+    expect(back).toHaveAttribute('href', '/admin')
+    expect(back.compareDocumentPosition(title)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+})

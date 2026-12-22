@@ -1,17 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TextLink } from '@/components/ui/text-link'
 import { ApiError, apiGet } from '@/lib/api'
 import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { BackLink } from './BackLink'
 
 type HouseholdDetail = {
   id: number
@@ -35,9 +37,6 @@ type HouseholdDetail = {
   address_submitted_at: string | null
   links: Record<string, string>
 }
-
-const CONTACT_LINK =
-  'inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
 
 const COPY_FAILED = "Couldn't copy. Select the link and copy it."
 
@@ -74,13 +73,13 @@ function CopyableLink({
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
-      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+      <div className="mt-2 flex flex-col items-start gap-3">
         <Input
           ref={input}
           id={id}
           readOnly
           value={link}
-          className="h-11 flex-1"
+          className="h-11"
           onFocus={(event) => event.currentTarget.select()}
         />
         <Button
@@ -126,12 +125,7 @@ export function HouseholdPage() {
 
   return (
     <AdminLayout nav>
-      <Link
-        to="/admin"
-        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
-      >
-        Households
-      </Link>
+      <BackLink />
 
       {notFound && <NotFound />}
       {!notFound && household.isPending && (
@@ -147,95 +141,100 @@ export function HouseholdPage() {
         <>
           <SectionHeading
             level={1}
-            className="mt-4 [&_h1]:text-[34px] md:[&_h1]:text-5xl"
+            className="mt-2 break-words [&_h1]:text-[34px] md:[&_h1]:text-5xl"
           >
             {data.display_name}
           </SectionHeading>
 
-          <section aria-labelledby="guests-heading" className="mt-8">
-            <h2 id="guests-heading" className="text-2xl">
-              Guests
-            </h2>
-            <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
-              {data.guests.map((guest, index) => (
-                <li key={index} className="px-4 py-3 text-ink">
-                  <span>
-                    {guest.first_name} {guest.last_name}
-                  </span>
-                  {guest.nickname && (
-                    <span className="text-ink-muted">
-                      {' '}
-                      (&ldquo;{guest.nickname}&rdquo;)
+          <div className="mt-8 grid gap-8 md:grid-cols-[3fr_2fr] md:gap-12">
+            <section aria-labelledby="guests-heading" className="min-w-0">
+              <h2 id="guests-heading" className="text-2xl">
+                Guests
+              </h2>
+              <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
+                {data.guests.map((guest, index) => (
+                  <li key={index} className="px-4 py-3 break-words text-ink">
+                    <span>
+                      {guest.first_name} {guest.last_name}
                     </span>
-                  )}
-                  {guest.added_by_household && (
-                    <span className="text-ink-muted">
-                      {' '}
-                      · added by household
-                    </span>
-                  )}
-                  {(guest.email || guest.phone) && (
-                    <div className="flex flex-wrap gap-x-6 text-[15px] text-ink-muted">
-                      {guest.email && (
-                        // Encoded, because an address may hold "?", which would add
-                        // mailto: parameters such as cc= and body=.
-                        <a
-                          href={`mailto:${encodeURIComponent(guest.email)}`}
-                          className={CONTACT_LINK}
-                        >
-                          {guest.email}
-                        </a>
-                      )}
-                      {guest.phone && (
-                        <a href={`tel:${guest.phone}`} className={CONTACT_LINK}>
-                          {formatPhone(guest.phone)}
-                        </a>
-                      )}
+                    {guest.nickname && (
+                      <span className="text-ink-muted">
+                        {' '}
+                        (&ldquo;{guest.nickname}&rdquo;)
+                      </span>
+                    )}
+                    {guest.added_by_household && (
+                      <span className="text-ink-muted">
+                        {' '}
+                        · added by household
+                      </span>
+                    )}
+                    {(guest.email || guest.phone) && (
+                      <div className="flex flex-wrap gap-x-6 text-[15px] text-ink-muted">
+                        {guest.email && (
+                          // Encoded, because an address may hold "?", which would add
+                          // mailto: parameters such as cc= and body=.
+                          <TextLink
+                            href={`mailto:${encodeURIComponent(guest.email)}`}
+                            className="max-w-full break-all"
+                          >
+                            {guest.email}
+                          </TextLink>
+                        )}
+                        {guest.phone && (
+                          <TextLink href={`tel:${guest.phone}`}>
+                            {formatPhone(guest.phone)}
+                          </TextLink>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-ink">
+                Plus-ones allowed: {data.plus_one_allowance}
+              </p>
+            </section>
+
+            <div className="flex min-w-0 flex-col gap-8">
+              <section aria-labelledby="address-heading">
+                <h2 id="address-heading" className="text-2xl">
+                  Address
+                </h2>
+                {data.address ? (
+                  <address className="mt-3 break-words text-ink not-italic">
+                    <div>{data.address.line1}</div>
+                    {data.address.line2 && <div>{data.address.line2}</div>}
+                    <div>
+                      {data.address.city}, {data.address.state}{' '}
+                      {data.address.zip}
                     </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-ink">
-              Plus-ones allowed: {data.plus_one_allowance}
-            </p>
-          </section>
-
-          <section aria-labelledby="address-heading" className="mt-8">
-            <h2 id="address-heading" className="text-2xl">
-              Address
-            </h2>
-            {data.address ? (
-              <address className="mt-3 text-ink not-italic">
-                <div>{data.address.line1}</div>
-                {data.address.line2 && <div>{data.address.line2}</div>}
-                <div>
-                  {data.address.city}, {data.address.state} {data.address.zip}
-                </div>
-                {data.address_submitted_at && (
-                  <div className="mt-2 text-ink-muted">
-                    Submitted {formatDate(data.address_submitted_at)}
-                  </div>
+                    {data.address_submitted_at && (
+                      <div className="mt-2 text-ink-muted">
+                        Submitted {formatDate(data.address_submitted_at)}
+                      </div>
+                    )}
+                  </address>
+                ) : (
+                  <p className="mt-3 text-ink-muted">No address yet</p>
                 )}
-              </address>
-            ) : (
-              <p className="mt-3 text-ink-muted">No address yet</p>
-            )}
-          </section>
+              </section>
 
-          <section aria-labelledby="links-heading" className="mt-8">
-            <h2 id="links-heading" className="text-2xl">
-              Personal link
-            </h2>
-            <div className="mt-3">
-              <CopyableLink
-                id="address-link"
-                label="Address link"
-                buttonLabel="Copy address link"
-                link={data.links.address ?? ''}
-              />
+              <section aria-labelledby="links-heading">
+                <h2 id="links-heading" className="text-2xl">
+                  Personal link
+                </h2>
+                <div className="mt-3">
+                  <CopyableLink
+                    id="address-link"
+                    label="Address link"
+                    buttonLabel="Copy address link"
+                    link={data.links.address ?? ''}
+                  />
+                </div>
+              </section>
             </div>
-          </section>
+          </div>
 
           {/* #37: audit history panel goes here */}
         </>

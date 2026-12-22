@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
@@ -33,6 +32,7 @@ import {
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { BackLink } from './BackLink'
 import { errorMessage, isUnauthorized, plural } from './importHelpers'
 import { Alert } from './importParts'
 
@@ -540,21 +540,11 @@ export function ImportPostablePage() {
           : null
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Link
-          to="/admin"
-          className="inline-flex min-h-11 items-center gap-2 text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          Households
-        </Link>
-      }
-    >
+    <AdminLayout nav>
+      <BackLink />
       <SectionHeading
         level={1}
-        className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
+        className="mt-2 [&_h1]:text-[34px] md:[&_h1]:text-5xl"
       >
         Import Postable addresses
       </SectionHeading>

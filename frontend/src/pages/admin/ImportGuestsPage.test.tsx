@@ -401,3 +401,22 @@ describe('ImportGuestsPage', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+describe('ImportGuestsPage: back link', () => {
+  it('sits above the title, inside the page', async () => {
+    stubFetch({ '/api/admin/me': me })
+    renderRoute('/admin/import')
+
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Import guest list',
+    })
+    const back = within(screen.getByRole('main')).getByRole('link', {
+      name: 'Households',
+    })
+    expect(back).toHaveAttribute('href', '/admin')
+    expect(back.compareDocumentPosition(title)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+})
