@@ -250,6 +250,21 @@ describe('a lookup that does not sign in', () => {
   })
 })
 
+describe('"That\'s not me" while a choice is on its way', () => {
+  it('does nothing, since the choice would still sign them in', async () => {
+    const post = held()
+    const { user, onRecognized } = await getChoices([choices, post.reply])
+    await user.click(radio('The Doe Family'))
+    await user.click(button('Continue'))
+
+    await user.click(button("That's not me"))
+
+    expect(radio('The Doe Family')).toBeChecked()
+    await act(async () => post.release(signedIn()))
+    await waitFor(() => expect(onRecognized).toHaveBeenCalledOnce())
+  })
+})
+
 describe('a late answer', () => {
   it('still says who it is after the form has gone', async () => {
     const post = held()

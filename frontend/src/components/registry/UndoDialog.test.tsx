@@ -242,7 +242,7 @@ describe('undoing a claim', () => {
     renderRegistry()
     const { user, dialog } = await openUndo()
     const before = server.reads('/me')
-    server.state.me = () => answer(401)
+    server.state.household = null
 
     await user.click(undo(dialog))
 

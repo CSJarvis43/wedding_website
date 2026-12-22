@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   answer,
+  DOE,
   fakeClaim,
   fakeItem,
   fakeRegistry,
@@ -30,7 +31,7 @@ const confirm = (dialog: ReturnType<typeof within>) =>
 describe('claiming a gift', () => {
   it('offers a signed-out guest the claim button too', async () => {
     const server = fakeRegistry()
-    server.state.me = () => answer(401)
+    server.state.household = null
     renderRegistry()
 
     await waitFor(() => expect(server.reads('/me')).toBe(1))
@@ -362,7 +363,7 @@ describe('a refused claim', () => {
     const server = fakeRegistry()
     renderRegistry()
     await screen.findByRole('button', { name: "I'll get this" })
-    server.state.me = () => answer(401)
+    server.state.household = null
 
     const { dialog } = await openClaim()
 
@@ -659,7 +660,7 @@ describe('what a claim does to the page', () => {
     await screen.findByText('Yours (1)')
     const { user, dialog } = await openClaim('Get another')
     server.state.post = () => {
-      server.state.me = () => answer(401)
+      server.state.household = null
       return answer(401)
     }
 
@@ -743,7 +744,7 @@ const refocus = () =>
 
 async function openSignedOut(items = [fakeItem(1), fakeItem(2)]) {
   const server = fakeRegistry({ items })
-  server.state.me = () => answer(401)
+  server.state.household = null
   const queryClient = renderRegistry()
   await screen.findByText('Gift 2')
   const user = userEvent.setup()
@@ -793,6 +794,7 @@ describe('a guest who is not signed in', () => {
 
     expect(server.reads('/me')).toBeGreaterThan(reads)
     expect(nameField(dialog)).toHaveValue('Jane')
+    server.state.household = null
     await act(async () => me.release(answer(401)))
     expect(nameField(dialog)).toHaveValue('Jane')
   })
@@ -876,11 +878,11 @@ describe('a guest who is not signed in', () => {
     await lookUp(user, dialog)
     await dialog.findByText(BLOCKED)
     // Signed in from another tab, then out again.
-    server.state.me = null
+    server.state.household = DOE
     await refocus()
     await confirm(dialog)
     server.state.post = () => {
-      server.state.me = () => answer(401)
+      server.state.household = null
       return answer(401)
     }
 
@@ -910,7 +912,7 @@ describe('a guest who is not signed in', () => {
     await dialogGone()
     const reads = server.reads('/me')
 
-    server.state.me = null
+    server.state.household = DOE
     server.state.claims = [fakeClaim(9, 1, 1)]
     await act(async () => lookup.release(new Response(null, { status: 204 })))
 
@@ -922,7 +924,7 @@ describe('a guest who is not signed in', () => {
 
 describe('signing in again after a claim is refused with a 401', () => {
   const signedOutBy401 = (server: ReturnType<typeof fakeRegistry>) => () => {
-    server.state.me = () => answer(401)
+    server.state.household = null
     return answer(401)
   }
 
@@ -947,7 +949,7 @@ describe('signing in again after a claim is refused with a 401', () => {
 
   it('does the same for a claim the dialog was only following', async () => {
     const { server, post, user, dialog } = await reopenWhileSaving(1)
-    server.state.me = () => answer(401)
+    server.state.household = null
     await act(async () => post.release(answer(401)))
     await lookupTitle(dialog)
     server.state.post = null
@@ -968,7 +970,7 @@ describe('signing in again after a claim is refused with a 401', () => {
     server.state.post = () => answer(409, 'Only 2 left')
     await user.click(await confirm(dialog))
     await dialog.findByRole('alert')
-    server.state.me = () => answer(401)
+    server.state.household = null
     await act(() =>
       queryClient.refetchQueries({ queryKey: ['household', 'me'] }),
     )
@@ -1028,9 +1030,53 @@ describe('"Not you?" on the confirm step', () => {
     expect(screen.queryByText('Yours (1)')).not.toBeInTheDocument()
 
     await lookUp(user, dialog)
+    await user.click(await confirm(dialog))
 
-    expect(await confirm(dialog)).toBeInTheDocument()
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(claimPosts(server)).toEqual([
+      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 1 }],
+    ])
+    expect(screen.getByText('Yours (2)')).toBeInTheDocument()
+  })
+
+  it('shows the next household its own claims, not the last one’s', async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { desired: 3, claimed: 1 })],
+      claims: [fakeClaim(5, 1, 1)],
+    })
+    server.state.lookupAs = 'Jane Doe and Guest'
+    renderRegistry()
+    await screen.findByText('Yours (1)')
+    const { user, dialog } = await openClaim('Get another')
+    await user.click(await notMe(dialog))
+    await lookupTitle(dialog)
+
+    await lookUp(user, dialog)
+
+    expect(
+      await dialog.findByText('Claiming as Jane Doe and Guest'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^Yours/)).not.toBeInTheDocument()
+    await user.click(await confirm(dialog))
     expect(await screen.findByText('Yours (1)')).toBeInTheDocument()
+  })
+
+  it('drops the failed sign-out message once the guest claims instead', async () => {
+    const server = fakeRegistry()
+    server.state.signout = () => answer(500)
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await notMe(dialog))
+    await dialog.findByRole('alert')
+
+    await user.click(await confirm(dialog))
+
+    await waitFor(() =>
+      expect(dialog.queryByRole('alert')).not.toBeInTheDocument(),
+    )
+    expect(dialog.getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
   })
 
   it('stays on confirm, and says so, when signing out fails', async () => {
@@ -1110,7 +1156,7 @@ describe('"Not you?" on the confirm step', () => {
       await user.click(await notMe(second))
 
       expect(server.sent()).toEqual([SIGN_OUT])
-      server.state.me = () => answer(401)
+      server.state.household = null
       await act(async () =>
         signout.release(new Response(null, { status: 204 })),
       )
@@ -1208,7 +1254,7 @@ describe('a /me that failed some other way before the dialog opened', () => {
 
   it('still shows the lookup at once to a guest known to be signed out', async () => {
     const server = fakeRegistry()
-    server.state.me = () => answer(401)
+    server.state.household = null
     renderRegistry()
     await screen.findByRole('button', { name: "I'll get this" })
     await waitFor(() => expect(server.reads('/me')).toBe(1))
