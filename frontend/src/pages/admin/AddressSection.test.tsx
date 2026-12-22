@@ -873,6 +873,35 @@ describe('AddressSection', () => {
       expect(path()).toBe('/admin/households/7')
     })
 
+    it('leaves once when "Leave without waiting" is clicked twice at once', async () => {
+      const { actor, path } = await startSave()
+      await actor.click(backLink())
+      // What a click handler throws is reported to the window, not to the test.
+      const thrown = vi.fn((event: ErrorEvent) => event.preventDefault())
+      window.addEventListener('error', thrown)
+
+      await act(async () => {
+        leaveButton().click()
+        leaveButton().click()
+      })
+
+      await waitFor(() => expect(path()).toBe('/admin'))
+      window.removeEventListener('error', thrown)
+      expect(thrown).not.toHaveBeenCalled()
+    })
+
+    it('forgets a hold that a later navigation cancelled', async () => {
+      const { actor, router, answerWith } = await startSave()
+      await actor.click(backLink())
+      await act(() => router.navigate('/admin/households/7'))
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+
+      await answerWith(saved())
+
+      expect(await screen.findByText('Address saved')).toBeInTheDocument()
+      expect(screen.queryByLabelText('City')).not.toBeInTheDocument()
+    })
+
     it('scrolls the note into view for each held click, without moving focus', async () => {
       const { actor } = await startSave()
       expect(scrollIntoView).not.toHaveBeenCalled()
