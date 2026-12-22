@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink } from 'react-router'
 
 import { buttonVariants } from '@/components/ui/button'
+import { TextButton } from '@/components/ui/text-link'
 import { apiPost } from '@/lib/api'
 import { useHousehold } from '@/lib/useHousehold'
 
@@ -31,14 +32,9 @@ function SignedInRow() {
       Signed in as{' '}
       <span className="font-medium text-ink">{me.data.display_name}</span>{' '}
       <span aria-hidden="true">·</span>{' '}
-      <button
-        type="button"
-        disabled={signOut.isPending}
-        onClick={() => signOut.mutate()}
-        className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac-deep"
-      >
+      <TextButton disabled={signOut.isPending} onClick={() => signOut.mutate()}>
         {signOut.isPending ? 'Signing out…' : 'Not you? Sign out'}
-      </button>
+      </TextButton>
     </div>
   )
 }
