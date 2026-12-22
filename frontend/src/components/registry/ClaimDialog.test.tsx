@@ -1,8 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { answer, fakeItem, fakeRegistry } from '@/test/fakeRegistry'
+import {
+  answer,
+  fakeClaim,
+  fakeItem,
+  fakeRegistry,
+  held,
+} from '@/test/fakeRegistry'
 import { renderRegistry } from '@/test/renderRegistry'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -355,5 +361,80 @@ describe('a refused claim', () => {
     expect(await dialog.findByText(ENDED)).toBeInTheDocument()
     noClaimButton(dialog)
     expect(server.sent()).toEqual([])
+  })
+})
+
+const created = () => Response.json({}, { status: 201 })
+
+const dialogGone = () =>
+  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+describe('a claim in flight', () => {
+  it('is sent once for two clicks in one tick', async () => {
+    const server = fakeRegistry()
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { dialog } = await openClaim()
+    const button = await confirm(dialog)
+
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+
+    const saving = await dialog.findByRole('button', { name: 'Saving…' })
+    expect(saving).toHaveAttribute('aria-disabled', 'true')
+    // Still focusable, so a keyboard user isn't dropped out of the dialog.
+    expect(saving).not.toHaveAttribute('disabled')
+    expect(server.sent()).toHaveLength(1)
+  })
+
+  it('can be sent again after it fails', async () => {
+    const server = fakeRegistry()
+    server.state.post = () => answer(500)
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('alert')
+
+    await user.click(await confirm(dialog))
+
+    await waitFor(() => expect(server.sent()).toHaveLength(2))
+  })
+
+  it('updates the card, and opens nothing, when closed before the answer', async () => {
+    const server = fakeRegistry()
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+
+    server.state.claims = [fakeClaim(9, 1, 1)]
+    post.release(created())
+
+    expect(await screen.findByText('Yours (1)')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('stays unavailable in a reopened dialog', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1, { desired: 3 })] })
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+
+    const again = await openClaim()
+
+    const saving = await again.dialog.findByRole('button', { name: 'Saving…' })
+    expect(saving).toHaveAttribute('aria-disabled', 'true')
+    await again.user.click(saving)
+    expect(server.sent()).toHaveLength(1)
   })
 })

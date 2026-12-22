@@ -1,6 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { Minus, Plus } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
@@ -34,10 +38,12 @@ const stepperClass =
 function QuantityPicker({
   value,
   max,
+  busy,
   onChange,
 }: {
   value: number
   max: number
+  busy: boolean
   onChange: (value: number) => void
 }) {
   return (
@@ -51,7 +57,7 @@ function QuantityPicker({
           size="icon"
           aria-label="One fewer"
           className={stepperClass}
-          disabled={value <= 1}
+          disabled={busy || value <= 1}
           focusableWhenDisabled
           onClick={() => onChange(value - 1)}
         >
@@ -65,7 +71,7 @@ function QuantityPicker({
           size="icon"
           aria-label="One more"
           className={stepperClass}
-          disabled={value >= max}
+          disabled={busy || value >= max}
           focusableWhenDisabled
           onClick={() => onChange(value + 1)}
         >
@@ -93,8 +99,13 @@ export function ClaimDialog({
   const [picked, setQuantity] = useState(1)
   // A refused claim can lower what's left below what was picked.
   const quantity = Math.min(picked, left)
+  // Two clicks in one tick both see the mutation idle, since React hears about it on a timer.
+  const sending = useRef(false)
+  const mutationKey = ['claim', item.id]
+  // Also true in a dialog reopened while an earlier claim is still on its way.
+  const busy = useIsMutating({ mutationKey }) > 0
   const claim = useMutation({
-    mutationKey: ['claim', item.id],
+    mutationKey,
     mutationFn: (count: number) => claimItem(item.id, count),
     // Awaited, so the page is up to date before the thank-you appears.
     onSuccess: () => refreshClaims(queryClient),
@@ -109,7 +120,15 @@ export function ClaimDialog({
       const short = onlyLeft(error)
       if (short !== null) setLeft(short)
     },
+    onSettled: () => {
+      sending.current = false
+    },
   })
+  const send = () => {
+    if (sending.current) return
+    sending.current = true
+    claim.mutate(quantity)
+  }
 
   const back = <TextButton onClick={onClose}>Back to the registry</TextButton>
 
@@ -207,7 +226,12 @@ export function ClaimDialog({
       <StepTitle key="confirm">{item.name}</StepTitle>
       <p className="text-ink-muted">Claiming as {me.data.display_name}</p>
       {left > 1 ? (
-        <QuantityPicker value={quantity} max={left} onChange={setQuantity} />
+        <QuantityPicker
+          value={quantity}
+          max={left}
+          busy={busy}
+          onChange={setQuantity}
+        />
       ) : null}
       <p>
         The couple will see it&apos;s covered, but not who it&apos;s from, until
@@ -221,8 +245,8 @@ export function ClaimDialog({
         </ErrorNote>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button onClick={() => claim.mutate(quantity)}>
-          Yes, I&apos;ll get this
+        <Button disabled={busy} focusableWhenDisabled onClick={send}>
+          {busy ? 'Saving…' : "Yes, I'll get this"}
         </Button>
         <TextButton onClick={onClose}>Cancel</TextButton>
       </div>
