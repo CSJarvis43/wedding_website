@@ -8,13 +8,15 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 export function useHouseholdWrite<T>(
   write: (input: T) => Promise<unknown>,
   onDone: (result: unknown) => void,
+  // The queries to refetch. A removed household leaves out its own, which would now be a 404.
+  stale: string[] = ['households', 'household', 'removed'],
 ) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: write,
     onSuccess: async (result) => {
       await Promise.all(
-        ['households', 'household', 'removed'].map((key) =>
+        stale.map((key) =>
           queryClient.invalidateQueries({ queryKey: ['admin', key] }),
         ),
       )
@@ -33,7 +35,7 @@ export function rejectedFields(error: unknown): string[] {
 }
 
 // What to say about a failed write as a whole. A 422 is shown under its fields instead.
-export function writeError(error: unknown): string | null {
+export function writeError(error: unknown, verb = 'save'): string | null {
   if (!error || rejectedFields(error).length > 0) return null
   if (error instanceof ApiError && error.status === 409 && error.detail) {
     return error.detail
@@ -41,5 +43,5 @@ export function writeError(error: unknown): string | null {
   if (error instanceof ApiError && error.status === 404) {
     return 'This has already been removed. Reload the page.'
   }
-  return "Couldn't save. Try again."
+  return `Couldn't ${verb}. Try again.`
 }

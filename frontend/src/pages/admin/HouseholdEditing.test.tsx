@@ -313,3 +313,78 @@ describe('adding a household', () => {
     ])
   })
 })
+
+describe('removing', () => {
+  const GUEST = `${BASE}/guests/1`
+
+  it.each(['Remove household', 'Remove Jane Doe'])(
+    '%s: Cancel changes nothing',
+    async (button) => {
+      const fetchMock = stub()
+      const { user, dialog } = await open(button)
+
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(sent(fetchMock, 'DELETE')).toEqual([])
+      expect(screen.getByRole('button', { name: button })).toHaveFocus()
+    },
+  )
+
+  it('removes a guest and moves focus to the guest list', async () => {
+    const current = { ...household }
+    const fetchMock = stub(
+      {
+        [GUEST]: () => {
+          current.guests = []
+          return noContent()
+        },
+      },
+      current,
+    )
+    const { user, dialog } = await open('Remove Jane Doe')
+
+    await user.click(dialog.getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Guests' })).toHaveFocus(),
+    )
+    expect(screen.queryByText('Jane Doe')).toBeNull()
+    expect(sent(fetchMock, 'DELETE')).toEqual([[GUEST, undefined]])
+  })
+
+  it('removes a household and returns to the list', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      '/api/admin/households': () => Response.json([]),
+      [BASE]: (init) => (init?.method ? noContent() : Response.json(household)),
+    })
+    const user = userEvent.setup()
+    const router = renderRoute('/admin/households/7')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove household' }),
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
+    expect(sent(fetchMock, 'DELETE')).toEqual([[BASE, undefined]])
+    // It's gone, so asking for it again would only flash "Household not found".
+    const reads = fetchMock.mock.calls.filter(
+      ([url, init]) => url === BASE && !init?.method,
+    )
+    expect(reads).toHaveLength(1)
+  })
+
+  it('says when removing fails, and stays open', async () => {
+    stub({ [GUEST]: () => new Response(null, { status: 500 }) })
+    const { user, dialog } = await open('Remove Jane Doe')
+
+    await user.click(dialog.getByRole('button', { name: 'Remove' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove. Try again.",
+    )
+  })
+})
