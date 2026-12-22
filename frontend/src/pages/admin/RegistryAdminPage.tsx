@@ -1,13 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
+import { useState } from 'react'
 
+import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import {
   type AdminItem,
+  createItem,
   formatPrice,
   getAdminItems,
   REGISTRY_ADMIN_KEY,
+  REGISTRY_ITEMS_KEY,
 } from '@/lib/registry'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
@@ -43,12 +47,33 @@ function ItemRow({ item }: { item: AdminItem }) {
   )
 }
 
+// A change makes both lists stale: the admins' and the guests'. Mutations return this, so
+// they stay pending until the fresh list has arrived.
+function useRefreshRegistry() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: REGISTRY_ADMIN_KEY }),
+      queryClient.invalidateQueries({ queryKey: REGISTRY_ITEMS_KEY }),
+    ])
+}
+
 export function RegistryAdminPage() {
   const registry = useQuery({
     queryKey: REGISTRY_ADMIN_KEY,
     queryFn: getAdminItems,
   })
-  useLoginRedirect(registry.error)
+  const refresh = useRefreshRegistry()
+  // Bumped after each add, which remounts the form empty.
+  const [added, setAdded] = useState(0)
+  const create = useMutation({
+    mutationFn: createItem,
+    onSuccess: () => {
+      setAdded((count) => count + 1)
+      return refresh()
+    },
+  })
+  useLoginRedirect(registry.error ?? create.error)
   const logout = useLogout()
   const items = registry.data?.items
 
@@ -94,6 +119,22 @@ export function RegistryAdminPage() {
           </ul>
         )}
       </div>
+
+      <section className="mt-12">
+        <h2 id="add-item-heading" className="text-2xl">
+          Add an item
+        </h2>
+        <div className="mt-4">
+          <AdminItemForm
+            key={added}
+            labelledBy="add-item-heading"
+            submitLabel="Add item"
+            pending={create.isPending}
+            error={create.error}
+            onSubmit={(input) => create.mutate(input)}
+          />
+        </div>
+      </section>
     </AdminLayout>
   )
 }

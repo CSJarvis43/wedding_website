@@ -1,8 +1,9 @@
+import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { AdminItem } from '../../lib/registry'
+import { type AdminItem, REGISTRY_ITEMS_KEY } from '../../lib/registry'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -42,7 +43,42 @@ async function rows() {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
+
+type Fetch = ReturnType<typeof stubFetch>
+
+// The requests that change something, as [method, url, body].
+function writes(fetchMock: Fetch) {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method && init.method !== 'GET')
+    .map(([url, init]) => [
+      init?.method,
+      url,
+      init?.body ? JSON.parse(init.body as string) : undefined,
+    ])
+}
+
+async function addForm() {
+  return within(await screen.findByRole('form', { name: 'Add an item' }))
+}
+
+async function addItem(values: Record<string, string>) {
+  const user = userEvent.setup()
+  const form = await addForm()
+  for (const [label, value] of Object.entries(values)) {
+    const field = form.getByLabelText(label)
+    await user.clear(field)
+    if (value) await user.type(field, value)
+  }
+  await user.click(form.getByRole('button', { name: 'Add item' }))
+  return form
+}
+
+const VALID = {
+  Name: 'Dutch oven',
+  'Store link': 'https://store.example.com/dutch-oven',
+}
 
 describe('RegistryAdminPage', () => {
   it('sends a visitor who is not logged in to the login page', async () => {
@@ -162,6 +198,152 @@ describe('RegistryAdminPage', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: 'Log out' }),
     )
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+})
+
+describe('adding a registry item', () => {
+  it('asks for a name and sends nothing when submitted empty', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem({})
+
+    expect(form.getByText('Enter a name.')).toBeInTheDocument()
+    expect(form.getByLabelText('Name')).toHaveAccessibleDescription(
+      'Enter a name.',
+    )
+    expect(form.getByLabelText('Name')).toBeInvalid()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('checks the store link and the quantity', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem({
+      Name: 'Dutch oven',
+      'Store link': 'ftp://x',
+      'How many': '0',
+    })
+
+    expect(form.getByLabelText('Store link')).toHaveAccessibleDescription(
+      'Enter a link starting with http:// or https://.',
+    )
+    expect(form.getByLabelText('How many')).toHaveAccessibleDescription(
+      'Enter a whole number from 1 to 1000.',
+    )
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('posts the item, clears the form and refetches both lists', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    let items: AdminItem[] = []
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return listOf(items)
+        items = [item(1, 'Dutch oven')]
+        return Response.json(items[0], { status: 201 })
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem({ ...VALID, 'How many': '4', 'Price in dollars': '350' })
+
+    const [row] = await rows()
+    expect(within(row).getByText('Dutch oven')).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([
+      [
+        'POST',
+        '/api/admin/registry/items',
+        {
+          name: 'Dutch oven',
+          note: null,
+          price_cents: 35000,
+          store_url: 'https://store.example.com/dutch-oven',
+          image_url: null,
+          desired: 4,
+        },
+      ],
+    ])
+    expect((await addForm()).getByLabelText('Name')).toHaveValue('')
+    // The guests' list is stale too.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('names the fields the server refused and keeps what was typed', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json(
+              {
+                detail: [
+                  { loc: ['body', 'store_url'], type: 'string_pattern' },
+                  { loc: ['body', 'price_cents'], type: 'less_than_equal' },
+                ],
+              },
+              { status: 422 },
+            )
+          : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    const alert = await form.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Check these fields: Store link, Price in dollars.',
+    )
+    expect(form.getByLabelText('Store link')).toHaveAccessibleDescription(
+      'Check these fields: Store link, Price in dollars.',
+    )
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+  })
+
+  it("shows the server's message", async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json({ detail: 'Registry is full.' }, { status: 409 })
+          : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    expect(await form.findByRole('alert')).toHaveTextContent(
+      'Registry is full.',
+    )
+  })
+
+  it('goes to the login page when the session expired before saving', async () => {
+    let loggedIn = true
+    stubFetch({
+      '/api/admin/me': () =>
+        loggedIn
+          ? me()
+          : Response.json({ detail: 'Not logged in' }, { status: 401 }),
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return list()
+        loggedIn = false
+        return Response.json({ detail: 'Not logged in' }, { status: 401 })
+      },
+    })
+    const router = renderRoute('/admin/registry')
+
+    await addItem(VALID)
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/login'),
