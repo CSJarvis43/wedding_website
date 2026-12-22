@@ -151,3 +151,41 @@ def test_the_allowance_cannot_drop_below_the_plus_ones_already_added(client, eng
 
     assert response.status_code == 409
     assert household(engine, household_id).plus_one_allowance == 1
+
+
+# Add a household
+
+
+def add(client, name="The Doe Family", allowance=0):
+    return client.post(
+        "/api/admin/households", json={"display_name": name, "plus_one_allowance": allowance}
+    )
+
+
+def test_adding_a_household_requires_an_admin(anonymous):
+    assert add(anonymous).status_code == 401
+
+
+def test_an_admin_adds_a_household_with_its_own_link_token(client, engine, admin_id):
+    first = add(client, allowance=1)
+    second = add(client, "The Roe Family")
+
+    assert (first.status_code, second.status_code) == (201, 201)
+    one = household(engine, first.json()["id"])
+    two = household(engine, second.json()["id"])
+    assert (one.display_name, one.plus_one_allowance) == ("The Doe Family", 1)
+    assert len(one.link_token) >= 22
+    assert one.link_token != two.link_token
+    assert audit_actors(engine, "household", "insert") == [f"admin:{admin_id}"] * 2
+
+
+def test_adding_a_name_that_is_in_use_is_refused(client, engine):
+    add_household(engine)
+
+    assert add(client, "the doe family").status_code == 409
+
+
+def test_a_removed_households_name_can_be_used_again(client, engine):
+    add_household(engine, deleted_at="2027-01-01T00:00:00+00:00")
+
+    assert add(client).status_code == 201

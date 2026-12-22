@@ -5,6 +5,7 @@ Each write takes the import's advisory lock, so it can't race an import or anoth
 the name checks below hold until it commits. Error messages never repeat what was submitted.
 """
 
+import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -84,6 +85,24 @@ def _added_plus_ones(session: Session, household_id: int) -> int:
             col(Guest.deleted_at).is_(None),
         )
     ).one()
+
+
+class Created(BaseModel):
+    id: int
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def add_household(body: HouseholdIn, _admin: CurrentAdmin, session: DbSession) -> Created:
+    lock_imports(session)
+    _check_household_name_free(session, body.display_name, None)
+    household = Household(
+        display_name=body.display_name,
+        link_token=secrets.token_urlsafe(16),
+        plus_one_allowance=body.plus_one_allowance,
+    )
+    session.add(household)
+    session.commit()
+    return Created(id=household.id)
 
 
 @router.patch("/{household_id}", status_code=status.HTTP_204_NO_CONTENT)
