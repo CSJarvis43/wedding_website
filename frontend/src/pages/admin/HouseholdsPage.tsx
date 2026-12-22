@@ -1,17 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
+import { Check, Clock } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { TextLink } from '@/components/ui/text-link'
 import { apiGet } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { plural } from './importHelpers'
 import { useLogout } from './useLogout'
 
 type HouseholdSummary = {
@@ -20,9 +23,6 @@ type HouseholdSummary = {
   guest_count: number
   has_address: boolean
 }
-
-const linkClass =
-  'inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep'
 
 const headerCell =
   'px-4 py-3 text-left text-xs font-medium tracking-caps text-sage-deep uppercase'
@@ -49,6 +49,19 @@ function Totals({ households }: { households: HouseholdSummary[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+// "Waiting" is what the couple has to chase, so it stands out.
+function Status({ onFile }: { onFile: boolean }) {
+  const Icon = onFile ? Check : Clock
+  return (
+    <span
+      className={`inline-flex items-center gap-2 align-middle whitespace-nowrap ${onFile ? 'text-ink-muted' : 'font-medium text-ink'}`}
+    >
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      {onFile ? 'On file' : 'Waiting'}
+    </span>
   )
 }
 
@@ -114,7 +127,10 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
               <th scope="col" className={headerCell}>
                 Household
               </th>
-              <th scope="col" className={`${headerCell} text-right`}>
+              <th
+                scope="col"
+                className={`${headerCell} hidden text-right min-[480px]:table-cell`}
+              >
                 Guests
               </th>
               <th scope="col" className={headerCell}>
@@ -126,26 +142,25 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
             {rows.map((household) => (
               <tr
                 key={household.id}
-                className="border-b border-line hover:bg-lilac-wash"
+                className="group/row border-b border-line hover:bg-lilac-wash"
               >
                 <th
                   scope="row"
-                  className="px-4 py-3 text-left font-normal text-ink"
+                  className="px-4 py-1.5 text-left font-normal break-words text-ink"
                 >
-                  <Link
-                    to={`/admin/households/${household.id}`}
-                    className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
-                  >
+                  <TextLink to={`/admin/households/${household.id}`}>
                     {household.display_name}
-                  </Link>
+                  </TextLink>
+                  {/* Below 480px the Guests column is hidden, so the count sits here. */}
+                  <span className="block pb-2 text-sm text-ink-muted min-[480px]:hidden">
+                    {plural(household.guest_count, 'guest', 'guests')}
+                  </span>
                 </th>
-                <td className="px-4 py-3 text-right text-ink">
+                <td className="hidden px-4 py-1.5 text-right text-ink min-[480px]:table-cell">
                   {household.guest_count}
                 </td>
-                <td
-                  className={`px-4 py-3 ${household.has_address ? 'text-ink' : 'text-ink-muted'}`}
-                >
-                  {household.has_address ? 'Address on file' : 'Waiting'}
+                <td className="px-4 py-1.5">
+                  <Status onFile={household.has_address} />
                 </td>
               </tr>
             ))}
@@ -162,6 +177,8 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
     </div>
   )
 }
+
+const importLink = buttonVariants({ variant: 'secondary', size: 'sm' })
 
 export function HouseholdsPage() {
   const households = useQuery({
@@ -186,25 +203,26 @@ export function HouseholdsPage() {
         </Button>
       }
     >
-      <SectionHeading
-        level={1}
-        className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
-      >
-        Households
-      </SectionHeading>
-
-      <ul className="mt-6 flex flex-wrap gap-x-6">
-        <li>
-          <Link to="/admin/import" className={linkClass}>
-            Import guest list
-          </Link>
-        </li>
-        <li>
-          <Link to="/admin/import/postable" className={linkClass}>
-            Import Postable addresses
-          </Link>
-        </li>
-      </ul>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <SectionHeading
+          level={1}
+          className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
+        >
+          Households
+        </SectionHeading>
+        <ul className="flex flex-wrap gap-3">
+          <li>
+            <Link to="/admin/import" className={importLink}>
+              Import guest list
+            </Link>
+          </li>
+          <li>
+            <Link to="/admin/import/postable" className={importLink}>
+              Import Postable addresses
+            </Link>
+          </li>
+        </ul>
+      </div>
 
       {logout.isError && (
         <ErrorNote role="alert" className="mt-6">

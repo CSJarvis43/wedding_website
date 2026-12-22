@@ -68,13 +68,34 @@ describe('HouseholdsPage', () => {
 
     const does = await screen.findByRole('row', { name: /Jane Doe & John Doe/ })
     expect(within(does).getByText('2')).toBeInTheDocument()
-    expect(within(does).getByText('Address on file')).toBeInTheDocument()
+    expect(within(does).getByText('On file')).toBeInTheDocument()
     const roe = screen.getByRole('row', { name: /Richard Roe/ })
     expect(within(roe).getByText('1')).toBeInTheDocument()
     expect(within(roe).getByText('Waiting')).toBeInTheDocument()
     expect(
       screen.getByRole('columnheader', { name: 'Household' }),
     ).toBeInTheDocument()
+  })
+
+  it('gives each status an icon, and the guest count under the name', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json(MIXED),
+    })
+    renderRoute('/admin')
+
+    const does = await screen.findByRole('row', { name: /Jane Doe & John Doe/ })
+    const jane = screen.getByRole('row', { name: /Jane Roe/ })
+    for (const status of [
+      within(does).getByText('On file'),
+      within(jane).getByText('Waiting'),
+    ]) {
+      expect(status.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    }
+    // Shown below 480px, where the Guests column is hidden.
+    expect(within(does).getByRole('rowheader')).toHaveTextContent('2 guests')
+    expect(within(jane).getByRole('rowheader')).toHaveTextContent('1 guest')
+    expect(within(jane).getByRole('rowheader')).not.toHaveTextContent('guests')
   })
 
   it('links each household name to its page', async () => {
