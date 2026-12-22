@@ -2,17 +2,20 @@ import { Check, Gift } from 'lucide-react'
 import { useState } from 'react'
 
 import { Card } from '@/components/ui/card'
+import { TextLink } from '@/components/ui/text-link'
 import { formatPrice, type RegistryItem } from '@/lib/registry'
 
-// One gift on the public registry. Lilac wash, per the style guide's registry card.
+// One gift on the public registry: a white card with a hairline, and the whole picture in a
+// 4:3 box.
 export function RegistryItemCard({ item }: { item: RegistryItem }) {
   const [imageFailed, setImageFailed] = useState(false)
   const left = Math.max(0, item.desired - item.claimed)
   const showImage = item.image_url !== null && !imageFailed
 
   return (
-    <Card tone="lilac" size="sm" className="gap-0 py-0">
-      <div className="relative aspect-[4/3] w-full">
+    <Card size="sm" className="gap-0 py-0">
+      {/* The picture is positioned, so a square or tall one can't stretch the box. */}
+      <div className="relative aspect-[4/3] w-full border-b border-line">
         {showImage ? (
           // Decorative: the name is right beside it.
           <img
@@ -20,7 +23,7 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
             alt=""
             loading="lazy"
             onError={() => setImageFailed(true)}
-            className="size-full object-cover"
+            className="absolute inset-0 size-full object-contain"
           />
         ) : (
           <div
@@ -41,27 +44,31 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
       </div>
       <div className="flex flex-1 flex-col gap-3 p-(--card-spacing)">
         <h2 className="font-display text-2xl leading-snug">{item.name}</h2>
-        {item.note ? <p className="text-ink-muted">{item.note}</p> : null}
-        {item.price_cents !== null ? (
-          <p className="font-display text-xl">
-            {formatPrice(item.price_cents)}
-          </p>
-        ) : null}
-        {item.desired > 1 && left > 0 && (
-          <p className="text-ink-muted">
-            {left} of {item.desired} still needed
+        {(item.price_cents !== null || (item.desired > 1 && left > 0)) && (
+          <p className="flex flex-wrap gap-x-3 text-ink-muted">
+            {item.price_cents !== null && (
+              <span className="font-medium text-ink">
+                {formatPrice(item.price_cents)}
+              </span>
+            )}
+            {item.desired > 1 && left > 0 && (
+              <span>
+                {left} of {item.desired} still needed
+              </span>
+            )}
           </p>
         )}
+        {item.note ? <p className="text-ink-muted">{item.note}</p> : null}
         {/* #81: the claim action goes here. Purchased items will need a disabled control. */}
         {/^https?:\/\//.test(item.store_url) ? (
-          <a
+          <TextLink
             href={item.store_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-auto inline-flex min-h-11 items-center self-start text-lilac-deep underline underline-offset-4"
+            className="mt-auto self-start"
           >
             View at store
-          </a>
+          </TextLink>
         ) : null}
       </div>
     </Card>
