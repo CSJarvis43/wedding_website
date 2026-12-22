@@ -351,7 +351,8 @@ export function RegistryAdminPage() {
       if (isUnauthorized(error)) return
       // Any failure may still have saved the mark, if only the answer was lost.
       await refresh()
-      focusOn(`confirm-mark-${id}`, `cancel-mark-${id}`, HEADING)
+      // With the step gone, the row's own button is the nearest thing.
+      focusOn(`confirm-mark-${id}`, `cancel-mark-${id}`, `mark-${id}`, HEADING)
     },
     onSettled: () => {
       marking.current = false
@@ -400,6 +401,8 @@ export function RegistryAdminPage() {
       mark.isPending ||
       unmark.isPending,
   )
+  // A Cancel waits for nothing: a save elsewhere must not hold the focus, or take it later.
+  const focusNow = useFocusRequest(false)
   // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
     [
@@ -420,7 +423,7 @@ export function RegistryAdminPage() {
 
   function closeEdit(id: number) {
     edit(null)
-    focusOn(`edit-${id}`)
+    focusNow(`edit-${id}`)
   }
 
   function save(opened: AdminItem, input: ItemInput) {
@@ -442,7 +445,7 @@ export function RegistryAdminPage() {
 
   function cancelStep(...focus: string[]) {
     changeStep(null)
-    focusOn(...focus)
+    focusNow(...focus)
   }
 
   function sendMark(request: MarkRequest) {

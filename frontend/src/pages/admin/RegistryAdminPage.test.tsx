@@ -2096,3 +2096,83 @@ describe('removing a covered mark', () => {
     )
   })
 })
+
+describe('focus while a mark is being saved', () => {
+  const oven = item(3, 'Dutch oven', { desired: 3 })
+  const towels = item(1, 'Bath towels', {
+    claimed: 1,
+    admin_marks: [{ id: 9, quantity: 1, created_at: '2027-03-01T18:00:00Z' }],
+  })
+
+  // The oven's mark is on its way until `answer` is called.
+  async function markOven() {
+    let answer: (response: Response) => void = () => {}
+    const reply = new Promise<Response>((resolve) => (answer = resolve))
+    const stub = stubRegistry([oven, towels], {
+      '/api/admin/registry/items/3/marks': () => reply,
+    })
+    await stub.user.click(await found('Mark covered: Dutch oven'))
+    await stub.user.click(named('Mark covered'))
+    dropFocus()
+    return { ...stub, answer }
+  }
+
+  const saved = () => Response.json({ ...oven, claimed: 1 }, { status: 201 })
+  const failed = () => new Response(null, { status: 500 })
+
+  const settled = () =>
+    waitFor(() => expect(named('Mark covered: Dutch oven')).toBeEnabled())
+
+  it.each([
+    ['Remove Bath towels', 'saved', saved],
+    ['Remove Bath towels', 'refused', failed],
+    ['Edit Bath towels', 'saved', saved],
+  ])(
+    'returns to "%s" on Cancel, and stays when the mark is %s',
+    async (opener, _, response) => {
+      const { user, answer } = await markOven()
+
+      await user.click(named(opener))
+      // The oven's step keeps its own Cancel while an edit is open.
+      const form = screen.queryByRole('form', { name: 'Edit Bath towels' })
+      await user.click(
+        form
+          ? within(form).getByRole('button', { name: 'Cancel' })
+          : named('Cancel'),
+      )
+
+      expect(named(opener)).toHaveFocus()
+      act(() => answer(response()))
+      await settled()
+      expect(named(opener)).toHaveFocus()
+    },
+  )
+
+  it('goes back to the button when the mark fails and its step has gone', async () => {
+    const { user, answer } = await markOven()
+    await user.click(named('Remove Bath towels'))
+    dropFocus()
+
+    act(() => answer(failed()))
+
+    await focused('Mark covered: Dutch oven')
+  })
+
+  it('does not wait for a mark being removed after Cancel', async () => {
+    let answer: (response: Response) => void = () => {}
+    const reply = new Promise<Response>((resolve) => (answer = resolve))
+    const { user } = stubRegistry([oven, towels], {
+      '/api/admin/registry/marks/9': () => reply,
+    })
+    await user.click(await found('Mark covered: Dutch oven'))
+    await user.click(named('Remove mark: 1 on Bath towels'))
+
+    await user.click(named('Cancel'))
+
+    // "Mark covered" is off until the removal ends.
+    expect(named('Edit Dutch oven')).toHaveFocus()
+    act(() => answer(new Response(null, { status: 204 })))
+    await settled()
+    expect(named('Edit Dutch oven')).toHaveFocus()
+  })
+})
