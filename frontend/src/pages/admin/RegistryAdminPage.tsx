@@ -348,6 +348,8 @@ export function RegistryAdminPage() {
     },
   })
   const [step, setStep] = useState<Step | null>(null)
+  // When the list on screen was fetched, as of the last failed mark.
+  const [listAtFailure, setListAtFailure] = useState(0)
   // Two clicks in one tick both see the mutation idle, and would mark twice.
   const marking = useRef(false)
   const mark = useMutation({
@@ -366,6 +368,9 @@ export function RegistryAdminPage() {
     },
     onError: async (error, { id }) => {
       if (isUnauthorized(error)) return
+      setListAtFailure(
+        queryClient.getQueryState(REGISTRY_ADMIN_KEY)?.dataUpdatedAt ?? 0,
+      )
       // Any failure may still have saved the mark, if only the answer was lost.
       await refresh()
       // With the step gone, the row's own button is the nearest thing.
@@ -486,8 +491,10 @@ export function RegistryAdminPage() {
   const leftFor = (item: AdminItem) => {
     if (mark.variables?.id !== item.id) return stillWanted(item)
     if (mark.isPending) return mark.variables.left
-    // The list is normally fresh again after a refusal. If not, the refusal knows better.
-    const refused = registry.isRefetchError ? onlyLeft(mark.error) : null
+    // Until a newer list arrives, the refusal knows better: the refetch may have failed,
+    // or be waiting for the network.
+    const refused =
+      registry.dataUpdatedAt === listAtFailure ? onlyLeft(mark.error) : null
     return Math.min(stillWanted(item), refused ?? Infinity)
   }
 

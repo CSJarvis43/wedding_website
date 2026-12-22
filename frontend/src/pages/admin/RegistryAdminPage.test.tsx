@@ -1,4 +1,4 @@
-import { focusManager, QueryClient } from '@tanstack/react-query'
+import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -2290,5 +2290,35 @@ describe('a mark saved when the list cannot be fetched again', () => {
     expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
     expect(screen.getByText('Mark Dutch oven as covered?')).toBeInTheDocument()
     expect(screen.queryByText(/already covered/)).toBeNull()
+  })
+})
+
+describe('a refusal when the list is not fetched again', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  it('goes by the refusal until a newer list arrives', async () => {
+    const before = item(3, 'Dutch oven', { desired: 3 })
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry([before], {
+      '/api/admin/registry/items/3/marks': () =>
+        new Promise<Response>((resolve) =>
+          setTimeout(() => {
+            // The connection drops with the answer, so the refetch waits.
+            onlineManager.setOnline(false)
+            resolve(Response.json({ detail: 'Only 1 left' }, { status: 409 }))
+          }, 20),
+        ),
+    })
+    await stub.user.click(await found('Mark covered: Dutch oven'))
+    await stub.user.click(named('Mark covered'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only 1 left')
+    expect(picker()).toBeNull()
+
+    stub.server.items = [{ ...before, claimed: 1 }]
+    act(() => onlineManager.setOnline(true))
+    refetch()
+
+    expect(await screen.findByText('1 of 3 claimed')).toBeInTheDocument()
+    expect(picker()).toHaveTextContent('2 still needed')
   })
 })
