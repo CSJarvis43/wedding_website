@@ -43,12 +43,14 @@ function StateSelect({
   onChange,
   invalid,
   describedBy,
+  held,
 }: {
   autoComplete: string
   value: string
   onChange: (value: string) => void
   invalid: boolean
   describedBy?: string
+  held?: boolean
 }) {
   return (
     <div className="relative">
@@ -58,10 +60,14 @@ function StateSelect({
         autoComplete={autoComplete}
         required
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        // A select has no readOnly: a held one ignores the choice, and React puts it back.
+        onChange={(event) => {
+          if (!held) onChange(event.target.value)
+        }}
+        aria-disabled={held || undefined}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
-        className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink aria-invalid:border-destructive"
+        className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-invalid:border-destructive"
       >
         <option value="">Choose…</option>
         {US_STATES.map((region) => (
@@ -99,6 +105,7 @@ export function AddressFieldset({
   onChange,
   autofill = true,
   narrow = false,
+  held = false,
 }: {
   values: AddressFields
   errors: AddressErrors
@@ -107,16 +114,25 @@ export function AddressFieldset({
   autofill?: boolean
   // For a narrow column: city on its own row at every width.
   narrow?: boolean
+  // A save is out: the fields refuse edits, but keep focus, which `disabled` would drop.
+  held?: boolean
 }) {
   const hint = (token: string) => (autofill ? token : 'off')
   const describedBy = (field: AddressField) =>
     errors[field] ? `${INPUT_ID[field]}-error` : undefined
+
+  const hold = {
+    readOnly: held,
+    'aria-disabled': held || undefined,
+    className: 'aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
+  }
 
   return (
     <fieldset className="flex flex-col gap-5">
       <legend className="sr-only">Mailing address</legend>
       <Field field="line1" label="Street address" error={errors.line1}>
         <Input
+          {...hold}
           id={INPUT_ID.line1}
           name="line1"
           autoComplete={hint('address-line1')}
@@ -133,6 +149,7 @@ export function AddressFieldset({
         error={errors.line2}
       >
         <Input
+          {...hold}
           id={INPUT_ID.line2}
           name="line2"
           autoComplete={hint('address-line2')}
@@ -157,6 +174,7 @@ export function AddressFieldset({
           className={cn('col-span-2', !narrow && 'sm:col-span-1')}
         >
           <Input
+            {...hold}
             id={INPUT_ID.city}
             name="city"
             autoComplete={hint('address-level2')}
@@ -174,10 +192,12 @@ export function AddressFieldset({
             onChange={(value) => onChange('state', value)}
             invalid={Boolean(errors.state)}
             describedBy={describedBy('state')}
+            held={held}
           />
         </Field>
         <Field field="zip" label="ZIP code" error={errors.zip}>
           <Input
+            {...hold}
             id={INPUT_ID.zip}
             name="zip"
             autoComplete={hint('postal-code')}

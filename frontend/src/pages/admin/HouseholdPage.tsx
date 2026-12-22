@@ -186,6 +186,7 @@ export function HouseholdPage() {
             <div className="flex min-w-0 flex-col gap-8">
               <AddressSection
                 key={id}
+                id={id}
                 address={data.address}
                 submittedAt={data.address_submitted_at}
               />
