@@ -73,13 +73,15 @@ def _conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
-def _household(session: Session, household_id: int) -> Household:
-    """The active household, locked until the transaction ends, or 404."""
+def _household(session: Session, household_id: int, *, removed: bool = False) -> Household:
+    """The active (or removed) household, locked until the transaction ends, or 404."""
     household = None
     if 1 <= household_id <= MAX_ID:
+        deleted = col(Household.deleted_at)
         household = session.exec(
             select(Household)
-            .where(Household.id == household_id, col(Household.deleted_at).is_(None))
+            .where(Household.id == household_id)
+            .where(deleted.is_not(None) if removed else deleted.is_(None))
             .with_for_update()
         ).first()
     if household is None:
@@ -106,17 +108,17 @@ def _added_plus_ones(session: Session, household_id: int) -> int:
     ).one()
 
 
-def _guest(session: Session, household: Household, guest_id: int) -> Guest:
-    """An active guest of this household, or 404."""
+def _guest(
+    session: Session, household: Household, guest_id: int, *, removed: bool = False
+) -> Guest:
+    """An active (or removed) guest of this household, locked, or 404."""
     guest = None
     if 1 <= guest_id <= MAX_ID:
+        deleted = col(Guest.deleted_at)
         guest = session.exec(
             select(Guest)
-            .where(
-                Guest.id == guest_id,
-                Guest.household_id == household.id,
-                col(Guest.deleted_at).is_(None),
-            )
+            .where(Guest.id == guest_id, Guest.household_id == household.id)
+            .where(deleted.is_not(None) if removed else deleted.is_(None))
             .with_for_update()
         ).first()
     if guest is None:
@@ -162,6 +164,62 @@ def add_household(body: HouseholdIn, _admin: CurrentAdmin, session: DbSession) -
     session.add(household)
     session.commit()
     return Created(id=household.id)
+
+
+class RemovedHousehold(BaseModel):
+    id: int
+    display_name: str
+    guest_count: int
+    removed_at: datetime
+
+
+class RemovedGuest(BaseModel):
+    id: int
+    household_id: int
+    household_name: str
+    first_name: str
+    last_name: str
+    removed_at: datetime
+
+
+class Removed(BaseModel):
+    households: list[RemovedHousehold]
+    guests: list[RemovedGuest]
+
+
+@router.get("/removed")
+def list_removed(_admin: CurrentAdmin, session: DbSession) -> Removed:
+    """Removed households, and removed guests of households that are still on the list."""
+    households = session.exec(
+        select(Household.id, Household.display_name, func.count(Guest.id), Household.deleted_at)
+        .outerjoin(Guest, (Guest.household_id == Household.id) & col(Guest.deleted_at).is_(None))
+        .where(col(Household.deleted_at).is_not(None))
+        .group_by(Household.id)
+        .order_by(col(Household.deleted_at).desc(), Household.id)
+    )
+    guests = session.exec(
+        select(Guest, Household.display_name)
+        .join(Household, col(Guest.household_id) == col(Household.id))
+        .where(col(Guest.deleted_at).is_not(None), col(Household.deleted_at).is_(None))
+        .order_by(col(Guest.deleted_at).desc(), col(Guest.id))
+    )
+    return Removed(
+        households=[
+            RemovedHousehold(id=id_, display_name=name, guest_count=count, removed_at=removed_at)
+            for id_, name, count, removed_at in households
+        ],
+        guests=[
+            RemovedGuest(
+                id=g.id,
+                household_id=g.household_id,
+                household_name=name,
+                first_name=g.first_name,
+                last_name=g.last_name,
+                removed_at=g.deleted_at,
+            )
+            for g, name in guests
+        ],
+    )
 
 
 @router.patch("/{household_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -226,4 +284,30 @@ def remove_guest(
     lock_imports(session)
     household = _household(session, household_id)
     _guest(session, household, guest_id).deleted_at = datetime.now(UTC)
+    session.commit()
+
+
+@router.post("/{household_id}/restore", status_code=status.HTTP_204_NO_CONTENT)
+def restore_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
+    lock_imports(session)
+    household = _household(session, household_id, removed=True)
+    _check_household_name_free(session, household.display_name, household.id)
+    household.deleted_at = None
+    session.commit()
+
+
+@router.post("/{household_id}/guests/{guest_id}/restore", status_code=status.HTTP_204_NO_CONTENT)
+def restore_guest(
+    household_id: int, guest_id: int, _admin: CurrentAdmin, session: DbSession
+) -> None:
+    lock_imports(session)
+    household = _household(session, household_id)
+    guest = _guest(session, household, guest_id, removed=True)
+    _check_guest_name_free(session, household, guest.first_name, guest.last_name, guest.id)
+    if (
+        guest.added_by_household
+        and _added_plus_ones(session, household.id) >= household.plus_one_allowance
+    ):
+        raise _conflict("Raise this household's plus-one allowance first.")
+    guest.deleted_at = None
     session.commit()

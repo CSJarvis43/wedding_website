@@ -368,7 +368,99 @@ def test_removing_a_household_keeps_its_gift_claims(client, engine):
         session.commit()
         item_id = item.id
 
-    remove(client, household_id)
+    assert remove(client, household_id).status_code == 204
 
     with Session(engine) as session:
         assert totals(session, [item_id]) == {item_id: 1}
+
+
+# Restore
+
+
+def restore(client, household_id, guest_id=None):
+    url = f"/api/admin/households/{household_id}"
+    if guest_id is not None:
+        url = f"{url}/guests/{guest_id}"
+    return client.post(f"{url}/restore")
+
+
+def test_the_removed_list_and_restore_require_an_admin(anonymous, engine):
+    household_id = add_household(engine, deleted_at="2027-01-01T00:00:00+00:00")
+
+    assert anonymous.get("/api/admin/households/removed").status_code == 401
+    assert restore(anonymous, household_id).status_code == 401
+    assert restore(anonymous, household_id, 1).status_code == 401
+
+
+def test_the_removed_list_has_households_and_guests_of_active_households(client, engine):
+    gone = add_household(engine, "The Roe Family", (("Richard", "Roe"), ("Mary", "Roe")))
+    richard = guests(engine, gone)[0].id
+    remove(client, gone, richard)
+    remove(client, gone)
+    kept = add_household(engine, guests=(("Jane", "Doe"), ("John", "Doe")))
+    john = guests(engine, kept)[1].id
+    remove(client, kept, john)
+
+    response = client.get("/api/admin/households/removed")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [(h["id"], h["display_name"], h["guest_count"]) for h in body["households"]] == [
+        (gone, "The Roe Family", 1)
+    ]
+    # Richard is left out until their household is back.
+    assert [(g["id"], g["household_id"], g["household_name"], g["first_name"], g["last_name"])
+            for g in body["guests"]] == [(john, kept, "The Doe Family", "John", "Doe")]  # fmt: skip
+    assert all(row["removed_at"] for row in body["households"] + body["guests"])
+
+
+def test_restoring_a_household_brings_back_its_access(client, engine):
+    household_id = add_household(engine)
+    token = household(engine, household_id).link_token
+    remove(client, household_id)
+
+    assert restore(client, household_id).status_code == 204
+
+    with Session(engine) as session:
+        assert household_for_token(session, token).id == household_id
+        assert [h.id for h in match_households(session, "Jane", "Doe")] == [household_id]
+    assert restore(client, household_id).status_code == 404
+
+
+def test_restoring_a_guest(client, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+    remove(client, household_id, guest_id)
+
+    assert restore(client, household_id, guest_id).status_code == 204
+
+    assert guests(engine, household_id)[0].deleted_at is None
+    assert restore(client, household_id, guest_id).status_code == 404
+
+
+def test_restoring_is_refused_when_the_name_has_been_taken(client, engine):
+    old = add_household(engine)
+    jane = guests(engine, old)[0].id
+    remove(client, old, jane)
+    add_guest(client, old)
+    assert restore(client, old, jane).status_code == 409
+
+    remove(client, old)
+    add(client)
+    assert restore(client, old).status_code == 409
+    assert household(engine, old).deleted_at is not None
+
+
+def test_restoring_an_added_plus_one_respects_the_allowance(client, engine):
+    household_id = add_household(engine, plus_one_allowance=1)
+    with Session(engine) as session:
+        session.add(
+            Guest(household_id=household_id, first_name="Sam", last_name="Sample",
+                  added_by_household=True)
+        )  # fmt: skip
+        session.commit()
+    sam = guests(engine, household_id)[-1].id
+    remove(client, household_id, sam)
+    edit(client, household_id, allowance=0)
+
+    assert restore(client, household_id, sam).status_code == 409
