@@ -87,6 +87,8 @@ function AddressForm({
   const save = useMutation({
     // Offline, fail at once rather than queue and send after the admin has moved on.
     networkMode: 'always',
+    // One at a time per household: a save left behind mustn't land after a newer one.
+    scope: { id: `household-address-${id}` },
     mutationFn: (address: AddressFields) =>
       apiPut(`/api/admin/households/${id}/address`, address),
     onSuccess: async (_, address) => {

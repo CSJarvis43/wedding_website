@@ -975,6 +975,24 @@ describe('AddressSection', () => {
       await waitFor(() => expect(path()).toBe('/admin'))
     })
 
+    it('sends a later save only after the one left behind, which could undo it', async () => {
+      const { actor, answerWith, puts, router } = await startSave()
+      await actor.click(backLink())
+      await actor.click(leaveButton())
+      await act(() => router.navigate('/admin/households/7'))
+      await openForm()
+      await actor.type(fields().line2, 'Apt 5')
+
+      await actor.click(saveButton())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(puts()).toHaveLength(1)
+
+      await answerWith(saved())
+      await waitFor(() => expect(puts()).toHaveLength(2))
+      expect(String(puts()[1][1]?.body)).toContain('Apt 5')
+      expect(await screen.findByText('Address saved')).toBeInTheDocument()
+    })
+
     it('holds the Back button too', async () => {
       const { router, answerWith, path } = await startSave(
         '/admin/households/8',
