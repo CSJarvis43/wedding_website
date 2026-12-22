@@ -16,6 +16,7 @@ import {
   initialReview,
   staticFlags,
   toConfirmRows,
+  wouldChange,
   type ConfirmResult,
   type AddressFields,
   type FieldError,
@@ -273,6 +274,8 @@ function RowPanel({
     onChange({ ...item, choice: { ...item.choice, ...patch } })
   const reasonId = useId()
   const importable = hasImportable(plan)
+  const nothingToChange =
+    item.choice.apply && plan.household !== null && !wouldChange(item)
   const reason = plan.household
     ? 'Nothing valid is left to import in this row.'
     : 'Choose a household to import this row.'
@@ -452,6 +455,11 @@ function RowPanel({
         >
           Import this row
         </Checkbox>
+        {nothingToChange && (
+          <p className="text-sm text-ink-muted">
+            Nothing will change unless you pick a new value
+          </p>
+        )}
         {!importable && (
           <p id={reasonId} className="text-sm text-ink-muted">
             {reason}
@@ -527,6 +535,15 @@ export function ImportPostablePage() {
   useLoginRedirect(confirm.error)
   const duplicates = duplicateHouseholds(rows)
   const toSend = toConfirmRows(rows)
+  // Why Import is off, if it is. A lookup in flight comes first: the rows may change.
+  const blockedReason =
+    resolving > 0
+      ? 'Waiting for household details…'
+      : duplicates.size > 0
+        ? 'Two rows are for the same household. Skip one or change its household first.'
+        : toSend.length === 0
+          ? 'Nothing will change yet. Tick a row, or pick a new value in one.'
+          : null
 
   return (
     <AdminLayout
@@ -654,30 +671,16 @@ export function ImportPostablePage() {
           <div className="mt-10">
             <Button
               className="h-11 min-h-11"
-              aria-describedby={
-                resolving > 0 || duplicates.size > 0 ? duplicateId : undefined
-              }
-              disabled={
-                toSend.length === 0 ||
-                duplicates.size > 0 ||
-                resolving > 0 ||
-                confirm.isPending
-              }
+              aria-describedby={blockedReason ? duplicateId : undefined}
+              disabled={blockedReason !== null || confirm.isPending}
               onClick={() => confirm.mutate(toSend)}
             >
               Import {plural(toSend.length, 'row', 'rows')}
             </Button>
-            {resolving > 0 ? (
+            {blockedReason && (
               <p id={duplicateId} className="mt-2 text-ink-muted">
-                Waiting for household details…
+                {blockedReason}
               </p>
-            ) : (
-              duplicates.size > 0 && (
-                <p id={duplicateId} className="mt-2 text-ink-muted">
-                  Two rows are for the same household. Skip one or change its
-                  household first.
-                </p>
-              )
             )}
           </div>
         </div>

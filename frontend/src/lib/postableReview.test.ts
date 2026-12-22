@@ -13,7 +13,9 @@ import {
   initialChoice,
   initialReview,
   staticFlags,
+  toConfirmRow,
   toConfirmRows,
+  wouldChange,
   type ReviewRow,
 } from './postableReview'
 
@@ -239,7 +241,8 @@ describe('toConfirmRows', () => {
       ],
     })
     const untouched = review(plan)
-    expect(toConfirmRows(untouched)[0]).toMatchObject({
+    expect(toConfirmRows(untouched)).toEqual([])
+    expect(toConfirmRow(untouched[0])).toMatchObject({
       address: null,
       use_new_address: false,
       people: [],
@@ -352,5 +355,43 @@ describe('toConfirmRows', () => {
       'use_new_address',
       'use_postable_name',
     ])
+  })
+})
+
+describe('rows that would change nothing', () => {
+  const differing = () =>
+    rowPlan(2, {
+      address: {
+        proposed: {
+          line1: '123 Example St',
+          line2: '',
+          city: 'Berthoud',
+          state: 'CO',
+          zip: '80513',
+        },
+        existing: existingAddress,
+        same: false,
+        errors: [],
+      },
+      people: [],
+    })
+
+  it('is not counted, sent or a duplicate until the new value is picked', () => {
+    const rows = review(differing(), { ...differing(), row: 3 })
+    expect(rows.every((r) => r.choice.apply)).toBe(true)
+
+    expect(wouldChange(rows[0])).toBe(false)
+    expect(toConfirmRows(rows)).toEqual([])
+    expect(duplicateHouseholds(rows).size).toBe(0)
+  })
+
+  it('counts once the new address is ticked', () => {
+    const rows = review(differing()).map((r) => ({
+      ...r,
+      choice: { ...r.choice, useNewAddress: true },
+    }))
+
+    expect(wouldChange(rows[0])).toBe(true)
+    expect(toConfirmRows(rows).map((r) => r.row)).toEqual([2])
   })
 })

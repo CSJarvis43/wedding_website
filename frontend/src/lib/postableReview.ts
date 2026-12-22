@@ -177,12 +177,24 @@ export function isApplied(row: ReviewRow): boolean {
   return row.choice.apply && row.plan.household !== null
 }
 
-// For every applied row that shares its household with another applied row: the numbers of
-// those other rows. Skipped rows don't count, so skipping or changing one clears the flag.
+// Whether an applied row would save anything: what is sent carries an address, a name or a
+// contact. A row whose values differ from what is on file, with nothing picked, saves
+// nothing, so it isn't counted, sent or checked for duplicates.
+export function wouldChange(row: ReviewRow): boolean {
+  if (!isApplied(row)) return false
+  const sent = toConfirmRow(row)
+  return (
+    sent.address !== null || sent.use_postable_name || sent.people.length > 0
+  )
+}
+
+// For every row that would change something and shares its household with another such row:
+// the numbers of those other rows. Skipped rows don't count, so skipping or changing one
+// clears the flag.
 export function duplicateHouseholds(rows: ReviewRow[]): Map<number, number[]> {
   const byHousehold = new Map<number, number[]>()
   for (const row of rows) {
-    if (!isApplied(row)) continue
+    if (!wouldChange(row)) continue
     const id = row.plan.household!.id
     byHousehold.set(id, [...(byHousehold.get(id) ?? []), row.plan.row])
   }
@@ -263,5 +275,5 @@ export function toConfirmRow(row: ReviewRow): ConfirmRow {
 }
 
 export function toConfirmRows(rows: ReviewRow[]): ConfirmRow[] {
-  return rows.filter(isApplied).map(toConfirmRow)
+  return rows.filter(wouldChange).map(toConfirmRow)
 }

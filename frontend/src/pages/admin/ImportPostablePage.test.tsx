@@ -784,6 +784,11 @@ describe('ImportPostablePage: confirming', () => {
     await user.click(
       within(panel(/Row 3/)).getByRole('checkbox', { name: 'Import this row' }),
     )
+    await user.click(
+      within(panel(/Row 4/)).getByRole('checkbox', {
+        name: 'Use the new address',
+      }),
+    )
 
     expect(screen.queryByText('Same household as row 3')).toBeNull()
     expect(confirmButton('Import 2 rows')).toBeEnabled()
@@ -899,6 +904,11 @@ describe('ImportPostablePage: confirming', () => {
     const householdFetches = () =>
       fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLDS_URL).length
     const before = householdFetches()
+    await user.click(
+      within(panel(/Row 4/)).getByRole('checkbox', {
+        name: 'Use the new address',
+      }),
+    )
 
     await user.click(confirmButton('Import 2 rows'))
 
@@ -1094,5 +1104,89 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     expect(
       screen.getByRole('button', { name: /^Import \d+ rows?$/ }),
     ).toBeEnabled()
+  })
+})
+
+describe('ImportPostablePage: rows that would change nothing', () => {
+  const CONFIRM_URL = '/api/admin/imports/postable'
+  const differing = rowPlan(2, {
+    address: {
+      proposed: {
+        line1: '123 Example St',
+        line2: '',
+        city: 'Berthoud',
+        state: 'CO',
+        zip: '80513',
+      },
+      existing: {
+        line1: '9 Old Example Rd',
+        line2: '',
+        city: 'Loveland',
+        state: 'CO',
+        zip: '80537',
+      },
+      same: false,
+      errors: [],
+    },
+    people: [],
+  })
+
+  async function open(rows: ReturnType<typeof rowPlan>[]) {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan(rows)),
+      [CONFIRM_URL]: () =>
+        Response.json({
+          addresses_saved: 1,
+          names_changed: 0,
+          contacts_saved: 0,
+          rows_applied: 1,
+        }),
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return { user, fetchMock }
+  }
+
+  it('does not count the row, says so, and disables Import with a reason', async () => {
+    await open([differing])
+
+    const button = screen.getByRole('button', { name: 'Import 0 rows' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription(/Nothing will change/)
+    expect(
+      within(panel(/Row 2/)).getByText(
+        'Nothing will change unless you pick a new value',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('does not block on a duplicate household, and counts once the new address is ticked', async () => {
+    const other = rowPlan(3, {
+      household: { id: 7, display_name: 'Jane & John Doe' },
+    })
+    const { user, fetchMock } = await open([differing, other])
+
+    expect(screen.queryByText('Same household as row 2')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Import 1 row' })).toBeEnabled()
+
+    await user.click(
+      within(panel(/Row 2/)).getByRole('checkbox', {
+        name: 'Use the new address',
+      }),
+    )
+    expect(screen.getByText('Same household as row 3')).toBeInTheDocument()
+    await user.click(
+      within(panel(/Row 3/)).getByRole('checkbox', { name: 'Import this row' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Import 1 row' }))
+
+    await screen.findByRole('status')
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
+    expect(
+      JSON.parse(init?.body as string).rows.map((r: { row: number }) => r.row),
+    ).toEqual([2])
   })
 })
