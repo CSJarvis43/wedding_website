@@ -9,7 +9,14 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
-from wedding import admin_api, audit_api, guest_api, imports_api, registry_api
+from wedding import (
+    admin_api,
+    audit_api,
+    guest_api,
+    households_api,
+    imports_api,
+    registry_api,
+)
 from wedding.db import get_session
 from wedding.settings import get_settings
 
@@ -25,6 +32,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="Wedding API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
+# Before admin_api, so its fixed paths win over /households/{household_id}.
+app.include_router(households_api.router)
 app.include_router(admin_api.router)
 app.include_router(audit_api.router)
 app.include_router(guest_api.router)

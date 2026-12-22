@@ -1,0 +1,153 @@
+"""Editing, removing and restoring households and guests from the dashboard (#102)."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlmodel import Session, select
+
+from wedding.auth import SESSION_COOKIE, create_session
+from wedding.main import app
+from wedding.models import AdminUser, AuditLog, Guest, Household
+
+
+@pytest.fixture
+def engine(migrated_database):
+    engine = create_engine(migrated_database)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def admin_id(engine) -> int:
+    with Session(engine) as session:
+        admin = AdminUser(email="admin@example.com", password_hash="unused")
+        session.add(admin)
+        session.commit()
+        return admin.id
+
+
+@pytest.fixture
+def anonymous(migrated_database):
+    with TestClient(app, base_url="https://testserver") as client:
+        yield client
+
+
+@pytest.fixture
+def client(anonymous, engine, admin_id):
+    with Session(engine) as session:
+        token = create_session(session, session.get(AdminUser, admin_id))
+        session.commit()
+    anonymous.cookies.set(SESSION_COOKIE, token)
+    return anonymous
+
+
+def add_household(engine, name="The Doe Family", guests=(("Jane", "Doe"),), **fields) -> int:
+    with Session(engine) as session:
+        fields.setdefault("link_token", f"token-{name.replace(' ', '-')}".ljust(22, "x"))
+        household = Household(display_name=name, **fields)
+        session.add(household)
+        session.flush()
+        for first, last in guests:
+            session.add(Guest(household_id=household.id, first_name=first, last_name=last))
+        session.commit()
+        return household.id
+
+
+def household(engine, household_id) -> Household:
+    with Session(engine) as session:
+        return session.get(Household, household_id)
+
+
+def audit_actors(engine, table, action) -> list[str]:
+    with Session(engine) as session:
+        rows = session.exec(
+            select(AuditLog).where(AuditLog.table_name == table, AuditLog.action == action)
+        )
+        return [row.actor for row in rows]
+
+
+def edit(client, household_id, name="The Doe Family", allowance=0):
+    return client.patch(
+        f"/api/admin/households/{household_id}",
+        json={"display_name": name, "plus_one_allowance": allowance},
+    )
+
+
+# Edit a household
+
+
+def test_editing_a_household_requires_an_admin(anonymous, engine):
+    household_id = add_household(engine)
+
+    assert edit(anonymous, household_id, "Someone Else").status_code == 401
+    assert household(engine, household_id).display_name == "The Doe Family"
+
+
+def test_an_admin_edits_the_name_and_allowance(client, engine, admin_id):
+    household_id = add_household(engine)
+
+    response = edit(client, household_id, "  The Roe Family  ", 2)
+
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+    saved = household(engine, household_id)
+    assert (saved.display_name, saved.plus_one_allowance) == ("The Roe Family", 2)
+    assert audit_actors(engine, "household", "update") == [f"admin:{admin_id}"]
+
+
+@pytest.mark.parametrize("household_id", [999, 0, 2**31])
+def test_editing_an_unknown_household_is_a_404(client, household_id):
+    assert edit(client, household_id).status_code == 404
+
+
+def test_editing_a_removed_household_is_a_404(client, engine):
+    household_id = add_household(engine, deleted_at="2027-01-01T00:00:00+00:00")
+
+    assert edit(client, household_id, "The Roe Family").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("name", "allowance"),
+    [("", 0), ("   ", 0), ("&&&", 0), ("x" * 201, 0), ("Doe\u200bFamily", 0),
+     ("The Doe Family", -1), ("The Doe Family", 11), ("The Doe Family", "2")],
+)  # fmt: skip
+def test_a_bad_name_or_allowance_is_rejected_without_echoing_it(client, engine, name, allowance):
+    household_id = add_household(engine)
+
+    response = edit(client, household_id, name, allowance)
+
+    assert response.status_code == 422
+    assert all(set(error) == {"loc", "type"} for error in response.json()["detail"])
+    assert household(engine, household_id).display_name == "The Doe Family"
+
+
+def test_another_households_name_is_refused(client, engine):
+    add_household(engine, "The Roe Family")
+    household_id = add_household(engine)
+
+    response = edit(client, household_id, "the roe-family")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Another household already has that name."}
+
+
+def test_duplicates_that_already_exist_can_still_be_edited(client, engine):
+    add_household(engine)
+    household_id = add_household(engine, link_token="y" * 22)
+
+    assert edit(client, household_id, "The Doe Family", 3).status_code == 204
+
+
+def test_the_allowance_cannot_drop_below_the_plus_ones_already_added(client, engine):
+    household_id = add_household(engine, plus_one_allowance=1)
+    with Session(engine) as session:
+        session.add(
+            Guest(household_id=household_id, first_name="Sam", last_name="Sample",
+                  added_by_household=True)
+        )  # fmt: skip
+        session.commit()
+
+    response = edit(client, household_id, allowance=0)
+
+    assert response.status_code == 409
+    assert household(engine, household_id).plus_one_allowance == 1
