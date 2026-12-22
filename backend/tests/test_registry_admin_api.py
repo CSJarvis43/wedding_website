@@ -1,9 +1,10 @@
 """The admin registry API: serializers, list, create, edit, remove and reorder."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from pg_helpers import add_household
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
@@ -165,8 +166,6 @@ def test_list_has_active_items_in_position_then_id_order(signed_in, engine):
 
 
 def test_list_counts_household_claims_and_admin_marks(signed_in, engine):
-    from pg_helpers import add_household
-
     item_id = add_item(engine, desired=4)
     with engine.begin() as conn:
         household_id = add_household(conn)
@@ -192,14 +191,76 @@ def test_list_shows_the_real_count_when_an_item_is_over_claimed(signed_in, engin
     assert (item["claimed"], item["over_claimed"]) == (3, True)
 
 
-def test_list_has_no_claimers_even_after_the_reveal(signed_in, engine):
-    add_item(engine)
-    app.dependency_overrides[get_now] = lambda: datetime(2100, 1, 1, tzinfo=UTC)
+# Claimers (#82). The test settings' reveal date is 2099-01-01 UTC.
+
+REVEAL_AT = datetime(2099, 1, 1, tzinfo=UTC)
+JUST_BEFORE = REVEAL_AT - timedelta(microseconds=1)
+FAMILY = "The Doe Family"
+
+
+def set_now(moment: datetime) -> None:
+    app.dependency_overrides[get_now] = lambda: moment
+
+
+def make_family(engine, **fields) -> int:
+    with engine.begin() as conn:
+        return add_household(conn, display_name=FAMILY, **fields)
+
+
+def assert_hides_claimers(response) -> None:
+    assert response.is_success
+    for leak in ('"claimers"', '"household_id"', '"display_name"', FAMILY):
+        assert leak not in response.text
+
+
+def test_before_the_reveal_no_response_names_a_claimer(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 2)
+    set_now(JUST_BEFORE)
+
+    listed = signed_in.get(ITEMS)
+
+    assert listed.json()["revealed"] is False
+    assert_hides_claimers(listed)
+    assert_hides_claimers(signed_in.patch(f"{ITEMS}/{item_id}", json={"note": "Any colour"}))
+    assert_hides_claimers(signed_in.post(ITEMS, json=VALID))
+
+
+@pytest.mark.parametrize("now", [REVEAL_AT, REVEAL_AT + timedelta(days=1)], ids=["at", "after"])
+def test_from_the_reveal_on_each_item_lists_its_claimers(signed_in, engine, now):
+    item_id = add_item(engine, desired=4)
+    add_item(engine, "Stand mixer", position=1)
+    family = make_family(engine)
+    removed = make_family(engine, deleted_at=datetime.now(UTC))
+    add_claim(engine, item_id, family, 1)
+    add_claim(engine, item_id, None, 1)
+    add_claim(engine, item_id, removed, 2)
+    set_now(now)
 
     body = signed_in.get(ITEMS).json()
 
     assert body["revealed"] is True
-    assert "claimers" not in body["items"][0]
+    oven, mixer = body["items"]
+    assert mixer["claimers"] == []
+    first, second = oven["claimers"]
+    assert set(first) == {"claim_id", "household_id", "display_name", "quantity", "created_at"}
+    assert first["claim_id"] < second["claim_id"]
+    assert (first["household_id"], first["display_name"], first["quantity"]) == (family, FAMILY, 1)
+    # A removed household's claim still counts, so it is still listed.
+    assert (second["household_id"], second["quantity"]) == (removed, 2)
+    assert datetime.fromisoformat(first["created_at"]).tzinfo is not None
+
+
+def test_create_and_patch_answers_have_claimers_from_the_reveal(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 1)
+    set_now(REVEAL_AT)
+
+    patched = signed_in.patch(f"{ITEMS}/{item_id}", json={"note": "Any colour"}).json()
+    created = signed_in.post(ITEMS, json=VALID).json()
+
+    assert [claimer["display_name"] for claimer in patched["claimers"]] == [FAMILY]
+    assert created["claimers"] == []
 
 
 # Create
