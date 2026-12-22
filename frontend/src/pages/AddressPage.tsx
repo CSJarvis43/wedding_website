@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, CircleAlert } from 'lucide-react'
+import { ChevronDownIcon } from 'lucide-react'
 import {
   type FormEvent,
   type ReactNode,
@@ -10,6 +10,7 @@ import {
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError, apiPut } from '@/lib/api'
@@ -57,18 +58,6 @@ function focusFirstInvalid(errors: AddressErrors) {
   if (first) document.getElementById(INPUT_ID[first])?.focus()
 }
 
-function ErrorMessage({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <p
-      id={id}
-      className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
-
 function Field({
   field,
   label,
@@ -86,9 +75,7 @@ function Field({
     <div className={`flex flex-col gap-2 ${className ?? ''}`}>
       <Label htmlFor={INPUT_ID[field]}>{label}</Label>
       {children}
-      {error && (
-        <ErrorMessage id={`${INPUT_ID[field]}-error`}>{error}</ErrorMessage>
-      )}
+      {error && <ErrorNote id={`${INPUT_ID[field]}-error`}>{error}</ErrorNote>}
     </div>
   )
 }
@@ -257,7 +244,7 @@ export function AddressPage() {
   if (me.isError) {
     return (
       <div className="flex flex-col items-start gap-6">
-        <ErrorMessage>Couldn&apos;t load this page. Try again.</ErrorMessage>
+        <ErrorNote>Couldn&apos;t load this page. Try again.</ErrorNote>
         <Button onClick={() => void me.refetch()}>Try again</Button>
       </div>
     )
@@ -346,13 +333,7 @@ export function AddressPage() {
         </fieldset>
 
         {general && (
-          <p
-            role="alert"
-            className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-          >
-            <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-            Something went wrong. Try again.
-          </p>
+          <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
         )}
         <div>
           <Button type="submit" disabled={save.isPending}>

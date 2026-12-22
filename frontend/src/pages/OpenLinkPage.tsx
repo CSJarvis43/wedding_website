@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { ApiError, apiPost } from '@/lib/api'
 import { GUEST_PAGES } from '@/lib/guestPages'
 
@@ -71,13 +71,7 @@ export function OpenLinkPage() {
     <main className="mx-auto flex min-h-svh max-w-prose flex-col justify-center gap-6 px-4 py-12 min-[480px]:px-6">
       {open.isError ? (
         <>
-          <p
-            role="alert"
-            className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-          >
-            <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-            {failureMessage(open.error)}
-          </p>
+          <ErrorNote role="alert">{failureMessage(open.error)}</ErrorNote>
           {canRetry(open.error) && (
             <div>
               <Button onClick={() => open.mutate()}>Try again</Button>

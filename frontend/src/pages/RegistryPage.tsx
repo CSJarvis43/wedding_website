@@ -1,27 +1,15 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 
 import { RegistryItemCard } from '@/components/registry/RegistryItemCard'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import {
   fetchRegistryPage,
   REGISTRY_ITEMS_KEY,
   type RegistryItem,
 } from '@/lib/registry'
-
-function ErrorNote({ children }: { children: string }) {
-  return (
-    <p
-      role="alert"
-      className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
 
 // The public registry: open to everyone, signed in or not. Ten items at a time, more as the
 // guest scrolls, with a "Show more" button for keyboards and browsers without scroll watching.
@@ -93,7 +81,9 @@ export function RegistryPage() {
   } else if (isError && !data) {
     body = (
       <div className="flex flex-col items-start gap-6">
-        <ErrorNote>Couldn&apos;t load the registry. Try again.</ErrorNote>
+        <ErrorNote role="alert">
+          Couldn&apos;t load the registry. Try again.
+        </ErrorNote>
         <Button onClick={() => void refetch()}>Try again</Button>
       </div>
     )
@@ -110,7 +100,9 @@ export function RegistryPage() {
         {hasNextPage ? (
           <div ref={sentinel} className="flex flex-col items-start gap-4">
             {isFetchNextPageError ? (
-              <ErrorNote>Couldn&apos;t load more. Try again.</ErrorNote>
+              <ErrorNote role="alert">
+                Couldn&apos;t load more. Try again.
+              </ErrorNote>
             ) : null}
             <Button
               variant="secondary"

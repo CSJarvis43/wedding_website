@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { ApiError, apiGet } from '@/lib/api'
 
 type HouseholdMe = { display_name: string }
@@ -29,13 +29,9 @@ export function WelcomePage() {
   if (me.isError) {
     return (
       <div className="flex flex-col items-start gap-6">
-        <p
-          role="alert"
-          className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-        >
-          <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
+        <ErrorNote role="alert">
           Couldn&apos;t load your invitation. Try again.
-        </p>
+        </ErrorNote>
         <Button onClick={() => void me.refetch()}>Try again</Button>
       </div>
     )
