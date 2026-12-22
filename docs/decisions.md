@@ -518,7 +518,7 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 
 ---
 
-## D26: Admins can enter a household's address (2026-12-22)
+## D27: Admins can enter a household's address (2026-12-22)
 
 **Context:** A guest who never uses their link can't be added to the address list, and a mistyped address can't be fixed (#67).
 
