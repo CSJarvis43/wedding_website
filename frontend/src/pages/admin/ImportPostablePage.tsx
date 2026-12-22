@@ -260,17 +260,22 @@ function RowPanel({
   const selectId = useId()
   // State, not resolve.variables: the query library renders too late to hold the select.
   const [chosen, setChosen] = useState<number | null>(null)
+  // Latest choice wins: only the newest lookup may replace the row or clear `chosen`. These
+  // callbacks run for superseded lookups too, so each one is still counted as finished.
+  const attempts = useRef(0)
   const resolve = useMutation({
-    mutationFn: (householdId: number) =>
+    mutationFn: ({ householdId }: { householdId: number; attempt: number }) =>
       apiPost<RowPlan>('/api/admin/imports/postable/resolve', {
         row: plan.source,
         household_id: householdId,
       }),
     onMutate: () => onResolveStart(),
-    onSuccess: (next, _householdId, generation) =>
-      onChange({ plan: next, choice: initialChoice(next) }, generation),
-    onSettled: (_data, _error, _householdId, generation) => {
-      setChosen(null)
+    onSuccess: (next, { attempt }, generation) => {
+      if (attempt !== attempts.current) return
+      onChange({ plan: next, choice: initialChoice(next) }, generation)
+    },
+    onSettled: (_data, _error, { attempt }, generation) => {
+      if (attempt === attempts.current) setChosen(null)
       if (generation !== undefined) onResolveEnd(generation)
     },
   })
@@ -336,7 +341,10 @@ function RowPanel({
               chosen={chosen}
               onChoose={(id) => {
                 setChosen(id)
-                resolve.mutate(id)
+                resolve.mutate({
+                  householdId: id,
+                  attempt: ++attempts.current,
+                })
               }}
             />
             {resolve.isError && !isUnauthorized(resolve.error) && (

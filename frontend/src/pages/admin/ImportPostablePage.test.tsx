@@ -1157,6 +1157,113 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     ).toBeDisabled()
   })
 
+  describe('when the household is changed again before the answer', () => {
+    // What resolve returns for a household, with a flag to tell the answers apart.
+    const answer = (id: number, name: string) =>
+      Response.json(
+        rowPlan(2, {
+          household: { id, display_name: name },
+          match: {
+            kind: 'chosen',
+            household_id: id,
+            candidates: [],
+            message: null,
+          },
+          flags: [`Answer for ${name}`],
+        }),
+      )
+    const richard = () => answer(9, 'Richard Roe')
+    const ann = () => answer(40, 'Ann Bad-Phone')
+    // Lets a released answer reach the page.
+    const settle = () => new Promise((r) => setTimeout(r, 20))
+
+    async function chooseRichardThenAnn() {
+      const lookups = { 9: deferred(), 40: deferred() }
+      const opened = await openRows([rowPlan(2)], (init) => {
+        const { household_id } = JSON.parse(init?.body as string)
+        return lookups[household_id as 9 | 40].promise
+      })
+      await within(panel(/Row 2/)).findByRole('option', {
+        name: 'Richard Roe, 1 guest',
+      })
+      await opened.user.selectOptions(householdSelect(), 'Richard Roe, 1 guest')
+      await chooseAnn(opened.user)
+      return { ...opened, lookups }
+    }
+
+    async function importedHousehold(
+      user: ReturnType<typeof userEvent.setup>,
+      fetchMock: ReturnType<typeof stubFetch>,
+    ) {
+      await user.click(importButton())
+      await screen.findByRole('status')
+      const [, init] = fetchMock.mock.calls.find(
+        ([url]) => url === CONFIRM_URL,
+      )!
+      return JSON.parse(init?.body as string).rows[0].household_id
+    }
+
+    it('ignores an earlier answer that arrives first, and keeps Import waiting', async () => {
+      const { lookups } = await chooseRichardThenAnn()
+
+      lookups[9].release(richard())
+      await settle()
+
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(importButton()).toBeDisabled()
+      lookups[40].release(ann())
+      expect(
+        await screen.findByText('Answer for Ann Bad-Phone'),
+      ).toBeInTheDocument()
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      await waitFor(() => expect(importButton()).toBeEnabled())
+    })
+
+    it('ignores an earlier answer that arrives last', async () => {
+      const { user, fetchMock, lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(ann())
+      await settle()
+      expect(importButton()).toBeDisabled()
+      lookups[9].release(richard())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      expect(screen.getByText('Answer for Ann Bad-Phone')).toBeInTheDocument()
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(await importedHousehold(user, fetchMock)).toBe(40)
+    })
+
+    it('does not report an earlier lookup that fails late', async () => {
+      const { lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(ann())
+      await settle()
+      lookups[9].release(notFound())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+    })
+
+    it('stays on the planned household when the latest lookup fails, even if an earlier one succeeds', async () => {
+      const { user, fetchMock, lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(notFound())
+      await settle()
+      lookups[9].release(richard())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "That household wasn't found.",
+      )
+      expect(householdSelect()).toHaveDisplayValue('Jane & John Doe, 2 guests')
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(await importedHousehold(user, fetchMock)).toBe(7)
+    })
+  })
+
   it('ignores an answer that arrives after a new file was previewed', async () => {
     const resolve = deferred()
     let previews = 0
