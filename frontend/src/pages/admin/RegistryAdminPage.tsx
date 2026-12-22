@@ -391,6 +391,7 @@ export function RegistryAdminPage() {
     if (isGone(update.error)) update.reset()
     if (isGone(remove.error)) remove.reset()
     if (isGone(mark.error)) mark.reset()
+    if (unmark.isError) unmark.reset()
   }
   // Waits out the saves that disable the buttons it might go to.
   const focusOn = useFocusRequest(
@@ -630,11 +631,14 @@ export function RegistryAdminPage() {
                   }
                   marksBusy={marksBusy}
                   markError={markErrorFor(item)}
-                  // A 404 means the mark is already gone, which is what was asked.
+                  // Only while the mark is still there: a lost answer may have removed
+                  // it, and a 404 means it was already gone.
                   unmarkFailed={
                     unmark.isError &&
                     !isGone(unmark.error) &&
-                    unmark.variables.itemId === item.id
+                    item.admin_marks.some(
+                      (other) => other.id === unmark.variables.markId,
+                    )
                   }
                   onUnmark={(markId) => sendUnmark(item, markId)}
                   onAskMark={() => ask({ id: item.id, step: 'mark' })}

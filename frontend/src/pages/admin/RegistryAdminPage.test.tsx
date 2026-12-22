@@ -2176,3 +2176,53 @@ describe('focus while a mark is being saved', () => {
     expect(named('Edit Dutch oven')).toHaveFocus()
   })
 })
+
+describe('an old failure to remove a mark', () => {
+  const mark = (id: number) => ({
+    id,
+    quantity: 1,
+    created_at: '2027-03-01T18:00:00Z',
+  })
+  const oven = (marks: ReturnType<typeof mark>[]) =>
+    item(3, 'Dutch oven', { claimed: marks.length, admin_marks: marks })
+
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const failed = () => soon().then(() => new Response(null, { status: 500 }))
+
+  it('says nothing when the mark is gone after all', async () => {
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry(
+      [oven([mark(7)])],
+      {
+        '/api/admin/registry/marks/7': () => {
+          // Saved, but the answer was lost.
+          stub.server.items = [oven([])]
+          return failed()
+        },
+      },
+    )
+
+    await stub.user.click(await found('Remove mark: 1 on Dutch oven'))
+
+    await waitFor(() => expect(screen.queryByText(/marked by you/)).toBeNull())
+    await waitFor(() => expect(named('Mark covered: Dutch oven')).toBeEnabled())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('goes once a later change is saved', async () => {
+    const { user } = stubRegistry([oven([mark(7)])], {
+      '/api/admin/registry/marks/7': failed,
+    })
+    await user.click(await found('Remove mark: 1 on Dutch oven'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove the mark. Try again.",
+    )
+
+    await user.click(named('Mark covered: Dutch oven'))
+    await user.click(named('Mark covered'))
+
+    expect(
+      await screen.findByText('1 marked by you (mark 2 of 2)'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
