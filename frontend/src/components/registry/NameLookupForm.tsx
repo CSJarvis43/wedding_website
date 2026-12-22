@@ -1,12 +1,35 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { apiPost } from '@/lib/api'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { TextButton } from '@/components/ui/text-link'
+import { ApiError, apiPost } from '@/lib/api'
 
 type Field = 'first' | 'last'
+
+type Choice = { id: number; display_name: string }
+
+// Wording of our own: what the server says about these isn't the guest's to fix.
+const FAILURES: Record<number, string> = {
+  422: 'Check both names and try again.',
+  429: 'Too many attempts. Please try again later.',
+}
+
+function messageFor(error: unknown): string {
+  if (error instanceof ApiError) {
+    // The server's own words for no match: contact the couple.
+    if (error.status === 404 && error.detail) return error.detail
+    if (FAILURES[error.status]) return FAILURES[error.status]
+  }
+  return 'Something went wrong. Try again.'
+}
+
+// The joined radio segments, restyled as a stacked list in sentence case.
+const choiceClass =
+  'h-auto min-h-[52px] flex-none justify-start py-3 text-left text-base font-normal tracking-normal! normal-case not-first:-mt-px not-first:ml-0'
 
 const FIELDS = [
   {
@@ -37,16 +60,39 @@ export function NameLookupForm({
   // Two clicks in one tick both come before `busy` renders.
   const sending = useRef(false)
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
+  const [failure, setFailure] = useState<string | null>(null)
+  // The households to pick from, when the name matched several.
+  const [choices, setChoices] = useState<Choice[] | null>(null)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const firstChoice = useRef<HTMLSpanElement>(null)
+  const goneBack = useRef(false)
 
-  async function send() {
+  useEffect(() => {
+    if (choices) firstChoice.current?.focus()
+    else if (goneBack.current) inputs.current.first?.focus()
+  }, [choices])
+
+  async function send(householdId?: number) {
     sending.current = true
     setBusy(true)
+    setFailure(null)
     try {
-      await apiPost('/api/household/lookup', {
-        first_name: values.first.trim(),
-        last_name: values.last.trim(),
-      })
-      await onRecognized()
+      const several = await apiPost<{ choices: Choice[] } | undefined>(
+        '/api/household/lookup',
+        {
+          first_name: values.first.trim(),
+          last_name: values.last.trim(),
+          household_id: householdId,
+        },
+      )
+      if (several) {
+        setChoices(several.choices)
+        setChosen(null)
+      } else {
+        await onRecognized()
+      }
+    } catch (error) {
+      setFailure(messageFor(error))
     } finally {
       sending.current = false
       setBusy(false)
@@ -56,6 +102,11 @@ export function NameLookupForm({
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (sending.current) return
+    if (choices) {
+      if (chosen === null) setFailure('Choose your household')
+      else void send(chosen)
+      return
+    }
     const missing = FIELDS.filter(({ field }) => !values[field].trim())
     setErrors(
       Object.fromEntries(
@@ -67,6 +118,60 @@ export function NameLookupForm({
       return
     }
     void send()
+  }
+
+  const problem = failure ? <ErrorNote role="alert">{failure}</ErrorNote> : null
+  const submit = (label: string) => (
+    <Button
+      type="submit"
+      className="self-start"
+      disabled={busy}
+      focusableWhenDisabled
+    >
+      {busy ? 'Looking…' : label}
+    </Button>
+  )
+
+  if (choices) {
+    return (
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+        <RadioGroup
+          legend="Which household are you in?"
+          className="flex-col"
+          value={chosen}
+          onValueChange={(value) => {
+            setChosen(value as number)
+            setFailure(null)
+          }}
+        >
+          {choices.map((choice, index) => (
+            <RadioGroupItem
+              key={choice.id}
+              ref={index === 0 ? firstChoice : undefined}
+              value={choice.id}
+              className={choiceClass}
+            >
+              <span className="min-w-0">{choice.display_name}</span>
+            </RadioGroupItem>
+          ))}
+        </RadioGroup>
+        {problem}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {submit('Continue')}
+          <TextButton
+            onClick={() => {
+              // Not while a choice is on its way: it would sign them in all the same.
+              if (sending.current) return
+              goneBack.current = true
+              setFailure(null)
+              setChoices(null)
+            }}
+          >
+            That&apos;s not me
+          </TextButton>
+        </div>
+      </form>
+    )
   }
 
   return (
@@ -105,14 +210,8 @@ export function NameLookupForm({
           </div>
         ))}
       </div>
-      <Button
-        type="submit"
-        className="self-start"
-        disabled={busy}
-        focusableWhenDisabled
-      >
-        {busy ? 'Looking…' : 'Find me'}
-      </Button>
+      {problem}
+      {submit('Find me')}
     </form>
   )
 }

@@ -94,3 +94,148 @@ describe('the name lookup', () => {
     await act(async () => post.release(signedIn()))
   })
 })
+
+const choices = () =>
+  Response.json({
+    choices: [
+      { id: 3, display_name: 'The Doe Family' },
+      { id: 4, display_name: 'Jane Doe and Guest' },
+    ],
+  })
+
+async function getChoices(replies: (() => Response | Promise<Response>)[]) {
+  let call = 0
+  const view = setup(() => replies[call++]())
+  await typeName(view.user)
+  await view.user.click(findMe())
+  await screen.findByRole('group', { name: 'Which household are you in?' })
+  return view
+}
+
+const radio = (name: string) => screen.getByRole('radio', { name })
+const button = (name: string) => screen.getByRole('button', { name })
+
+describe('several matching households', () => {
+  it('asks which one, starting on the first', async () => {
+    const { onRecognized } = await getChoices([choices])
+
+    expect(radio('The Doe Family')).not.toBeChecked()
+    expect(radio('Jane Doe and Guest')).not.toBeChecked()
+    await waitFor(() => expect(radio('The Doe Family')).toHaveFocus())
+    expect(onRecognized).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing until one is chosen, then sends the choice', async () => {
+    const { user, sent, onRecognized, queryClient } = await getChoices([
+      choices,
+      signedIn,
+    ])
+
+    await user.click(button('Continue'))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose your household')
+    expect(sent()).toHaveLength(1)
+
+    await user.click(radio('Jane Doe and Guest'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(button('Continue'))
+
+    await waitFor(() => expect(onRecognized).toHaveBeenCalledOnce())
+    expect(sent()[1]).toEqual({
+      first_name: 'Jane',
+      last_name: 'Doe',
+      household_id: 4,
+    })
+    expect(queryClient.getMutationCache().getAll()).toEqual([])
+  })
+
+  it('goes back to the names, as typed, on "That\'s not me"', async () => {
+    const { user, sent } = await getChoices([choices, signedIn])
+
+    await user.click(button("That's not me"))
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(firstName()).toHaveValue('  Jane ')
+    expect(lastName()).toHaveValue(' Doe  ')
+    expect(firstName()).toHaveFocus()
+    await user.click(findMe())
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(sent()[1]).not.toHaveProperty('household_id')
+  })
+})
+
+const refused = (status: number, detail: unknown) => () =>
+  Response.json({ detail }, { status })
+const NOT_FOUND = "We couldn't find you. Please contact the couple."
+
+describe('a lookup that does not sign in', () => {
+  it.each([
+    ['no match', refused(404, NOT_FOUND), NOT_FOUND],
+    [
+      'too many tries',
+      refused(429, 'Too many attempts. Try again later.'),
+      'Too many attempts. Please try again later.',
+    ],
+    ['invalid names', refused(422, []), 'Check both names and try again.'],
+    [
+      'a server error',
+      refused(500, 'nope'),
+      'Something went wrong. Try again.',
+    ],
+    [
+      'no network',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      'Something went wrong. Try again.',
+    ],
+  ])('explains %s and keeps the names', async (_name, reply, message) => {
+    const { user, onRecognized } = setup(reply)
+    await typeName(user)
+
+    await user.click(findMe())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(firstName()).toHaveValue('  Jane ')
+    expect(findMe()).not.toHaveAttribute('aria-disabled', 'true')
+    expect(onRecognized).not.toHaveBeenCalled()
+  })
+
+  it('drops the message while trying again', async () => {
+    const post = held()
+    let call = 0
+    const { user } = setup(() =>
+      call++ === 0 ? refused(500, 'nope')() : post.reply(),
+    )
+    await typeName(user)
+    await user.click(findMe())
+    await screen.findByRole('alert')
+
+    await user.click(findMe())
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => post.release(signedIn()))
+  })
+
+  it('explains a refused choice and stays on the choices', async () => {
+    const { user } = await getChoices([choices, refused(404, NOT_FOUND)])
+    await user.click(radio('The Doe Family'))
+
+    await user.click(button('Continue'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_FOUND)
+    expect(radio('The Doe Family')).toBeChecked()
+  })
+})
+
+describe('a late answer', () => {
+  it('still says who it is after the form has gone', async () => {
+    const post = held()
+    const { user, onRecognized, unmount } = setup(post.reply)
+    await typeName(user)
+    await user.click(findMe())
+
+    unmount()
+    await act(async () => post.release(signedIn()))
+
+    await waitFor(() => expect(onRecognized).toHaveBeenCalledOnce())
+  })
+})
