@@ -452,12 +452,25 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 ### Admin item management (#77)
 
 **Decision:** Admins add, edit, reorder and remove items through `/api/admin/registry` (`GET`/`POST /items`, `PATCH`/`DELETE /items/{id}`, `PUT /order`), all behind the admin session, so every change is audited as `admin:<id>` (D15).
-- **Removing is a soft delete.** It sets `deleted_at` through the ORM object, so the claims stay (and an admin can still see what was claimed) and the audit log gets a row. A removed item is a 404 to every route here and can't be claimed. Re-seeding matches by name including removed items, so it never brings one back.
+- **Removing is a soft delete.** It sets `deleted_at` through the ORM object, so the claims stay in the database and the audit log gets a row. Removed gifts aren't listed, so an admin can no longer see who claimed them. A removed item is a 404 to every route here and can't be claimed. Re-seeding matches by name including removed items, so it never brings one back.
 - **Order is positions 0..n-1.** `registry.reorder()` takes every active item's id exactly once, locks the items, and rewrites `position` through the objects, only where it changed. A create appends at max + 1. The lock serializes reorder against reorder, edit and remove, not against a concurrent create: that lands at the end and may tie a position, and ties sort by id until the next reorder.
-- **One serializer builds every admin response:** `admin_items()` (one totals query, one marks query) calls `admin_item(item, claimed, admin_marks)`, which extends the shared `public_item`. `claimed` is the real count, never clamped, with `over_claimed` and the admin's own marks (claims with no household, which hold no PII). Its signature differs from the spec's sketch (`admin_item(item, claimed, admin_marks)`), so #82 adds the reveal-gated `claimers` list in these two functions and no route.
+- **One serializer builds every admin response:** `admin_items()` (one totals query, one marks query) calls `admin_item(item, claimed, admin_marks)`, which extends the shared `public_item`. `claimed` is the real count, never clamped, with `over_claimed` and the admin's own marks (claims with no household, which hold no PII). Its signature differs from the spec's sketch (`admin_item(item, claimed, admin_marks)`). #82 added the reveal-gated `claimers` list in these two functions (below).
 - **Limits:** `desired` is 1 to `MAX_DESIRED` (1000) so a typo can't make a nine-digit gift count. `price_cents` fits the 32-bit column. `image_url` is a plain http(s) link until picture uploads (#73). Lowering `desired` below what's claimed is allowed and shows as over-claimed; claims are never changed.
 
 **Rejected:** A claimed counter or per-route serializers (#82 needs one place). A bulk `UPDATE` for reorder or remove (no audit rows).
+
+### Admin view and marks (#82)
+
+**Decision:** Admins see how much of each gift is covered, but not by whom until `REGISTRY_REVEAL_AT`. They can mark gifts covered and take a mark back.
+- **One gate.** `admin_items(session, items, now)` calls `claims_revealed` itself, so no route passes a boolean. Claimers are queried only once revealed, so before that no household name is even loaded, and `claimers` is absent from every admin response. From then on each item has `claimers` (`claim_id`, `household_id`, `display_name`, `quantity`, `created_at`, by claim id), `[]` when there are none. Removed households are included, since their claims still count.
+- **Marks** are claims with no household. `POST /items/{id}/marks {quantity}` goes through `registry.claim()`, so the item's row lock covers a mark racing a guest's claim (409 `Only N left`). `DELETE /marks/{claim_id}` removes only a mark: a household's claim gets the same 404 as a missing id, so it can't be used to probe.
+- **On the page**, "Mark covered" asks inline in the gift's row, one question open at a time, and each mark is its own line with "Remove mark". The open question follows what's left if the list changes. A failure other than 401 refetches, since a lost answer may still have saved.
+- **Link reminder.** The household page says "Opening this link signs you in as this household.", a third safeguard against an accidental spoiler, beside hiding claims from an admin browser and the signed-in header.
+- **Dates** in the reveal banner and the claimer list are shown in `America/Denver`, so they don't shift with the browser's zone. The repo records no time zone elsewhere. This one comes from the venue (Berthoud, Colorado).
+
+**Rejected:** A dialog for marking (the row has room, and Remove already asks there). One "marked by you" total (a single mark couldn't be taken back).
+
+**Limits:** As R6 says, the reveal keeps the surprise for a couple who doesn't go looking: opening a household's link in another browser, or reading the database, still shows claims.
 
 ---
 
