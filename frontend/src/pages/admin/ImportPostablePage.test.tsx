@@ -367,6 +367,26 @@ describe('ImportPostablePage: rows', () => {
     )
   })
 
+  it('says so, with nothing to review, when the file has no rows', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan([])),
+    })
+    renderRoute('/admin/import/postable')
+
+    await choose(csvFile())
+
+    expect(
+      await screen.findByText('This file has no rows to import.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Summary' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /^Import \d+ rows?$/ }),
+    ).toBeNull()
+    expect(screen.queryByText(/Nothing will change yet/)).toBeNull()
+  })
+
   it('shows the message from a failed preview instead of rows', async () => {
     stubFetch({
       '/api/admin/me': me,

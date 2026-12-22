@@ -643,7 +643,10 @@ export function ImportPostablePage() {
           </p>
         </div>
       )}
-      {preview.data && (
+      {preview.data?.rows.length === 0 && (
+        <p className="mt-10 text-ink">This file has no rows to import.</p>
+      )}
+      {preview.data && preview.data.rows.length > 0 && (
         <div className="mt-10">
           <Summary plan={preview.data} />
           <ul className="mt-6 flex flex-col gap-6">
