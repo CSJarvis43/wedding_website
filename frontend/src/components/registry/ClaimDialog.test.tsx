@@ -1068,12 +1068,55 @@ describe('"Not you?" on the confirm step', () => {
       fireEvent.click(claim)
     })
 
-    expect(server.sent()).toEqual([SIGN_OUT])
     await waitFor(() => expect(claim).toHaveAttribute('aria-disabled', 'true'))
+    // Let anything else that was going to be sent go.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    expect(server.sent()).toEqual([SIGN_OUT])
     expectOff(leave)
     await act(async () => signout.release(answer(500)))
-    expect(claim).not.toHaveAttribute('aria-disabled', 'true')
+    await waitFor(() =>
+      expect(claim).not.toHaveAttribute('aria-disabled', 'true'),
+    )
   })
+
+  it.each([
+    ['the same gift', 0],
+    ['another gift', 1],
+  ])(
+    'still holds back claims in a dialog reopened on %s',
+    async (_name, index) => {
+      const server = fakeRegistry({ items: [fakeItem(1), fakeItem(2)] })
+      const signout = held()
+      server.state.signout = signout.reply
+      renderRegistry()
+      await screen.findByText('Gift 2')
+      const user = userEvent.setup()
+      const open = async (at: number) => {
+        await user.click(
+          screen.getAllByRole('button', { name: "I'll get this" })[at],
+        )
+        return within(await screen.findByRole('dialog'))
+      }
+      const first = await open(0)
+      await user.click(await notMe(first))
+      await user.click(first.getByRole('button', { name: 'Close' }))
+      await dialogGone()
+
+      const second = await open(index)
+      const claim = await confirm(second)
+      expectOff(claim)
+      expectOff(await notMe(second))
+      await user.click(claim)
+      await user.click(await notMe(second))
+
+      expect(server.sent()).toEqual([SIGN_OUT])
+      server.state.me = () => answer(401)
+      await act(async () =>
+        signout.release(new Response(null, { status: 204 })),
+      )
+      expect(await lookupTitle(second)).toBeInTheDocument()
+    },
+  )
 
   it('is not possible while a claim is on the way', async () => {
     const server = fakeRegistry()

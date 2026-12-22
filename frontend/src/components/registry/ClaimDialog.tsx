@@ -27,6 +27,8 @@ import { NameLookupForm } from './NameLookupForm'
 import { StepTitle } from './StepTitle'
 import { useEarlierMutation } from './useEarlierMutation'
 
+const SIGN_OUT_KEY = ['signout']
+
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
 
@@ -166,32 +168,31 @@ export function ClaimDialog({
   const left = onlyLeft(error) ?? lastLeft
   const quantity = Math.min(picked, left)
 
-  // "Not you?": another household's browser. No claim goes out while it's being signed out.
-  const claiming = useIsMutating({ mutationKey: ['claim'] }) > 0
-  const signingOut = useRef(false)
-  const [leaving, setLeaving] = useState(false)
-  const [stayed, setStayed] = useState(false)
-  const signOut = async () => {
-    // A claim on its way, for this gift or another, would go out under the name being left.
-    if (sending.current || claiming || signingOut.current) return
-    signingOut.current = true
-    setLeaving(true)
-    setStayed(false)
-    try {
+  // "Not you?": another household's browser. A keyed mutation, so a dialog reopened while the
+  // sign-out is slow still sends no claim. It holds no names.
+  const leave = useMutation({
+    mutationKey: SIGN_OUT_KEY,
+    networkMode: 'always',
+    mutationFn: async () => {
       await apiPost('/api/household/signout')
       await resetHousehold(queryClient)
-    } catch {
-      setStayed(true)
-    } finally {
-      signingOut.current = false
-      setLeaving(false)
-    }
+    },
+  })
+  const leaving = useIsMutating({ mutationKey: SIGN_OUT_KEY }) > 0
+  const claiming = useIsMutating({ mutationKey: ['claim'] }) > 0
+  // Asked of the cache, which knows before the next render does.
+  const signingOut = () =>
+    queryClient.isMutating({ mutationKey: SIGN_OUT_KEY }) > 0
+  const signOut = () => {
+    // A claim on its way, for this gift or another, would go out under the name being left.
+    if (sending.current || claiming || signingOut()) return
+    leave.mutate()
   }
 
   const send = () => {
-    if (sending.current || signingOut.current) return
+    if (sending.current || signingOut()) return
     sending.current = true
-    setStayed(false)
+    leave.reset()
     // Kept, since sending clears the refusal it came from.
     setLastLeft(left)
     claim.mutate(quantity)
@@ -343,7 +344,7 @@ export function ClaimDialog({
             : `Only ${left} left`}
         </ErrorNote>
       ) : null}
-      {stayed ? (
+      {leave.isError ? (
         <ErrorNote role="alert">
           Couldn&apos;t sign you out. Try again.
         </ErrorNote>
