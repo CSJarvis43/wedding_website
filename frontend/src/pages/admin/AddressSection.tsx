@@ -3,15 +3,23 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import { AddressFieldset } from '@/components/address/AddressFieldset'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
-import { EMPTY, INPUT_ID } from '@/lib/addressForm'
+import {
+  EMPTY,
+  focusFirstInvalid,
+  INPUT_ID,
+  serverFieldErrors,
+} from '@/lib/addressForm'
 import {
   ADDRESS_FIELDS,
+  type AddressErrors,
   type AddressField,
   type AddressFields,
   validateAddress,
 } from '@/lib/addressRules'
-import { apiPut } from '@/lib/api'
+import { ApiError, apiPut } from '@/lib/api'
+import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { useFocusRequest } from './useFocusRequest'
 
@@ -31,6 +39,18 @@ function formatDate(iso: string) {
   })
 }
 
+const hasStatus = (error: unknown, status: number) =>
+  error instanceof ApiError && error.status === status
+
+// What to say about a failed save. Nothing when the fields say it, or on a 401, which leaves
+// for the login page.
+function failureMessage(error: unknown): string | null {
+  if (!error || hasStatus(error, 401)) return null
+  if (hasStatus(error, 404)) return 'That household is no longer on the list.'
+  if (Object.keys(serverFieldErrors(error)).length > 0) return null
+  return "Couldn't save the address. Try again."
+}
+
 // `opened` is the stored address as it was when the form opened: a later refetch doesn't
 // replace what the admin is editing.
 function AddressForm({
@@ -46,6 +66,7 @@ function AddressForm({
 }) {
   const queryClient = useQueryClient()
   const [values, setValues] = useState(opened)
+  const [errors, setErrors] = useState<AddressErrors>({})
   // Two submits in one tick both come before `isPending` renders.
   const sending = useRef(false)
   const save = useMutation({
@@ -61,10 +82,18 @@ function AddressForm({
         }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'households'] }),
       ]),
+    onError: (error) => {
+      const fieldErrors = serverFieldErrors(error)
+      setErrors(fieldErrors)
+      focusFirstInvalid(fieldErrors)
+    },
     onSettled: () => {
       sending.current = false
     },
   })
+
+  useLoginRedirect(save.error)
+  const failure = failureMessage(save.error)
 
   useEffect(() => {
     document.getElementById(INPUT_ID.line1)?.focus()
@@ -72,13 +101,19 @@ function AddressForm({
 
   function change(field: AddressField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
+    setErrors((current) => ({ ...current, [field]: undefined }))
   }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (sending.current) return
-    const { address } = validateAddress(values)
-    if (address === null) return
+    save.reset()
+    const { address, errors: found } = validateAddress(values)
+    setErrors(found)
+    if (address === null) {
+      focusFirstInvalid(found)
+      return
+    }
     // Nothing to save. Sending it anyway could undo a newer change, and would move the date.
     if (ADDRESS_FIELDS.every((field) => address[field] === opened[field])) {
       onClose()
@@ -93,12 +128,13 @@ function AddressForm({
       {/* Autofill off: the browser would offer the admin's own address. */}
       <AddressFieldset
         values={values}
-        errors={{}}
+        errors={errors}
         onChange={change}
         autofill={false}
         narrow
         held={save.isPending}
       />
+      {failure && <ErrorNote role="alert">{failure}</ErrorNote>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Button
           type="submit"

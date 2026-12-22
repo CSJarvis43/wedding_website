@@ -334,4 +334,132 @@ describe('AddressSection', () => {
       expect(puts()).toHaveLength(1)
     })
   })
+
+  describe('errors', () => {
+    it('shows inline errors linked to their fields, sends nothing, and focuses the first', async () => {
+      const { puts } = fakeHousehold(noAddress())
+      renderRoute('/admin/households/7')
+      const actor = await openForm('Enter address')
+
+      await actor.click(saveButton())
+
+      const all = fields()
+      expect(all.line1).toHaveAccessibleDescription(
+        'Enter your street address.',
+      )
+      expect(all.line1).toHaveAttribute('aria-invalid', 'true')
+      expect(all.line1).toHaveFocus()
+      expect(all.city).toHaveAccessibleDescription('Enter your city.')
+      expect(all.state).toHaveAccessibleDescription('Choose your state.')
+      expect(all.zip).toHaveAccessibleDescription(
+        'Enter a ZIP like 80513 or 80513-1234.',
+      )
+      expect(puts()).toHaveLength(0)
+
+      // Typing in a field clears its error, and only its own.
+      await actor.type(all.line1, '1')
+
+      expect(all.line1).not.toHaveAttribute('aria-invalid')
+      expect(all.city).toHaveAttribute('aria-invalid', 'true')
+    })
+
+    it("shows the server's rejection under its field, and focuses it", async () => {
+      fakeHousehold(household(), () =>
+        Response.json(
+          { detail: [{ loc: ['body', 'zip'], type: 'value_error' }] },
+          { status: 422 },
+        ),
+      )
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+
+      await actor.click(saveButton())
+
+      await waitFor(() => expect(fields().zip).toHaveFocus())
+      expect(fields().zip).toHaveAccessibleDescription(
+        'Enter a ZIP like 80513 or 80513-1234.',
+      )
+      expect(fields().line2).toHaveValue('Apt 4')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(saveButton()).toHaveAttribute('aria-disabled', 'false')
+    })
+
+    const GENERAL = "Couldn't save the address. Try again."
+    const failures = [
+      ['a server error', () => new Response(null, { status: 500 }), GENERAL],
+      [
+        'a network failure',
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        GENERAL,
+      ],
+      [
+        'a 422 that names no field of the form',
+        () => Response.json({ detail: [] }, { status: 422 }),
+        GENERAL,
+      ],
+      [
+        'a removed household',
+        () => new Response(null, { status: 404 }),
+        'That household is no longer on the list.',
+      ],
+    ] as const
+
+    it.each(failures)(
+      'says so after %s, keeping what was typed and the focus',
+      async (_name, fail, message) => {
+        const { puts } = fakeHousehold(household(), fail)
+        renderRoute('/admin/households/7')
+        const actor = await openForm()
+        await actor.type(fields().line2, 'Apt 4')
+
+        await actor.click(saveButton())
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(message)
+        expect(fields().line2).toHaveValue('Apt 4')
+        expect(fields().line2).not.toHaveAttribute('readonly')
+        expect(saveButton()).toHaveTextContent('Save address')
+        expect(saveButton()).toHaveFocus()
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+
+        // Submitted with Enter, focus stays in the field. A retry sends again.
+        await actor.click(fields().city)
+        await actor.keyboard('{Enter}')
+
+        await waitFor(() => expect(puts()).toHaveLength(2))
+        expect(await screen.findByRole('alert')).toHaveTextContent(message)
+        expect(fields().city).toHaveFocus()
+      },
+    )
+
+    it('drops the old failure when the next submit is stopped in the browser', async () => {
+      fakeHousehold(household(), () => new Response(null, { status: 500 }))
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+      await actor.click(saveButton())
+      await screen.findByRole('alert')
+
+      await actor.clear(fields().city)
+      await actor.click(saveButton())
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(fields().city).toHaveFocus()
+    })
+
+    it('goes to the login page on a 401', async () => {
+      fakeHousehold(household(), () =>
+        Response.json({ detail: 'Not logged in' }, { status: 401 }),
+      )
+      const router = renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+
+      await actor.click(saveButton())
+
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe('/admin/login'),
+      )
+    })
+  })
 })
