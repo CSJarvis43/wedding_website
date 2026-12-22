@@ -6,6 +6,7 @@ import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import { Claimers } from '@/components/registry/AdminItemRow'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
 import { ApiError } from '@/lib/api'
 import {
@@ -93,6 +94,11 @@ function ItemRow({
           {item.claimed} of {item.desired} claimed
         </span>
       </p>
+      {item.over_claimed && (
+        <ErrorNote className="mt-2">
+          {item.claimed - item.desired} more claimed than you asked for
+        </ErrorNote>
+      )}
       {confirming ? (
         // Keyed, so React doesn't reuse an action button as Cancel (no autoFocus then).
         <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">

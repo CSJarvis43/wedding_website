@@ -143,6 +143,26 @@ describe('RegistryAdminPage', () => {
     expect(within(board).getByText('5 of 4 claimed')).toBeInTheDocument()
   })
 
+  it('flags a gift claimed more times than it is wanted', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([
+          item(3, 'Dutch oven', { claimed: 6, over_claimed: true }),
+          item(1, 'Bath towels', { claimed: 4 }),
+        ]),
+    })
+    renderRoute('/admin/registry')
+
+    const [oven, towels] = await rows()
+    expect(
+      within(oven).getByText('2 more claimed than you asked for'),
+    ).toBeInTheDocument()
+    expect(within(towels).queryByText(/more claimed/)).toBeNull()
+    // It's how things stand, not something that just happened.
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('says so when there are no items', async () => {
     stubFetch({ '/api/admin/me': me, '/api/admin/registry/items': list })
     renderRoute('/admin/registry')
