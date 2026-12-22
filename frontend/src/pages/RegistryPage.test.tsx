@@ -342,15 +342,19 @@ describe("a household's own claims", () => {
   })
 
   it('resets the household once when the claims say the sign-in ended', async () => {
+    // Answers that take a moment, as real ones do. Instant ones let a reset cancel the next
+    // round before it shows, which would hide a loop.
+    const later = (reply: () => Response) => () =>
+      new Promise<Response>((resolve) => setTimeout(() => resolve(reply()), 5))
     const fetchMock = stubFetch({
-      [ME]: signedIn,
-      [CLAIMS]: signedOut,
+      [ME]: later(signedIn),
+      [CLAIMS]: later(signedOut),
       [PAGE_0]: onePage,
     })
     renderPage()
 
     await waitFor(() => expect(callsTo(fetchMock, ME)).toBe(2))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)))
 
     expect(callsTo(fetchMock, ME)).toBe(2)
     expect(callsTo(fetchMock, CLAIMS)).toBeLessThanOrEqual(2)

@@ -620,3 +620,48 @@ describe('a gift covered by your own claim', () => {
     expect(dialog.queryByText(/Someone else/)).not.toBeInTheDocument()
   })
 })
+
+describe('what a claim does to the page', () => {
+  it('asks who is signed in again after a 401, and drops the claim buttons', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => {
+      server.state.me = () => answer(401)
+      return answer(401)
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(
+      await screen.findByText(
+        'To claim a gift, open the personal link we sent you.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("I'll get this")).not.toBeInTheDocument()
+  })
+
+  it('says thank you only once the page is up to date', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    const items = held()
+    const answerAll = server.fetchMock.getMockImplementation()!
+    server.fetchMock.mockImplementation((url, init) =>
+      url.includes('/items') ? items.reply() : answerAll(url, init),
+    )
+
+    await user.click(await confirm(dialog))
+    await waitFor(() => expect(server.sent()).toHaveLength(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)))
+
+    expect(
+      dialog.queryByRole('heading', { name: 'Thank you!' }),
+    ).not.toBeInTheDocument()
+
+    items.release(
+      Response.json({ items: server.state.items, next_offset: null }),
+    )
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+  })
+})

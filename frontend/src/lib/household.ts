@@ -32,7 +32,9 @@ export function useMyClaims(enabled: boolean) {
   return useQuery({
     queryKey: HOUSEHOLD_CLAIMS_KEY,
     queryFn: fetchMyClaims,
-    enabled,
+    // Not asked again after a 401 until the household is reset, so /me answering once more
+    // doesn't fetch claims that were just refused.
+    enabled: (query) => enabled && !isUnauthorized(query.state.error),
   })
 }
 
