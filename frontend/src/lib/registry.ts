@@ -54,6 +54,15 @@ export function fetchMyClaims(): Promise<MyClaims> {
   return apiGet<MyClaims>(CLAIMS_PATH)
 }
 
+export function claimItem(itemId: number, quantity: number): Promise<unknown> {
+  return apiPost(CLAIMS_PATH, { item_id: itemId, quantity })
+}
+
+// Only http(s) links are ever rendered.
+export function isWebLink(url: string): boolean {
+  return /^https?:\/\//.test(url)
+}
+
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',

@@ -1,9 +1,11 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { ClaimDialog } from '@/components/registry/ClaimDialog'
 import { RegistryItemCard } from '@/components/registry/RegistryItemCard'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
 import {
@@ -18,6 +20,14 @@ import {
   type RegistryItem,
 } from '@/lib/registry'
 import { useHousehold } from '@/lib/useHousehold'
+
+// What the dialog is about. The item is a snapshot, kept until the next opening, since a
+// refetch can change or drop its card. `openCount` gives each opening a clean start.
+type DialogState = {
+  open: boolean
+  openCount: number
+  item: RegistryItem | null
+}
 
 // The public registry: open to everyone, signed in or not. A signed-in household also sees
 // what it has claimed. Ten items at a time, more as the
@@ -67,6 +77,24 @@ export function RegistryPage() {
     }
     return totals
   }, [myClaims])
+
+  // One dialog for the whole page, so it outlives the card it was opened from.
+  const [dialog, setDialog] = useState<DialogState>({
+    open: false,
+    openCount: 0,
+    item: null,
+  })
+  const popup = useRef<HTMLDivElement>(null)
+  const openClaim = (item: RegistryItem) => {
+    // A changed link or a new admin session shows up before anything is claimed.
+    void queryClient.invalidateQueries({ queryKey: ['household'] })
+    setDialog(({ openCount }) => ({
+      open: true,
+      openCount: openCount + 1,
+      item,
+    }))
+  }
+  const closeDialog = () => setDialog((state) => ({ ...state, open: false }))
 
   // Offset paging can repeat an item if the list changes mid-scroll, so keep the first of each.
   const items = useMemo(() => {
@@ -153,6 +181,7 @@ export function RegistryPage() {
               key={item.id}
               item={item}
               mine={mine.get(item.id)}
+              onClaim={household ? () => openClaim(item) : undefined}
             />
           ))}
         </div>
@@ -180,6 +209,26 @@ export function RegistryPage() {
     <div className="flex flex-col gap-8">
       <SectionHeading level={1}>Registry</SectionHeading>
       {body}
+      <Dialog
+        open={dialog.open}
+        onOpenChange={(open) => {
+          if (!open) closeDialog()
+        }}
+      >
+        <DialogContent
+          ref={popup}
+          // The step's title, not the first button.
+          initialFocus={() => popup.current?.querySelector('h2') ?? true}
+        >
+          {dialog.item ? (
+            <ClaimDialog
+              key={dialog.openCount}
+              item={dialog.item}
+              onClose={closeDialog}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

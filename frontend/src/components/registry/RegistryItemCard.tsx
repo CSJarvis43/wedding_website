@@ -2,18 +2,22 @@ import { cn } from 'cn'
 import { Check, Gift } from 'lucide-react'
 import { useState } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TextLink } from '@/components/ui/text-link'
-import { formatPrice, type RegistryItem } from '@/lib/registry'
+import { formatPrice, isWebLink, type RegistryItem } from '@/lib/registry'
 
 // One gift on the public registry: a white card with a hairline, and the whole picture in a
 // 4:3 box. `mine` is how many of it the signed-in household has claimed.
 export function RegistryItemCard({
   item,
   mine = 0,
+  onClaim,
 }: {
   item: RegistryItem
   mine?: number
+  // Left out when nobody is signed in.
+  onClaim?: () => void
 }) {
   const [imageFailed, setImageFailed] = useState(false)
   const left = Math.max(0, item.desired - item.claimed)
@@ -38,17 +42,22 @@ export function RegistryItemCard({
           </p>
         )}
         {item.note ? <p className="text-ink-muted">{item.note}</p> : null}
-        {/* #81: the claim action goes here. Purchased items will need a disabled control. */}
-        {/^https?:\/\//.test(item.store_url) ? (
-          <TextLink
-            href={item.store_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-auto self-start"
-          >
-            View at store
-          </TextLink>
-        ) : null}
+        <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2">
+          {onClaim && left > 0 ? (
+            <Button size="sm" onClick={onClaim}>
+              {mine > 0 ? 'Get another' : "I'll get this"}
+            </Button>
+          ) : null}
+          {isWebLink(item.store_url) ? (
+            <TextLink
+              href={item.store_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View at store
+            </TextLink>
+          ) : null}
+        </div>
       </div>
       {/* Shown first, but after the name in the DOM, so a screen reader hears "Purchased" as
           part of this gift. The picture is positioned, so a square or tall one can't stretch

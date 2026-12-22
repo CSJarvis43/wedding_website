@@ -1,0 +1,199 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { answer, fakeItem, fakeRegistry } from '@/test/fakeRegistry'
+import { renderRegistry } from '@/test/renderRegistry'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const REVEAL =
+  "The couple will see it's covered, but not who it's from, until the wedding day."
+
+async function openClaim(button = "I'll get this") {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: button }))
+  const dialog = within(await screen.findByRole('dialog'))
+  return { user, dialog }
+}
+
+const confirm = (dialog: ReturnType<typeof within>) =>
+  dialog.findByRole('button', { name: "Yes, I'll get this" })
+
+describe('claiming a gift', () => {
+  it('offers no claim button to a signed-out guest', async () => {
+    const server = fakeRegistry()
+    server.state.me = () => answer(401)
+    renderRegistry()
+
+    await screen.findByText('Gift 1')
+    await screen.findByText(/open the personal link/)
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('offers one only while some are left, worded by what is yours', async () => {
+    fakeRegistry({
+      items: [
+        fakeItem(1, { desired: 4, claimed: 1 }),
+        fakeItem(2, { claimed: 1 }),
+      ],
+      claims: [{ id: 5, item_id: 1, quantity: 1, created_at: 'x' }],
+    })
+    renderRegistry()
+
+    expect(
+      await screen.findByRole('button', { name: 'Get another' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: "I'll get this" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('confirms the gift, who is claiming and what the couple will see', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { dialog } = await openClaim()
+
+    expect(dialog.getByRole('heading', { name: 'Gift 1' })).toBeInTheDocument()
+    expect(
+      await dialog.findByText('Claiming as The Doe Family'),
+    ).toBeInTheDocument()
+    expect(dialog.getByText(REVEAL)).toBeInTheDocument()
+    // One left: nothing to pick.
+    expect(dialog.queryByText('How many?')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(dialog.getByRole('heading', { name: 'Gift 1' })).toHaveFocus(),
+    )
+    expect(server.sent()).toEqual([])
+  })
+
+  it('asks /me again when the dialog opens', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    await screen.findByRole('button', { name: "I'll get this" })
+    expect(server.reads('/me')).toBe(1)
+
+    await openClaim()
+
+    await waitFor(() => expect(server.reads('/me')).toBe(2))
+  })
+
+  it('picks a quantity between one and the number left, then posts it', async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { desired: 4, claimed: 1 })],
+    })
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    const fewer = await dialog.findByRole('button', { name: 'One fewer' })
+    const more = dialog.getByRole('button', { name: 'One more' })
+
+    expect(dialog.getByText('How many?')).toBeInTheDocument()
+    expect(dialog.getByText('3 still needed')).toBeInTheDocument()
+    expect(fewer).toHaveAttribute('aria-disabled', 'true')
+    await user.click(fewer)
+    expect(dialog.getByText('1')).toHaveAttribute('aria-live', 'polite')
+
+    await user.click(more)
+    await user.click(more)
+    expect(dialog.getByText('3')).toBeInTheDocument()
+    expect(more).toHaveAttribute('aria-disabled', 'true')
+    await user.click(more)
+    await user.click(fewer)
+
+    await user.click(await confirm(dialog))
+
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(server.sent()).toEqual([
+      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 2 }],
+    ])
+  })
+
+  it('thanks the guest, links to the store and marks the card', async () => {
+    fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+
+    await user.click(await confirm(dialog))
+
+    const title = await dialog.findByRole('heading', { name: 'Thank you!' })
+    await waitFor(() => expect(title).toHaveFocus())
+    const store = dialog.getByRole('link', { name: 'Go to store' })
+    expect(store).toHaveAttribute('href', 'https://store.example.com/gift')
+    expect(store).toHaveAttribute('target', '_blank')
+    expect(store).toHaveAttribute('rel', 'noopener noreferrer')
+    // The counts were refreshed before Done appeared.
+    expect(screen.getByText('Yours (1)')).toBeInTheDocument()
+
+    await user.click(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('has no store link for an address that is not http(s)', async () => {
+    fakeRegistry({
+      items: [fakeItem(1, { store_url: 'javascript:alert(1)' })],
+    })
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+
+    await user.click(await confirm(dialog))
+
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(dialog.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('stays done when asking who is signed in fails afterwards', async () => {
+    const server = fakeRegistry()
+    const queryClient = renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+
+    server.state.me = () => answer(500)
+    await queryClient.refetchQueries({ queryKey: ['household', 'me'] })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(
+      dialog.getByRole('heading', { name: 'Thank you!' }),
+    ).toBeInTheDocument()
+  })
+
+  it('closes on Cancel without claiming, and starts clean next time', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1, { desired: 3 })] })
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await dialog.findByRole('button', { name: 'One more' }))
+
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(server.sent()).toEqual([])
+
+    const again = await openClaim()
+    expect(await again.dialog.findByText('1')).toBeInTheDocument()
+  })
+
+  it('offers to try again when asking who is signed in fails', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    await screen.findByRole('button', { name: "I'll get this" })
+    server.state.me = () => answer(500)
+    const { user, dialog } = await openClaim()
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    )
+    expect(
+      dialog.queryByRole('button', { name: "Yes, I'll get this" }),
+    ).not.toBeInTheDocument()
+
+    server.state.me = null
+    await user.click(dialog.getByRole('button', { name: 'Try again' }))
+
+    expect(await confirm(dialog)).toBeInTheDocument()
+  })
+})

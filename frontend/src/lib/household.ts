@@ -1,7 +1,11 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 
 import { ApiError } from './api'
-import { fetchMyClaims, HOUSEHOLD_CLAIMS_KEY } from './registry'
+import {
+  fetchMyClaims,
+  HOUSEHOLD_CLAIMS_KEY,
+  REGISTRY_ITEMS_KEY,
+} from './registry'
 import type { useHousehold } from './useHousehold'
 
 // Forgets everything about the household, for when the sign-in ends or changes. Cancel and
@@ -30,4 +34,12 @@ export function useMyClaims(enabled: boolean) {
     queryFn: fetchMyClaims,
     enabled,
   })
+}
+
+// After a claim or undo: the household's claims and the public counts have both moved.
+export async function refreshClaims(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: HOUSEHOLD_CLAIMS_KEY }),
+    queryClient.invalidateQueries({ queryKey: REGISTRY_ITEMS_KEY }),
+  ])
 }
