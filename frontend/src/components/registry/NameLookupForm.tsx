@@ -68,8 +68,19 @@ export function NameLookupForm({
   const goneBack = useRef(false)
 
   useEffect(() => {
-    if (choices) firstChoice.current?.focus()
-    else if (goneBack.current) inputs.current.first?.focus()
+    if (!choices) {
+      if (goneBack.current) inputs.current.first?.focus()
+      return
+    }
+    // Base UI numbers the radios in a render after this effect. Focused before then, none of
+    // them gets the tab stop and the first arrow key does nothing. A microtask runs after it.
+    let gone = false
+    queueMicrotask(() => {
+      if (!gone) firstChoice.current?.focus()
+    })
+    return () => {
+      gone = true
+    }
   }, [choices])
 
   async function send(householdId?: number) {

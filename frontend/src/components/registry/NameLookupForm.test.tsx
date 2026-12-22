@@ -125,6 +125,17 @@ describe('several matching households', () => {
     expect(onRecognized).not.toHaveBeenCalled()
   })
 
+  it('is ready for the arrow keys', async () => {
+    const { user } = await getChoices([choices])
+    await waitFor(() => expect(radio('The Doe Family')).toHaveFocus())
+
+    expect(radio('The Doe Family')).toHaveAttribute('tabindex', '0')
+    await user.keyboard('{ArrowDown}')
+
+    expect(radio('Jane Doe and Guest')).toBeChecked()
+    expect(radio('Jane Doe and Guest')).toHaveFocus()
+  })
+
   it('sends nothing until one is chosen, then sends the choice', async () => {
     const { user, sent, onRecognized, queryClient } = await getChoices([
       choices,
