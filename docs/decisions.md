@@ -202,11 +202,19 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - SQLAlchemy session callbacks (`wedding.audit`) write it, in the same transaction as the change. Before a household, guest, or event is deleted, they also log the rows Postgres will remove by cascade.
 - The backend names who made the change on the session (`set_audit_actor`), limited to `system`, `admin:<id>`, or `household:<id>`.
 - Each row carries the `household_id` it belongs to, with no foreign key. An erasure request deletes the household through the ORM, then purges its audit rows, every row about its current guests (wherever they were logged), and ownerless rows about any guest it ever had (`erase_household`). A guest who moved out earlier keeps their history in their new household.
-- Rows are kept until an erasure request. Admins read it by query for now.
+- Rows are kept until an erasure request. Admins read one household's history in the dashboard (below), and the rest by query.
 - **Accepted gaps:** bulk `update()`/`delete()` statements, raw SQL, and manual fixes aren't logged. Code that changes guest data goes through ORM objects. Deleting an admin user clears `photo.reviewed_by` unlogged.
 - Rows read for a delete are locked first (`SELECT … FOR UPDATE`), so an answer added concurrently can't be removed by the cascade unlogged. A partial flush (`Session.flush(objects)`, deprecated by SQLAlchemy) of audited rows is refused.
 
 **Why:** The logic stays in Python, where it's readable and the actor and household are easy to get. Logging cascades explicitly keeps the answer history complete, which a plain callback would miss, since Postgres deletes those rows without the ORM seeing them. Reading old and new values from the database makes them exactly what was stored. Storing values is what makes the log useful, and it's admin-only. Keeping the actor to a role and an ID keeps names out of that column.
+
+**The history view (#37).** The admin API serves one household's rows, redacted when read (`docs/data-model.md`, "The history view"):
+- Gift claims are excluded in SQL until the reveal (D24), from the list and from the cursor lookup, so page sizes, cursors and filters can't hint at one.
+- `link_token` and `r2_key` changes show that they happened, never a value. Fields are an allowlist per table.
+- The actor is only a role: the two admins aren't told apart, and `photo.reviewed_by` is left out for the same reason.
+- Paging is by cursor, not offset, so a save made while the page is open can't repeat rows.
+- Not included: a global activity list, and changes to events or registry items, which belong to no household.
+- Limits: a row's id comes from one sequence shared by the whole log, so gaps show that other rows exist, though not whose or what. A save that commits late can carry an earlier time than rows already paged past, and reloading shows it.
 
 **Rejected:** A Postgres trigger (built first in #33), which records every write including raw SQL, but puts the logic in plpgsql and needs a per-transaction setting for the actor; its cascade rows could also lose their household, which code review caught as an erasure gap. Logging only the names of changed fields, which loses the history the couple wants. Leaving cascaded rows unlogged. Auditing the admin tables, which would bury real changes under logins. A history table per tracked table, which is more schema for the same result.
 
@@ -375,7 +383,7 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 **Rejected:** A `claimed` counter column on the item: it drifts and loses who claimed what. `SERIALIZABLE` isolation with retries: more code for no benefit at this size.
 
 **Notes and limits:**
-- `audit_log` rows for claims carry a `household_id`, so any future view of the log must hide them until the reveal.
+- `audit_log` rows for claims carry a `household_id`, so any view of the log must hide them until the reveal. The household history does (D15, #37). The database itself still shows them.
 - The new required setting must be in every environment before the first deploy that includes it, or the app fails at startup.
 
 ### Name lookup (#79)

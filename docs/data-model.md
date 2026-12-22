@@ -193,7 +193,7 @@ How many of an item are claimed is the sum of its claims, never stored. The app 
 
 ### audit_log
 
-One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, `photo`, `registry_item`, or `registry_claim` (D15). The admin tables aren't tracked. Admins read it by querying the database. There's no dashboard view yet.
+One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_response`, `photo`, `registry_item`, or `registry_claim` (D15). The admin tables aren't tracked. Admins read one household's rows through [the history view](#the-history-view), and the rest by querying the database.
 
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
@@ -212,6 +212,17 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 - Old and new values are read from the database, so they're exactly what was stored. Timestamps in `changes` are UTC ISO strings.
 - The backend names the actor on the session with `wedding.audit.set_audit_actor()`. Sessions are per request, so it never carries over. With none set, the row says `system` (the seed, scripts).
 - There's no foreign key to the changed row or the household, so rows outlive what they describe until an erasure purges them. Nothing is purged automatically.
+
+#### The history view
+
+`GET /api/admin/households/{id}/history` (admins only, never cached) returns the rows with that `household_id`, newest first by `(occurred_at, id)`. It takes `table`, `action`, `actor`, `since` (included), `until` (excluded), `limit` (25, at most 100) and `before` (the id of the last row shown; an id that isn't a visible row is a 422). `wedding.audit_api` redacts on read, and the log itself is unchanged.
+
+- **Gift claims** (`registry_claim` rows) are left out by the query until `REGISTRY_REVEAL_AT` (D24). `claims_hidden_until` says so, whether or not there are any.
+- **Secrets:** `link_token` and `r2_key` are listed as changed, with no values.
+- **Left out:** ids, `created_at`, and `photo.reviewed_by`, since the view never says which admin did something. `household_id` shows only when an update changes it.
+- **Actors** are `admin`, `household` or `system`, without the id.
+- Only tables and columns listed in `audit_api.FIELDS` are sent, so a new one has to be classified there (a test checks).
+- Events and registry items have no `household_id`, so their own changes aren't here.
 
 ## How guests get in
 
