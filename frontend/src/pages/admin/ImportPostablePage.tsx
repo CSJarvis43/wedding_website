@@ -99,6 +99,7 @@ function ContactValue({
   guestName,
   view,
   picked,
+  busy,
   onPick,
 }: {
   label: string
@@ -106,6 +107,7 @@ function ContactValue({
   guestName: string
   view: ValueView
   picked: boolean
+  busy: boolean
   onPick: (picked: boolean) => void
 }) {
   const valuesId = useId()
@@ -131,6 +133,7 @@ function ContactValue({
             </div>
             <Checkbox
               checked={picked}
+              aria-disabled={busy || undefined}
               aria-describedby={valuesId}
               onCheckedChange={onPick}
             >
@@ -159,10 +162,12 @@ function ContactValue({
 function Person({
   person,
   choice,
+  busy,
   onChoice,
 }: {
   person: PersonView
   choice: PersonChoice
+  busy: boolean
   onChoice: (next: PersonChoice) => void
 }) {
   const guestName = `${person.first_name} ${person.last_name}`
@@ -177,6 +182,7 @@ function Person({
           guestName={guestName}
           view={person.email}
           picked={choice.useNewEmail}
+          busy={busy}
           onPick={(useNewEmail) => onChoice({ ...choice, useNewEmail })}
         />
         <ContactValue
@@ -185,6 +191,7 @@ function Person({
           guestName={guestName}
           view={person.phone}
           picked={choice.useNewPhone}
+          busy={busy}
           onPick={(useNewPhone) => onChoice({ ...choice, useNewPhone })}
         />
       </dl>
@@ -364,87 +371,85 @@ function RowPanel({
               </p>
             )}
           </div>
-          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
-            {plan.household && plan.display_name.differs && (
-              <div>
-                <h3 className={labelClass}>Household name</h3>
-                <div id={nameId}>
-                  <p className="text-ink-muted">
-                    On file: {plan.household.display_name}
-                  </p>
-                  <p>In Postable: {plan.display_name.postable}</p>
-                </div>
-                {plan.display_name.errors.length > 0 ? (
-                  <Errors
-                    errors={plan.display_name.errors.map((message) => ({
-                      field: 'name',
-                      message,
-                    }))}
-                    wont="This name won't be used."
-                  />
-                ) : (
-                  <Checkbox
-                    checked={item.choice.usePostableName}
-                    aria-describedby={nameId}
-                    onCheckedChange={(usePostableName) =>
-                      setChoice({ usePostableName })
-                    }
-                  >
-                    Use Postable&apos;s name
-                  </Checkbox>
-                )}
-              </div>
-            )}
+          {plan.household && plan.display_name.differs && (
             <div>
-              <h3 className={labelClass}>Address</h3>
-              {addressDiffers ? (
-                <>
-                  <div id={addressId}>
-                    <p className="text-ink-muted">On file:</p>
-                    <AddressLines address={address.existing!} />
-                    <p className="mt-2 text-ink-muted">In Postable:</p>
-                    <AddressLines address={address.proposed!} />
-                  </div>
-                  <Checkbox
-                    checked={item.choice.useNewAddress}
-                    aria-describedby={addressId}
-                    onCheckedChange={(useNewAddress) =>
-                      setChoice({ useNewAddress })
-                    }
-                  >
-                    Use the new address
-                  </Checkbox>
-                </>
-              ) : (
-                <>
-                  {address.proposed ? (
-                    <AddressLines address={address.proposed} />
-                  ) : (
-                    <p className="text-ink-muted">No address in Postable</p>
-                  )}
-                  {address.same && (
-                    <p className="text-ink-muted">
-                      Same as the address on file
-                    </p>
-                  )}
-                  {address.existing && !address.same && (
-                    <div className="mt-2">
-                      <p className="text-ink-muted">On file:</p>
-                      <AddressLines address={address.existing} />
-                    </div>
-                  )}
-                </>
-              )}
-              {address.errors.length > 0 && (
+              <h3 className={labelClass}>Household name</h3>
+              <div id={nameId}>
+                <p className="text-ink-muted">
+                  On file: {plan.household.display_name}
+                </p>
+                <p>In Postable: {plan.display_name.postable}</p>
+              </div>
+              {plan.display_name.errors.length > 0 ? (
                 <Errors
-                  errors={address.errors}
-                  wont="This address won't be imported."
+                  errors={plan.display_name.errors.map((message) => ({
+                    field: 'name',
+                    message,
+                  }))}
+                  wont="This name won't be used."
                 />
+              ) : (
+                <Checkbox
+                  checked={item.choice.usePostableName}
+                  aria-disabled={busy || undefined}
+                  aria-describedby={nameId}
+                  onCheckedChange={(usePostableName) =>
+                    setChoice({ usePostableName })
+                  }
+                >
+                  Use Postable&apos;s name
+                </Checkbox>
               )}
             </div>
-          </fieldset>
+          )}
+          <div>
+            <h3 className={labelClass}>Address</h3>
+            {addressDiffers ? (
+              <>
+                <div id={addressId}>
+                  <p className="text-ink-muted">On file:</p>
+                  <AddressLines address={address.existing!} />
+                  <p className="mt-2 text-ink-muted">In Postable:</p>
+                  <AddressLines address={address.proposed!} />
+                </div>
+                <Checkbox
+                  checked={item.choice.useNewAddress}
+                  aria-disabled={busy || undefined}
+                  aria-describedby={addressId}
+                  onCheckedChange={(useNewAddress) =>
+                    setChoice({ useNewAddress })
+                  }
+                >
+                  Use the new address
+                </Checkbox>
+              </>
+            ) : (
+              <>
+                {address.proposed ? (
+                  <AddressLines address={address.proposed} />
+                ) : (
+                  <p className="text-ink-muted">No address in Postable</p>
+                )}
+                {address.same && (
+                  <p className="text-ink-muted">Same as the address on file</p>
+                )}
+                {address.existing && !address.same && (
+                  <div className="mt-2">
+                    <p className="text-ink-muted">On file:</p>
+                    <AddressLines address={address.existing} />
+                  </div>
+                )}
+              </>
+            )}
+            {address.errors.length > 0 && (
+              <Errors
+                errors={address.errors}
+                wont="This address won't be imported."
+              />
+            )}
+          </div>
         </div>
-        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <h3 className={labelClass}>Guests</h3>
           {plan.people.length === 0 && (
             <p className="text-ink-muted">No guest in Postable</p>
@@ -453,6 +458,7 @@ function RowPanel({
             <Person
               key={person.slot}
               person={person}
+              busy={busy}
               choice={
                 item.choice.people[person.slot] ?? {
                   useNewEmail: false,
@@ -466,16 +472,14 @@ function RowPanel({
               }
             />
           ))}
-        </fieldset>
+        </div>
       </div>
 
-      <fieldset
-        disabled={busy}
-        className="mt-4 min-w-0 border-t border-line pt-2"
-      >
+      <div className="mt-4 border-t border-line pt-2">
         <Checkbox
           checked={item.choice.apply}
           disabled={!importable}
+          aria-disabled={busy || undefined}
           aria-describedby={importable ? undefined : reasonId}
           onCheckedChange={(apply) =>
             onChange({ ...item, choice: { ...item.choice, apply } })
@@ -493,7 +497,7 @@ function RowPanel({
             {reason}
           </p>
         )}
-      </fieldset>
+      </div>
     </section>
   )
 }

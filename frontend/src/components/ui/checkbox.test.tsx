@@ -94,4 +94,31 @@ describe('Checkbox', () => {
     const label = screen.getByRole('checkbox').closest('label')
     expect(label).toHaveClass('min-h-11')
   })
+
+  it('stays focusable but keeps its tick when aria-disabled', async () => {
+    const user = userEvent.setup()
+    const onCheckedChange = vi.fn()
+    const onChange = vi.fn()
+    render(
+      <Checkbox
+        aria-disabled="true"
+        onCheckedChange={onCheckedChange}
+        onChange={onChange}
+      >
+        Import
+      </Checkbox>,
+    )
+    const box = screen.getByRole('checkbox')
+
+    await user.tab()
+    expect(box).toHaveFocus()
+    expect(box).not.toBeDisabled()
+    await user.keyboard(' ')
+    await user.click(box)
+    await user.click(screen.getByText('Import'))
+
+    expect(box).not.toBeChecked()
+    expect(onCheckedChange).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

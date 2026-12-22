@@ -1177,9 +1177,13 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     ).toBeDisabled()
   })
 
-  it("holds the row's checkboxes, and says why, until the answer", async () => {
+  it("keeps the row's checkboxes reachable but unchangeable until the answer", async () => {
     // A row that offers every tick: a new name, a new address and a new email.
-    const everyTick = (household: number, row = 2) =>
+    const everyTick = (
+      household: number,
+      row = 2,
+      overrides: Partial<ReturnType<typeof rowPlan>> = {},
+    ) =>
       rowPlan(row, {
         household: { id: household, display_name: 'Jane & John Doe' },
         display_name: {
@@ -1205,6 +1209,7 @@ describe('ImportPostablePage: a household change that is still loading', () => {
             }),
           }),
         ],
+        ...overrides,
       })
     const boxNames = [
       "Use Postable's name",
@@ -1222,20 +1227,42 @@ describe('ImportPostablePage: a household change that is still loading', () => {
 
     await chooseAnn(user)
 
-    for (const box of boxes(/Row 2/)) expect(box).toBeDisabled()
-    for (const box of boxes(/Row 3/)) expect(box).toBeEnabled()
+    for (const box of boxes(/Row 2/)) {
+      expect(box).toHaveAttribute('aria-disabled', 'true')
+      expect(box).not.toBeDisabled()
+    }
+    for (const box of boxes(/Row 3/)) {
+      expect(box).not.toHaveAttribute('aria-disabled')
+    }
     expect(householdSelect()).toBeEnabled()
     expect(
       within(panel(/Row 2/)).getByText('Looking up household…'),
     ).toBeInTheDocument()
     expect(screen.getAllByText('Looking up household…')).toHaveLength(1)
 
-    resolve.release(Response.json(everyTick(40)))
+    // Tab stays in this row, and neither mouse nor keyboard changes a tick.
+    const ticks = () =>
+      boxes(/Row 2/).map((box) => (box as HTMLInputElement).checked)
+    const before = [false, false, false, true]
+    await user.tab()
+    expect(boxes(/Row 2/)[0]).toHaveFocus()
+    await user.keyboard(' ')
+    expect(ticks()).toEqual(before)
+    for (const box of boxes(/Row 2/)) await user.click(box)
+    await user.click(within(panel(/Row 2/)).getByText('Use the new address'))
+    expect(ticks()).toEqual(before)
+
+    resolve.release(Response.json(everyTick(40, 2, { default_action: 'skip' })))
 
     await waitFor(() =>
       expect(screen.queryByText('Looking up household…')).toBeNull(),
     )
-    for (const box of boxes(/Row 2/)) expect(box).toBeEnabled()
+    for (const box of boxes(/Row 2/)) {
+      expect(box).not.toHaveAttribute('aria-disabled')
+    }
+    expect(ticks()).toEqual([false, false, false, false])
+    await user.click(boxes(/Row 2/)[0])
+    expect(ticks()).toEqual([true, false, false, false])
   })
 
   describe('when the household is changed again before the answer', () => {

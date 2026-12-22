@@ -231,7 +231,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Field: white fill, 1px `--color-field-border`, square corners, 52px tall, 16px text (16px stops iOS from zooming).
 - The name lookup has its own panel (see "Name lookup" below).
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
-- Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
+- Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall. While its row is waiting on the server it is `aria-disabled`, not `disabled`: faded to 60% like a disabled one, still focusable, and its tick can't change.
 - Errors use the error note above, linked with `aria-describedby`.
 
 ### Photos
