@@ -235,7 +235,7 @@ function Preview({
 
       <div className="mt-10">
         <Button
-          className="h-11 min-h-11"
+          className="h-auto min-h-11 py-2 whitespace-normal"
           disabled={nothingToAdd || confirming}
           onClick={onConfirm}
         >

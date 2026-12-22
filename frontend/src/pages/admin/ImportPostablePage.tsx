@@ -114,7 +114,7 @@ function ContactValue({
     view.existing !== null &&
     !view.same
   return (
-    <div>
+    <div className="min-w-0">
       <dt className={labelClass}>{label}</dt>
       <dd className="break-words">
         {view.errors.length > 0 ? (
@@ -318,7 +318,7 @@ function RowPanel({
       )}
 
       <div className="mt-4 grid gap-6 border-t border-line pt-4 md:grid-cols-2">
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <div>
             <Label htmlFor={selectId}>Household</Label>
             <HouseholdSelect
@@ -413,7 +413,7 @@ function RowPanel({
             )}
           </div>
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <h3 className={labelClass}>Guests</h3>
           {plan.people.length === 0 && (
             <p className="text-ink-muted">No guest in Postable</p>

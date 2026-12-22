@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { Check, Clock } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
@@ -178,7 +179,8 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
   )
 }
 
-const importLink = buttonVariants({ variant: 'secondary', size: 'sm' })
+// Through `cn`, so the variant's border colour replaces the base `border-transparent`.
+const importLink = cn(buttonVariants({ variant: 'secondary', size: 'sm' }))
 
 export function HouseholdsPage() {
   const households = useQuery({
