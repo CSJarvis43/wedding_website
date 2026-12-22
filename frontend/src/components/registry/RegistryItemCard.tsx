@@ -14,35 +14,7 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
 
   return (
     <Card size="sm" className="gap-0 py-0">
-      {/* The picture is positioned, so a square or tall one can't stretch the box. */}
-      <div className="relative aspect-[4/3] w-full border-b border-line">
-        {showImage ? (
-          // Decorative: the name is right beside it.
-          <img
-            src={item.image_url ?? undefined}
-            alt=""
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-            className="absolute inset-0 size-full object-contain"
-          />
-        ) : (
-          <div
-            role="img"
-            aria-label="No picture"
-            className="flex size-full flex-col items-center justify-center gap-2 bg-sage-wash text-[11px] font-medium tracking-caps text-ink-muted uppercase"
-          >
-            <Gift aria-hidden="true" className="size-6" />
-            No picture
-          </div>
-        )}
-        {left === 0 && (
-          <p className="absolute bottom-0 left-0 inline-flex items-center gap-2 bg-sage-wash px-3 py-2 text-xs font-medium tracking-caps text-ink uppercase">
-            <Check aria-hidden="true" className="size-4" />
-            Purchased
-          </p>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col gap-3 p-(--card-spacing)">
+      <div className="flex flex-1 flex-col gap-3 p-(--card-spacing) wrap-anywhere">
         <h2 className="font-display text-2xl leading-snug">{item.name}</h2>
         {(item.price_cents !== null || (item.desired > 1 && left > 0)) && (
           <p className="flex flex-wrap gap-x-3 text-ink-muted">
@@ -70,6 +42,36 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
             View at store
           </TextLink>
         ) : null}
+      </div>
+      {/* Shown first, but after the name in the DOM, so a screen reader hears "Purchased" as
+          part of this gift. The picture is positioned, so a square or tall one can't stretch
+          the box. */}
+      <div className="relative order-first aspect-[4/3] w-full border-b border-line">
+        {showImage ? (
+          // Decorative: the name is right beside it.
+          <img
+            src={item.image_url ?? undefined}
+            alt=""
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+            className="absolute inset-0 size-full object-contain"
+          />
+        ) : (
+          <div
+            role="img"
+            aria-label="No picture"
+            className="flex size-full flex-col items-center justify-center gap-2 bg-sage-wash text-[11px] font-medium tracking-caps text-ink-muted uppercase"
+          >
+            <Gift aria-hidden="true" className="size-6" />
+            No picture
+          </div>
+        )}
+        {left === 0 && (
+          <p className="absolute bottom-0 left-0 inline-flex items-center gap-2 bg-sage-wash px-3 py-2 text-xs font-medium tracking-caps text-ink uppercase">
+            <Check aria-hidden="true" className="size-4" />
+            Purchased
+          </p>
+        )}
       </div>
     </Card>
   )

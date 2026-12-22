@@ -80,9 +80,15 @@ describe('LoginPage', () => {
 
     await submit()
 
-    expect(
-      await screen.findByText('Invalid email or password.'),
-    ).toBeInTheDocument()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Invalid email or password.')
+    // Both fields point at the message, so it is read again on returning to them.
+    expect(alert).toHaveAttribute('id', 'login-error')
+    for (const label of ['Email', 'Password']) {
+      expect(screen.getByLabelText(label)).toHaveAccessibleDescription(
+        'Invalid email or password.',
+      )
+    }
     expect(router.state.location.pathname).toBe('/admin/login')
   })
 

@@ -68,6 +68,21 @@ describe('RegistryItemCard', () => {
     expect(placeholder).not.toContainElement(screen.getByText('Purchased'))
   })
 
+  it.each([
+    ['a picture', {}],
+    ['no picture', { image_url: null }],
+  ])(
+    'names the gift before saying it is Purchased, with %s',
+    (_name, overrides) => {
+      renderCard({ desired: 1, claimed: 1, ...overrides })
+      // Otherwise a screen reader attaches "Purchased" to the gift before this one.
+      const heading = screen.getByRole('heading', { name: 'Dutch oven' })
+      expect(
+        heading.compareDocumentPosition(screen.getByText('Purchased')),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    },
+  )
+
   it('links to the store in a new tab without leaking the opener', () => {
     renderCard()
     const link = screen.getByRole('link', { name: /view at store/i })

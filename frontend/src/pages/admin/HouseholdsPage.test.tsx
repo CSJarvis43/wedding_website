@@ -221,8 +221,25 @@ describe('HouseholdsPage', () => {
 
       await search(user, 'nobody')
 
-      expect(screen.getByText('No households match.')).toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(table.getByText('No households match.')).toBeInTheDocument()
       expect(names()).toEqual([])
+    })
+
+    it('announces that nothing matches, and says nothing otherwise', async () => {
+      const { user } = await renderList()
+      // Rendered before there is anything to say, or screen readers miss the change.
+      const status = screen.getByRole('status')
+      expect(status).toBeEmptyDOMElement()
+
+      await search(user, 'jane')
+      expect(status).toBeEmptyDOMElement()
+
+      await search(user, 'zzz')
+      expect(status).toHaveTextContent('No households match.')
+
+      await user.clear(screen.getByRole('searchbox'))
+      expect(status).toBeEmptyDOMElement()
     })
   })
 
@@ -291,9 +308,9 @@ describe('HouseholdsPage', () => {
       .setup()
       .click(await screen.findByRole('button', { name: 'Log out' }))
 
-    expect(
-      await screen.findByText("Couldn't log out. Try again."),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't log out. Try again.",
+    )
     expect(router.state.location.pathname).toBe('/admin')
   })
 })

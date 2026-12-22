@@ -121,6 +121,11 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
         </RadioGroup>
       </div>
 
+      {/* Always rendered, so the change is announced. The table row shows it to the eye. */}
+      <p role="status" className="sr-only">
+        {rows.length === 0 ? 'No households match.' : ''}
+      </p>
+
       <div className="overflow-x-auto">
         <table className="w-full border-collapse bg-surface text-[15px]">
           <thead>
@@ -147,9 +152,12 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
               >
                 <th
                   scope="row"
-                  className="px-4 py-1.5 text-left font-normal break-words text-ink"
+                  className="px-4 py-1.5 text-left font-normal text-ink"
                 >
-                  <TextLink to={`/admin/households/${household.id}`}>
+                  <TextLink
+                    to={`/admin/households/${household.id}`}
+                    className="wrap-anywhere"
+                  >
                     {household.display_name}
                   </TextLink>
                   {/* Below 480px the Guests column is hidden, so the count sits here. */}
