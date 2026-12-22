@@ -4,24 +4,30 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Minus, Plus } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
-import { ApiError } from '@/lib/api'
+import { ApiError, apiPost } from '@/lib/api'
 import {
-  isSignedOut,
   isUnauthorized,
   refreshClaims,
   resetHousehold,
   useMyClaims,
 } from '@/lib/household'
 import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
-import { useHousehold } from '@/lib/useHousehold'
+import {
+  HOUSEHOLD_ME_KEY,
+  useHousehold,
+  useSignedOut,
+} from '@/lib/useHousehold'
 
+import { NameLookupForm } from './NameLookupForm'
 import { StepTitle } from './StepTitle'
 import { useEarlierMutation } from './useEarlierMutation'
+
+const SIGN_OUT_KEY = ['signout']
 
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
@@ -94,7 +100,7 @@ export function ClaimDialog({
 }) {
   const queryClient = useQueryClient()
   const me = useHousehold()
-  const signedOut = isSignedOut(me)
+  const signedOut = useSignedOut(me)
   const claims = useMyClaims(me.data !== undefined && !signedOut)
   const [lastLeft, setLastLeft] = useState(item.desired - item.claimed)
   const [picked, setQuantity] = useState(1)
@@ -126,13 +132,67 @@ export function ClaimDialog({
   })
   // How this dialog's claim went, or else the earlier one's.
   const outcome = claim.status === 'idle' ? earlier : claim
-  const error = outcome?.error ?? null
+  // A refusal from before the guest gave their name has been dealt with.
+  const [dismissed, setDismissed] = useState<Error | null>(null)
+  const latestError = useRef<Error | null>(null)
+  useEffect(() => {
+    latestError.current = outcome?.error ?? null
+  })
+  const error =
+    outcome?.error && outcome.error !== dismissed ? outcome.error : null
+
+  // Once shown, the name lookup stays until /me says who this is: a refetch, or one that fails
+  // some other way, must not take away what has been typed.
+  const needsLookup = isUnauthorized(error) || signedOut
+  const [lookingUp, setLookingUp] = useState(false)
+  if (needsLookup && !lookingUp) setLookingUp(true)
+  if (!needsLookup && lookingUp && me.isSuccess) setLookingUp(false)
+  // The name was accepted, but the browser didn't keep the cookie.
+  const [blocked, setBlocked] = useState(false)
+  // Signed in after all, so a later sign-out asks for the name again.
+  if (blocked && me.isSuccess) setBlocked(false)
+
+  const onRecognized = async () => {
+    // Waits for /me to be asked again.
+    await resetHousehold(queryClient)
+    setDismissed(latestError.current)
+    // A dismissed "Only N left" still holds.
+    setLastLeft(left)
+    setLookingUp(false)
+    setBlocked(
+      isUnauthorized(queryClient.getQueryState(HOUSEHOLD_ME_KEY)?.error),
+    )
+  }
+
   // A refused claim can lower what's left, and so what was picked.
   const left = onlyLeft(error) ?? lastLeft
   const quantity = Math.min(picked, left)
+
+  // "Not you?": another household's browser. A keyed mutation, so a dialog reopened while the
+  // sign-out is slow still sends no claim. It holds no names.
+  const leave = useMutation({
+    mutationKey: SIGN_OUT_KEY,
+    networkMode: 'always',
+    mutationFn: async () => {
+      await apiPost('/api/household/signout')
+      await resetHousehold(queryClient)
+    },
+  })
+  const leaving = useIsMutating({ mutationKey: SIGN_OUT_KEY }) > 0
+  const claiming = useIsMutating({ mutationKey: ['claim'] }) > 0
+  // Asked of the cache, which knows before the next render does.
+  const signingOut = () =>
+    queryClient.isMutating({ mutationKey: SIGN_OUT_KEY }) > 0
+  const signOut = () => {
+    // A claim on its way, for this gift or another, would go out under the name being left.
+    if (sending.current || claiming || signingOut()) return
+    leave.mutate()
+  }
+
   const send = () => {
-    if (sending.current) return
+    if (sending.current || signingOut()) return
     sending.current = true
+    leave.reset()
     // Kept, since sending clears the refusal it came from.
     setLastLeft(left)
     claim.mutate(quantity)
@@ -175,12 +235,21 @@ export function ClaimDialog({
     <ErrorNote role="alert">{message}</ErrorNote>
   )
 
-  if (isUnauthorized(error) || signedOut) {
+  if (blocked) {
     return deadEnd(
-      'ended',
+      'blocked',
       problem(
-        'Your sign-in ended, so nothing was claimed. Open your personal link to continue.',
+        "We couldn't sign you in on this browser. Please open your personal link.",
       ),
+    )
+  }
+
+  if (needsLookup || lookingUp) {
+    return (
+      <>
+        <StepTitle key="who">First, who are you?</StepTitle>
+        <NameLookupForm onRecognized={onRecognized} />
+      </>
     )
   }
 
@@ -244,7 +313,18 @@ export function ClaimDialog({
   return (
     <>
       <StepTitle key="confirm">{item.name}</StepTitle>
-      <p className="text-ink-muted">Claiming as {me.data.display_name}</p>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <p className="min-w-0 text-ink-muted">
+          Claiming as {me.data.display_name}
+        </p>
+        {/* Not `disabled`, which would drop keyboard focus. */}
+        <TextButton
+          aria-disabled={claiming || leaving || undefined}
+          onClick={signOut}
+        >
+          Not you?
+        </TextButton>
+      </div>
       {left > 1 ? (
         <QuantityPicker
           value={quantity}
@@ -264,8 +344,13 @@ export function ClaimDialog({
             : `Only ${left} left`}
         </ErrorNote>
       ) : null}
+      {leave.isError ? (
+        <ErrorNote role="alert">
+          Couldn&apos;t sign you out. Try again.
+        </ErrorNote>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button disabled={busy} focusableWhenDisabled onClick={send}>
+        <Button disabled={busy || leaving} focusableWhenDisabled onClick={send}>
           {busy ? 'Saving…' : "Yes, I'll get this"}
         </Button>
         <TextButton onClick={onClose}>Cancel</TextButton>

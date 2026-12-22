@@ -242,15 +242,19 @@ describe('undoing a claim', () => {
     renderRegistry()
     const { user, dialog } = await openUndo()
     const before = server.reads('/me')
-    server.state.me = () => answer(401)
+    server.state.household = null
 
     await user.click(undo(dialog))
 
     await dialog.findByRole('alert')
     await waitFor(() => expect(server.reads('/me')).toBeGreaterThan(before))
-    expect(
-      await screen.findByText(/open the personal link/),
-    ).toBeInTheDocument()
+    // The page behind no longer shows anything of the household's.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Undo', hidden: true }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/^Yours/)).not.toBeInTheDocument()
   })
 
   it('just closes when the claim is already gone', async () => {

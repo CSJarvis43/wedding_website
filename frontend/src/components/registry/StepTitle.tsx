@@ -8,7 +8,12 @@ const focusOnArrival = (element: HTMLElement | null) => element?.focus()
 // screen reader announces it. Give each step its own `key`, or the title is reused.
 export function StepTitle({ children }: { children: ReactNode }) {
   return (
-    <DialogTitle ref={focusOnArrival} tabIndex={-1}>
+    // No focus ring: it isn't a control, and the close button would cut into it.
+    <DialogTitle
+      ref={focusOnArrival}
+      tabIndex={-1}
+      className="focus-visible:outline-none"
+    >
       {children}
     </DialogTitle>
   )

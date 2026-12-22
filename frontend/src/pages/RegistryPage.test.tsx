@@ -286,7 +286,6 @@ const onePage = () =>
     next_offset: null,
   })
 
-const LINK_NOTE = 'To claim a gift, open the personal link we sent you.'
 const ADMIN_NOTE =
   "You're signed in to the admin dashboard, so claims are hidden here."
 
@@ -303,7 +302,6 @@ describe("a household's own claims", () => {
     expect(await screen.findByText('Yours (3)')).toBeInTheDocument()
     expect(screen.queryByText('Purchased')).not.toBeInTheDocument()
     expect(screen.getAllByText(/^Yours/)).toHaveLength(1)
-    expect(screen.queryByText(LINK_NOTE)).not.toBeInTheDocument()
     expect(screen.queryByText(ADMIN_NOTE)).not.toBeInTheDocument()
   })
 
@@ -320,7 +318,7 @@ describe("a household's own claims", () => {
     expect(screen.getByText('Purchased')).toBeInTheDocument()
   })
 
-  it('tells a signed-out guest to use their link, also while asking again', async () => {
+  it('offers a signed-out guest to claim, and asks for no claims', async () => {
     let me: () => Response | Promise<Response> = signedOut
     const fetchMock = stubFetch({ [ME]: () => me(), [PAGE_0]: onePage })
     const queryClient = new QueryClient({
@@ -328,7 +326,10 @@ describe("a household's own claims", () => {
     })
     renderPage(queryClient)
 
-    expect(await screen.findByText(LINK_NOTE)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: "I'll get this" }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/personal link/)).not.toBeInTheDocument()
     expect(callsTo(fetchMock, CLAIMS)).toBe(0)
 
     me = () => new Promise<Response>(() => {})
@@ -337,7 +338,6 @@ describe("a household's own claims", () => {
     // Let TanStack's timer tell the page that the refetch started.
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
 
-    expect(screen.getByText(LINK_NOTE)).toBeInTheDocument()
     expect(callsTo(fetchMock, CLAIMS)).toBe(0)
   })
 
@@ -359,6 +359,43 @@ describe("a household's own claims", () => {
     expect(callsTo(fetchMock, ME)).toBe(2)
     expect(callsTo(fetchMock, CLAIMS)).toBeLessThanOrEqual(2)
     expect(screen.queryByText(/^Yours/)).not.toBeInTheDocument()
+  })
+
+  it('resets again if the sign-in ends after the claims had loaded', async () => {
+    let me = signedIn
+    let claims = claimsOf([claim(1, 1, 2)])
+    const fetchMock = stubFetch({
+      [ME]: () => me(),
+      [CLAIMS]: () => claims(),
+      [PAGE_0]: onePage,
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderPage(queryClient)
+    await screen.findByText('Yours (2)')
+    const again = () =>
+      act(() =>
+        queryClient.refetchQueries({ queryKey: ['household', 'claims'] }),
+      )
+
+    // Refused once, then signed in again.
+    claims = signedOut
+    me = signedOut
+    await again()
+    await waitFor(() => expect(callsTo(fetchMock, ME)).toBe(2))
+    me = signedIn
+    claims = claimsOf([claim(1, 1, 2)])
+    await act(() => queryClient.resetQueries({ queryKey: ['household'] }))
+    await screen.findByText('Yours (2)')
+    const asked = callsTo(fetchMock, ME)
+
+    // And refused a second time, with /me not yet asked.
+    claims = signedOut
+    me = signedOut
+    await again()
+
+    await waitFor(() => expect(callsTo(fetchMock, ME)).toBe(asked + 1))
   })
 
   it('offers to try again when the claims fail to load', async () => {
