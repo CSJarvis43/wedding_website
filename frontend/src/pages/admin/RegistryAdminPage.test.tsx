@@ -1087,3 +1087,47 @@ describe('focus after adding an item', () => {
     expect(form.getByLabelText('Note')).toHaveFocus()
   })
 })
+
+describe('the form while it is saving', () => {
+  const never = () => new Promise<Response>(() => {})
+  const LABELS = [
+    'Name',
+    'Note',
+    'Store link',
+    'Picture link',
+    'Price in dollars',
+    'How many',
+  ]
+
+  it('takes no typing while an add is on its way', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    for (const label of LABELS) {
+      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+    }
+  })
+
+  it('takes no typing while an edit is on its way', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([OVEN]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    for (const label of LABELS) {
+      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+    }
+  })
+})

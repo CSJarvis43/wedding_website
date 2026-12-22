@@ -157,67 +157,69 @@ export function AdminItemForm({
     <form
       noValidate
       aria-labelledby={labelledBy}
-      className="flex max-w-[720px] flex-col gap-4"
+      className="max-w-[720px]"
       onSubmit={submit}
     >
-      {field(
-        'name',
-        LABELS.name,
-        <Input
-          {...control('name')}
-          data-focus={focusName}
-          maxLength={200}
-          // Editing swaps a row for this form, which would otherwise drop the focus.
-          autoFocus={initial !== undefined}
-        />,
-      )}
-      {field(
-        'note',
-        LABELS.note,
-        <Textarea {...control('note')} maxLength={1000} />,
-      )}
-      {field(
-        'store_url',
-        LABELS.store_url,
-        <Input {...control('store_url')} inputMode="url" maxLength={2000} />,
-      )}
-      {field(
-        'image_url',
-        LABELS.image_url,
-        <Input {...control('image_url')} inputMode="url" maxLength={2000} />,
-      )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* Disabled while saving: typing would be thrown away, and Cancel couldn't
+          recall the request. */}
+      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         {field(
-          'price',
-          LABELS.price,
-          <Input {...control('price')} inputMode="decimal" />,
+          'name',
+          LABELS.name,
+          <Input
+            {...control('name')}
+            data-focus={focusName}
+            maxLength={200}
+            // Editing swaps a row for this form, which would otherwise drop the focus.
+            autoFocus={initial !== undefined}
+          />,
         )}
         {field(
-          'desired',
-          LABELS.desired,
-          <Input {...control('desired')} inputMode="numeric" />,
+          'note',
+          LABELS.note,
+          <Textarea {...control('note')} maxLength={1000} />,
         )}
-      </div>
-      {serverError != null && (
-        <Alert id={serverErrorId}>{serverMessage(serverError)}</Alert>
-      )}
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" size="sm" disabled={pending}>
-          {submitLabel}
-        </Button>
-        {onCancel && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            // The request can't be recalled, so don't offer to.
-            disabled={pending}
-            onClick={onCancel}
-          >
-            Cancel
+        {field(
+          'store_url',
+          LABELS.store_url,
+          <Input {...control('store_url')} inputMode="url" maxLength={2000} />,
+        )}
+        {field(
+          'image_url',
+          LABELS.image_url,
+          <Input {...control('image_url')} inputMode="url" maxLength={2000} />,
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {field(
+            'price',
+            LABELS.price,
+            <Input {...control('price')} inputMode="decimal" />,
+          )}
+          {field(
+            'desired',
+            LABELS.desired,
+            <Input {...control('desired')} inputMode="numeric" />,
+          )}
+        </div>
+        {serverError != null && (
+          <Alert id={serverErrorId}>{serverMessage(serverError)}</Alert>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" size="sm">
+            {submitLabel}
           </Button>
-        )}
-      </div>
+          {onCancel && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </fieldset>
     </form>
   )
 }
