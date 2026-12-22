@@ -63,7 +63,8 @@ const FIELD_LABELS: Record<string, string> = {
   phone: 'Phone',
 }
 
-const labelClass = 'text-xs font-medium tracking-caps text-sage-deep uppercase'
+const labelClass =
+  'font-body text-xs font-medium tracking-caps text-sage-deep uppercase'
 
 function Errors({ errors, wont }: { errors: FieldError[]; wont: string }) {
   return (
@@ -98,6 +99,7 @@ function ContactValue({
   guestName,
   view,
   picked,
+  busy,
   onPick,
 }: {
   label: string
@@ -105,6 +107,7 @@ function ContactValue({
   guestName: string
   view: ValueView
   picked: boolean
+  busy: boolean
   onPick: (picked: boolean) => void
 }) {
   const valuesId = useId()
@@ -130,6 +133,7 @@ function ContactValue({
             </div>
             <Checkbox
               checked={picked}
+              aria-disabled={busy || undefined}
               aria-describedby={valuesId}
               onCheckedChange={onPick}
             >
@@ -158,10 +162,12 @@ function ContactValue({
 function Person({
   person,
   choice,
+  busy,
   onChoice,
 }: {
   person: PersonView
   choice: PersonChoice
+  busy: boolean
   onChoice: (next: PersonChoice) => void
 }) {
   const guestName = `${person.first_name} ${person.last_name}`
@@ -176,6 +182,7 @@ function Person({
           guestName={guestName}
           view={person.email}
           picked={choice.useNewEmail}
+          busy={busy}
           onPick={(useNewEmail) => onChoice({ ...choice, useNewEmail })}
         />
         <ContactValue
@@ -184,6 +191,7 @@ function Person({
           guestName={guestName}
           view={person.phone}
           picked={choice.useNewPhone}
+          busy={busy}
           onPick={(useNewPhone) => onChoice({ ...choice, useNewPhone })}
         />
       </dl>
@@ -191,17 +199,19 @@ function Person({
   )
 }
 
+// Never disabled: that drops focus and cuts off typing a household's name.
 function HouseholdSelect({
   id,
   plan,
   households,
-  disabled,
+  chosen,
   onChoose,
 }: {
   id: string
   plan: RowPlan
   households: HouseholdSummary[]
-  disabled: boolean
+  // The household being looked up, shown in place of the planned one.
+  chosen: number | null
   onChoose: (householdId: number) => void
 }) {
   const current = plan.household
@@ -213,12 +223,15 @@ function HouseholdSelect({
     <div className="relative mt-1">
       <select
         id={id}
-        value={current ? String(current.id) : ''}
-        disabled={disabled}
+        value={String(chosen ?? current?.id ?? '')}
         onChange={(event) => onChoose(Number(event.target.value))}
-        className="h-11 w-full appearance-none border border-field-border bg-surface pr-10 pl-3 text-base text-ink disabled:opacity-60"
+        className="h-11 w-full appearance-none border border-field-border bg-surface pr-10 pl-3 text-base text-ink"
       >
-        {!current && <option value="">Choose a household</option>}
+        {!current && (
+          <option value="" disabled>
+            Choose a household
+          </option>
+        )}
         {[...options, ...households].map((h) => (
           <option key={h.id} value={h.id}>
             {h.display_name}, {plural(h.guest_count, 'guest', 'guests')}
@@ -253,16 +266,26 @@ function RowPanel({
   const { plan } = item
   const headingId = useId()
   const selectId = useId()
+  // State, not resolve.variables: the query library renders too late to hold the select.
+  const [chosen, setChosen] = useState<number | null>(null)
+  // The result replaces the row's ticks, so they wait for it.
+  const busy = chosen !== null
+  // Latest choice wins: only the newest lookup may replace the row or clear `chosen`. These
+  // callbacks run for superseded lookups too, so each one is still counted as finished.
+  const attempts = useRef(0)
   const resolve = useMutation({
-    mutationFn: (householdId: number) =>
+    mutationFn: ({ householdId }: { householdId: number; attempt: number }) =>
       apiPost<RowPlan>('/api/admin/imports/postable/resolve', {
         row: plan.source,
         household_id: householdId,
       }),
     onMutate: () => onResolveStart(),
-    onSuccess: (next, _householdId, generation) =>
-      onChange({ plan: next, choice: initialChoice(next) }, generation),
-    onSettled: (_data, _error, _householdId, generation) => {
+    onSuccess: (next, { attempt }, generation) => {
+      if (attempt !== attempts.current) return
+      onChange({ plan: next, choice: initialChoice(next) }, generation)
+    },
+    onSettled: (_data, _error, { attempt }, generation) => {
+      if (attempt === attempts.current) setChosen(null)
       if (generation !== undefined) onResolveEnd(generation)
     },
   })
@@ -325,8 +348,14 @@ function RowPanel({
               id={selectId}
               plan={plan}
               households={households}
-              disabled={resolve.isPending}
-              onChoose={(id) => resolve.mutate(id)}
+              chosen={chosen}
+              onChoose={(id) => {
+                setChosen(id)
+                resolve.mutate({
+                  householdId: id,
+                  attempt: ++attempts.current,
+                })
+              }}
             />
             {resolve.isError && !isUnauthorized(resolve.error) && (
               <ErrorNote role="alert" className="mt-2">
@@ -335,6 +364,11 @@ function RowPanel({
                   "Couldn't change the household. Try again.",
                 )}
               </ErrorNote>
+            )}
+            {busy && (
+              <p className="mt-2 text-sm text-ink-muted">
+                Looking up household…
+              </p>
             )}
           </div>
           {plan.household && plan.display_name.differs && (
@@ -357,6 +391,7 @@ function RowPanel({
               ) : (
                 <Checkbox
                   checked={item.choice.usePostableName}
+                  aria-disabled={busy || undefined}
                   aria-describedby={nameId}
                   onCheckedChange={(usePostableName) =>
                     setChoice({ usePostableName })
@@ -379,6 +414,7 @@ function RowPanel({
                 </div>
                 <Checkbox
                   checked={item.choice.useNewAddress}
+                  aria-disabled={busy || undefined}
                   aria-describedby={addressId}
                   onCheckedChange={(useNewAddress) =>
                     setChoice({ useNewAddress })
@@ -422,6 +458,7 @@ function RowPanel({
             <Person
               key={person.slot}
               person={person}
+              busy={busy}
               choice={
                 item.choice.people[person.slot] ?? {
                   useNewEmail: false,
@@ -442,6 +479,7 @@ function RowPanel({
         <Checkbox
           checked={item.choice.apply}
           disabled={!importable}
+          aria-disabled={busy || undefined}
           aria-describedby={importable ? undefined : reasonId}
           onCheckedChange={(apply) =>
             onChange({ ...item, choice: { ...item.choice, apply } })
@@ -610,7 +648,10 @@ export function ImportPostablePage() {
           </p>
         </div>
       )}
-      {preview.data && (
+      {preview.data?.rows.length === 0 && (
+        <p className="mt-10 text-ink">This file has no rows to import.</p>
+      )}
+      {preview.data && preview.data.rows.length > 0 && (
         <div className="mt-10">
           <Summary plan={preview.data} />
           <ul className="mt-6 flex flex-col gap-6">

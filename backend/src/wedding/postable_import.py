@@ -99,7 +99,7 @@ class AddressCheck(BaseModel):
 
 
 _US_COUNTRIES = {"", "us", "usa", "unitedstates", "unitedstatesofamerica"}
-_NOT_US = "Only US addresses can be imported"
+_NOT_US = "must be the United States"
 
 
 def restore_zip(text: str) -> str:

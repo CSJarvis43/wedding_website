@@ -144,7 +144,7 @@ def test_another_country_gives_a_country_error():
 
     assert check.address is None
     assert fields(check) == {"country"}
-    assert check.errors[0].message == "Only US addresses can be imported"
+    assert check.errors[0].message == "must be the United States"
 
 
 def test_a_blank_address_gives_no_address_and_no_errors():

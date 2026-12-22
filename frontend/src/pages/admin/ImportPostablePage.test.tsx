@@ -367,6 +367,26 @@ describe('ImportPostablePage: rows', () => {
     )
   })
 
+  it('says so, with nothing to review, when the file has no rows', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan([])),
+    })
+    renderRoute('/admin/import/postable')
+
+    await choose(csvFile())
+
+    expect(
+      await screen.findByText('This file has no rows to import.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Summary' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /^Import \d+ rows?$/ }),
+    ).toBeNull()
+    expect(screen.queryByText(/Nothing will change yet/)).toBeNull()
+  })
+
   it('shows the message from a failed preview instead of rows', async () => {
     stubFetch({
       '/api/admin/me': me,
@@ -1072,6 +1092,284 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     await screen.findByRole('status')
     const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
     expect(JSON.parse(init?.body as string).rows[0].household_id).toBe(40)
+  })
+
+  const confirmed = () =>
+    Response.json({
+      addresses_saved: 1,
+      names_changed: 0,
+      contacts_saved: 0,
+      rows_applied: 1,
+    })
+  const notFound = () =>
+    Response.json({ detail: "That household wasn't found." }, { status: 404 })
+
+  async function openRows(
+    rows: ReturnType<typeof rowPlan>[],
+    resolve: (init?: RequestInit) => Response | Promise<Response>,
+  ) {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan(rows)),
+      [RESOLVE_URL]: resolve,
+      [CONFIRM_URL]: confirmed,
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return { user, fetchMock }
+  }
+
+  const householdSelect = (row: RegExp = /Row 2/) =>
+    within(panel(row)).getByRole('combobox', { name: 'Household' })
+  const importButton = () =>
+    screen.getByRole('button', { name: /^Import \d+ rows?$/ })
+
+  // jsdom keeps focus on a disabled element, so being enabled is asserted on its own.
+  function expectHeldSelect(value: string) {
+    const select = householdSelect()
+    expect(select).toBeEnabled()
+    expect(select).toHaveFocus()
+    expect(select).toHaveDisplayValue(value)
+  }
+
+  it('keeps the dropdown enabled, focused and on the chosen household until the answer', async () => {
+    const resolve = deferred()
+    const { user } = await openRows([rowPlan(2)], () => resolve.promise)
+
+    await chooseAnn(user)
+
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+    resolve.release(Response.json(moved))
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+  })
+
+  it('goes back to the planned household, still focused, when the lookup fails', async () => {
+    const resolve = deferred()
+    const { user, fetchMock } = await openRows(
+      [rowPlan(2)],
+      () => resolve.promise,
+    )
+
+    await chooseAnn(user)
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+    resolve.release(notFound())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "That household wasn't found.",
+    )
+    expectHeldSelect('Jane & John Doe, 2 guests')
+    await user.click(importButton())
+    await screen.findByRole('status')
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
+    expect(JSON.parse(init?.body as string).rows[0].household_id).toBe(7)
+  })
+
+  it('does not let "Choose a household" be picked again', async () => {
+    await openRows([plans[5]], notFound)
+
+    expect(
+      within(householdSelect(/Row 7/)).getByRole('option', {
+        name: 'Choose a household',
+      }),
+    ).toBeDisabled()
+  })
+
+  it("keeps the row's checkboxes reachable but unchangeable until the answer", async () => {
+    // A row that offers every tick: a new name, a new address and a new email.
+    const everyTick = (
+      household: number,
+      row = 2,
+      overrides: Partial<ReturnType<typeof rowPlan>> = {},
+    ) =>
+      rowPlan(row, {
+        household: { id: household, display_name: 'Jane & John Doe' },
+        display_name: {
+          postable: 'Jane and John Doe',
+          differs: true,
+          errors: [],
+        },
+        address: {
+          ...rowPlan(row).address,
+          existing: {
+            line1: '9 Old Example Rd',
+            line2: '',
+            city: 'Loveland',
+            state: 'CO',
+            zip: '80537',
+          },
+        },
+        people: [
+          person({
+            email: value({
+              proposed: 'new@example.com',
+              existing: 'old@example.com',
+            }),
+          }),
+        ],
+        ...overrides,
+      })
+    const boxNames = [
+      "Use Postable's name",
+      'Use the new address',
+      'Use new email for Jane Doe',
+      'Import this row',
+    ]
+    const boxes = (row: RegExp) =>
+      boxNames.map((name) => within(panel(row)).getByRole('checkbox', { name }))
+    const resolve = deferred()
+    const { user } = await openRows(
+      [everyTick(7), everyTick(9, 3)],
+      () => resolve.promise,
+    )
+
+    await chooseAnn(user)
+
+    for (const box of boxes(/Row 2/)) {
+      expect(box).toHaveAttribute('aria-disabled', 'true')
+      expect(box).not.toBeDisabled()
+    }
+    for (const box of boxes(/Row 3/)) {
+      expect(box).not.toHaveAttribute('aria-disabled')
+    }
+    expect(householdSelect()).toBeEnabled()
+    expect(
+      within(panel(/Row 2/)).getByText('Looking up household…'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Looking up household…')).toHaveLength(1)
+
+    // Tab stays in this row, and neither mouse nor keyboard changes a tick.
+    const ticks = () =>
+      boxes(/Row 2/).map((box) => (box as HTMLInputElement).checked)
+    const before = [false, false, false, true]
+    await user.tab()
+    expect(boxes(/Row 2/)[0]).toHaveFocus()
+    await user.keyboard(' ')
+    expect(ticks()).toEqual(before)
+    for (const box of boxes(/Row 2/)) await user.click(box)
+    await user.click(within(panel(/Row 2/)).getByText('Use the new address'))
+    expect(ticks()).toEqual(before)
+
+    resolve.release(Response.json(everyTick(40, 2, { default_action: 'skip' })))
+
+    await waitFor(() =>
+      expect(screen.queryByText('Looking up household…')).toBeNull(),
+    )
+    for (const box of boxes(/Row 2/)) {
+      expect(box).not.toHaveAttribute('aria-disabled')
+    }
+    expect(ticks()).toEqual([false, false, false, false])
+    await user.click(boxes(/Row 2/)[0])
+    expect(ticks()).toEqual([true, false, false, false])
+  })
+
+  describe('when the household is changed again before the answer', () => {
+    // What resolve returns for a household, with a flag to tell the answers apart.
+    const answer = (id: number, name: string) =>
+      Response.json(
+        rowPlan(2, {
+          household: { id, display_name: name },
+          match: {
+            kind: 'chosen',
+            household_id: id,
+            candidates: [],
+            message: null,
+          },
+          flags: [`Answer for ${name}`],
+        }),
+      )
+    const richard = () => answer(9, 'Richard Roe')
+    const ann = () => answer(40, 'Ann Bad-Phone')
+    // Lets a released answer reach the page.
+    const settle = () => new Promise((r) => setTimeout(r, 20))
+
+    async function chooseRichardThenAnn() {
+      const lookups = { 9: deferred(), 40: deferred() }
+      const opened = await openRows([rowPlan(2)], (init) => {
+        const { household_id } = JSON.parse(init?.body as string)
+        return lookups[household_id as 9 | 40].promise
+      })
+      await within(panel(/Row 2/)).findByRole('option', {
+        name: 'Richard Roe, 1 guest',
+      })
+      await opened.user.selectOptions(householdSelect(), 'Richard Roe, 1 guest')
+      await chooseAnn(opened.user)
+      return { ...opened, lookups }
+    }
+
+    async function importedHousehold(
+      user: ReturnType<typeof userEvent.setup>,
+      fetchMock: ReturnType<typeof stubFetch>,
+    ) {
+      await user.click(importButton())
+      await screen.findByRole('status')
+      const [, init] = fetchMock.mock.calls.find(
+        ([url]) => url === CONFIRM_URL,
+      )!
+      return JSON.parse(init?.body as string).rows[0].household_id
+    }
+
+    it('ignores an earlier answer that arrives first, and keeps Import waiting', async () => {
+      const { lookups } = await chooseRichardThenAnn()
+
+      lookups[9].release(richard())
+      await settle()
+
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(importButton()).toBeDisabled()
+      lookups[40].release(ann())
+      expect(
+        await screen.findByText('Answer for Ann Bad-Phone'),
+      ).toBeInTheDocument()
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      await waitFor(() => expect(importButton()).toBeEnabled())
+    })
+
+    it('ignores an earlier answer that arrives last', async () => {
+      const { user, fetchMock, lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(ann())
+      await settle()
+      expect(importButton()).toBeDisabled()
+      lookups[9].release(richard())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+      expect(screen.getByText('Answer for Ann Bad-Phone')).toBeInTheDocument()
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(await importedHousehold(user, fetchMock)).toBe(40)
+    })
+
+    it('does not report an earlier lookup that fails late', async () => {
+      const { lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(ann())
+      await settle()
+      lookups[9].release(notFound())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(householdSelect()).toHaveDisplayValue('Ann Bad-Phone, 1 guest')
+    })
+
+    it('stays on the planned household when the latest lookup fails, even if an earlier one succeeds', async () => {
+      const { user, fetchMock, lookups } = await chooseRichardThenAnn()
+
+      lookups[40].release(notFound())
+      await settle()
+      lookups[9].release(richard())
+      await waitFor(() => expect(importButton()).toBeEnabled())
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "That household wasn't found.",
+      )
+      expect(householdSelect()).toHaveDisplayValue('Jane & John Doe, 2 guests')
+      expect(screen.queryByText('Answer for Richard Roe')).toBeNull()
+      expect(await importedHousehold(user, fetchMock)).toBe(7)
+    })
   })
 
   it('ignores an answer that arrives after a new file was previewed', async () => {
