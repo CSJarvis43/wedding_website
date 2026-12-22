@@ -26,7 +26,14 @@ export function RegistryItemCard({
   return (
     <Card size="sm" className="gap-0 py-0">
       <div className="flex flex-1 flex-col gap-3 p-(--card-spacing) wrap-anywhere">
-        <h2 className="font-display text-2xl leading-snug">{item.name}</h2>
+        {/* `data-focus` names are where the page puts focus after a dialog. */}
+        <h2
+          tabIndex={-1}
+          data-focus={`gift-${item.id}`}
+          className="font-display text-2xl leading-snug"
+        >
+          {item.name}
+        </h2>
         {(item.price_cents !== null || (item.desired > 1 && left > 0)) && (
           <p className="flex flex-wrap gap-x-3 text-ink-muted">
             {item.price_cents !== null && (
@@ -44,7 +51,7 @@ export function RegistryItemCard({
         {item.note ? <p className="text-ink-muted">{item.note}</p> : null}
         <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2">
           {onClaim && left > 0 ? (
-            <Button size="sm" onClick={onClaim}>
+            <Button size="sm" data-focus={`claim-${item.id}`} onClick={onClaim}>
               {mine > 0 ? 'Get another' : "I'll get this"}
             </Button>
           ) : null}

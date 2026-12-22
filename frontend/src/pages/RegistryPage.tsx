@@ -29,6 +29,9 @@ type DialogState = {
   item: RegistryItem | null
 }
 
+const focusTarget = (name: string) =>
+  document.querySelector<HTMLElement>(`[data-focus="${name}"]`)
+
 // The public registry: open to everyone, signed in or not. A signed-in household also sees
 // what it has claimed. Ten items at a time, more as the
 // guest scrolls, with a "Show more" button for keyboards and browsers without scroll watching.
@@ -85,7 +88,30 @@ export function RegistryPage() {
     item: null,
   })
   const popup = useRef<HTMLDivElement>(null)
+  // Where focus went when the dialog last closed.
+  const returned = useRef<{ element: HTMLElement; itemId: number } | null>(null)
+  const returnFocus = () => {
+    if (!dialog.item) return true
+    const { id } = dialog.item
+    const element =
+      focusTarget(`claim-${id}`) ??
+      focusTarget(`undo-${id}`) ??
+      focusTarget(`gift-${id}`) ??
+      focusTarget('page-title')
+    returned.current = element && { element, itemId: id }
+    return element ?? true
+  }
+  // An answer that arrives after closing can remove what has focus, say the claim button.
+  useEffect(() => {
+    const last = returned.current
+    if (!last || last.element.isConnected) return
+    returned.current = null
+    if (document.activeElement !== document.body) return
+    const next = focusTarget(`gift-${last.itemId}`) ?? focusTarget('page-title')
+    next?.focus({ preventScroll: true })
+  })
   const openClaim = (item: RegistryItem) => {
+    returned.current = null
     // A changed link or a new admin session shows up before anything is claimed.
     void queryClient.invalidateQueries({ queryKey: ['household'] })
     setDialog(({ openCount }) => ({
@@ -207,7 +233,9 @@ export function RegistryPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <SectionHeading level={1}>Registry</SectionHeading>
+      <SectionHeading level={1} tabIndex={-1} data-focus="page-title">
+        Registry
+      </SectionHeading>
       {body}
       <Dialog
         open={dialog.open}
@@ -219,6 +247,7 @@ export function RegistryPage() {
           ref={popup}
           // The step's title, not the first button.
           initialFocus={() => popup.current?.querySelector('h2') ?? true}
+          finalFocus={returnFocus}
         >
           {dialog.item ? (
             <ClaimDialog

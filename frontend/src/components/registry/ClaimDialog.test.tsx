@@ -438,3 +438,80 @@ describe('a claim in flight', () => {
     expect(server.sent()).toHaveLength(1)
   })
 })
+
+const heading = (name: string, level: number) =>
+  screen.getByRole('heading', { level, name })
+
+describe('focus after the claim dialog', () => {
+  it('goes to the claim button, even where clicking it gave it no focus', async () => {
+    fakeRegistry()
+    renderRegistry()
+    const button = await screen.findByRole('button', { name: "I'll get this" })
+    // As in Safari: the click doesn't focus the button, so there's nothing to "go back" to.
+    fireEvent.click(button)
+    await screen.findByRole('dialog')
+
+    await userEvent.keyboard('{Escape}')
+
+    await dialogGone()
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('goes to the card heading after claiming the last one', async () => {
+    fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+
+    await user.click(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    )
+
+    await dialogGone()
+    await waitFor(() => expect(heading('Gift 1', 2)).toHaveFocus())
+  })
+
+  it('moves to the card heading when a late answer removes the button', async () => {
+    const server = fakeRegistry()
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+    const button = screen.getByRole('button', { name: "I'll get this" })
+    await waitFor(() => expect(button).toHaveFocus())
+
+    server.state.items = [fakeItem(1, { claimed: 1 })]
+    post.release(created())
+
+    await waitFor(() => expect(button).not.toBeInTheDocument())
+    await waitFor(() => expect(heading('Gift 1', 2)).toHaveFocus())
+  })
+
+  it('goes to the page title when the card is gone', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1), fakeItem(2)] })
+    renderRegistry()
+    await screen.findByText('Gift 2')
+    const user = userEvent.setup()
+    await user.click(
+      screen.getAllByRole('button', { name: "I'll get this" })[0],
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    server.state.post = () => {
+      server.state.items = [fakeItem(2)]
+      return answer(404, 'Item not found')
+    }
+    await user.click(await confirm(dialog))
+    await dialog.findByText('This gift is no longer on the registry.')
+
+    await user.click(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    )
+
+    await dialogGone()
+    await waitFor(() => expect(heading('Registry', 1)).toHaveFocus())
+  })
+})
