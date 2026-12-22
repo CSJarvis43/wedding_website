@@ -10,6 +10,7 @@ import {
   type AdminItem,
   changesTo,
   createItem,
+  deleteItem,
   formatPrice,
   getAdminItems,
   type ItemInput,
@@ -39,7 +40,23 @@ const isGone = (error: unknown) =>
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
 
-function ItemRow({ item, onEdit }: { item: AdminItem; onEdit: () => void }) {
+function ItemRow({
+  item,
+  onEdit,
+  onRemove,
+  onCancelRemove,
+  removing,
+  removeFailed,
+}: {
+  item: AdminItem
+  onEdit: () => void
+  onRemove: () => void
+  onCancelRemove: () => void
+  removing: boolean
+  removeFailed: boolean
+}) {
+  const [confirming, setConfirming] = useState(false)
+
   return (
     <li className={ROW}>
       <h2 className="text-2xl break-words">{item.name}</h2>
@@ -52,16 +69,48 @@ function ItemRow({ item, onEdit }: { item: AdminItem; onEdit: () => void }) {
           {item.claimed} of {item.desired} claimed
         </span>
       </p>
-      <div className="mt-2 flex flex-wrap gap-3">
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={`Edit ${item.name}`}
-          onClick={onEdit}
-        >
-          Edit
-        </Button>
-      </div>
+      {confirming ? (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <p className="break-words text-ink">Remove {item.name}?</p>
+          <Button size="sm" disabled={removing} onClick={onRemove}>
+            Confirm
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            // The Remove button is gone, so put the focus on the safe choice.
+            autoFocus
+            onClick={() => {
+              setConfirming(false)
+              onCancelRemove()
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Edit ${item.name}`}
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Remove ${item.name}`}
+            onClick={() => setConfirming(true)}
+          >
+            Remove
+          </Button>
+        </div>
+      )}
+      {removeFailed && (
+        <ErrorMessage>Couldn&apos;t remove the item. Try again.</ErrorMessage>
+      )}
     </li>
   )
 }
@@ -109,7 +158,14 @@ export function RegistryAdminPage() {
     // A 404 means the list on screen is out of date.
     onError: (error) => (isGone(error) ? refresh() : undefined),
   })
-  useLoginRedirect(registry.error ?? create.error ?? update.error)
+  const remove = useMutation({
+    mutationFn: deleteItem,
+    onSuccess: refresh,
+    onError: (error) => (isGone(error) ? refresh() : undefined),
+  })
+  useLoginRedirect(
+    registry.error ?? create.error ?? update.error ?? remove.error,
+  )
 
   function edit(id: number | null) {
     update.reset()
@@ -124,9 +180,12 @@ export function RegistryAdminPage() {
   const logout = useLogout()
   const items = registry.data?.items
   // Once the refetched list drops a missing item, its form can't show the answer.
-  const vanished =
-    isGone(update.error) &&
-    items?.every((item) => item.id !== update.variables?.id)
+  const vanished = [
+    { error: update.error, id: update.variables?.id },
+    { error: remove.error, id: remove.variables },
+  ].some(
+    ({ error, id }) => isGone(error) && items?.every((item) => item.id !== id),
+  )
 
   return (
     <AdminLayout
@@ -193,6 +252,10 @@ export function RegistryAdminPage() {
                   key={item.id}
                   item={item}
                   onEdit={() => edit(item.id)}
+                  onRemove={() => remove.mutate(item.id)}
+                  onCancelRemove={() => remove.reset()}
+                  removing={remove.isPending}
+                  removeFailed={remove.isError && remove.variables === item.id}
                 />
               ),
             )}

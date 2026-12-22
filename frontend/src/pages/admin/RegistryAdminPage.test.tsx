@@ -489,3 +489,89 @@ describe('editing a registry item', () => {
     )
   })
 })
+
+describe('removing a registry item', () => {
+  async function askToRemove() {
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    return user
+  }
+
+  it('asks first and sends nothing until confirmed', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    await askToRemove()
+
+    expect(screen.getByText('Remove Dutch oven?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('leaves the item alone on Cancel', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByText('Remove Dutch oven?')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Remove Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('deletes the item and refetches the list on Confirm', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubItem((current) => {
+      current.length = 0
+      return new Response(null, { status: 204 })
+    })
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toEqual([
+      ['DELETE', '/api/admin/registry/items/3', undefined],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('shows an alert and keeps the item when removing fails', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove the item. Try again.",
+    )
+    expect(
+      screen.getByRole('heading', { name: 'Dutch oven' }),
+    ).toBeInTheDocument()
+  })
+
+  it('says so when the item was already gone', async () => {
+    stubItem((current) => {
+      current.length = 0
+      return Response.json({ detail: 'Item not found' }, { status: 404 })
+    })
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+  })
+})
