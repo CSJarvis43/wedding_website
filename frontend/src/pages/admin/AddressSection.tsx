@@ -59,23 +59,23 @@ function failureMessage(error: unknown): string | null {
   return "Couldn't save the address. Try again."
 }
 
-// `opened` is the stored address as it was when the form opened: a later refetch doesn't
-// replace what the admin is editing. `current` is the one the page shows now.
+// `current` is the address the page shows. The form follows it until the admin edits or saves,
+// so an old cached one is replaced when the newer one arrives, and typing never is.
 function AddressForm({
   id,
-  opened,
   current,
   onSaved,
   onClose,
 }: {
   id: string
-  opened: AddressFields
-  current: AddressFields | null
+  current: AddressFields
   onSaved: () => void
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const [values, setValues] = useState(opened)
+  // Null until the admin edits or saves.
+  const [draft, setDraft] = useState<AddressFields | null>(null)
+  const values = draft ?? current
   const [errors, setErrors] = useState<AddressErrors>({})
   // Two submits in one tick both come before `isPending` renders.
   const sending = useRef(false)
@@ -109,11 +109,11 @@ function AddressForm({
             address_submitted_at: new Date().toISOString(),
           },
       )
-      // Awaited, so the save stays pending until the page has been read again.
-      await refresh()
+      // Not awaited: a read can retry for seconds, or wait for the browser to come online.
+      void refresh()
     },
     onError: (error) => {
-      // A lost answer may still have saved the change. Not awaited: the error shows at once.
+      // A lost answer may still have saved the change.
       if (!hasStatus(error, 401) && !hasStatus(error, 422)) void refresh()
       if (!(error instanceof ApiError && error.status < 500)) {
         maybeSaved.current = true
@@ -135,7 +135,7 @@ function AddressForm({
   }, [])
 
   function change(field: AddressField, value: string) {
-    setValues((current) => ({ ...current, [field]: value }))
+    setDraft({ ...values, [field]: value })
     setErrors((current) => ({ ...current, [field]: undefined }))
   }
 
@@ -143,19 +143,19 @@ function AddressForm({
     event.preventDefault()
     if (sending.current) return
     save.reset()
+    setDraft(values)
     const { address, errors: found } = validateAddress(values)
     setErrors(found)
     if (address === null) {
       focusFirstInvalid(found)
       return
     }
-    // Nothing to save: unedited, still what is stored, and no earlier save left in doubt.
-    // Sending it anyway would move the date.
+    // Nothing to save, and sending it anyway would move the date. But the page can't be
+    // trusted on what is stored after a lost answer, or until a read it asked for succeeds.
     if (
+      sameAddress(address, current) &&
       !maybeSaved.current &&
-      sameAddress(address, opened) &&
-      current !== null &&
-      sameAddress(address, current)
+      !queryClient.getQueryState(householdKey)?.isInvalidated
     ) {
       onClose()
       return
@@ -205,12 +205,12 @@ export function AddressSection({
   address: Address | null
   submittedAt: string | null
 }) {
-  const [opened, setOpened] = useState<AddressFields | null>(null)
+  const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   const focus = useFocusRequest(false)
 
   function close() {
-    setOpened(null)
+    setOpen(false)
     focus('address-open')
   }
 
@@ -241,11 +241,10 @@ export function AddressSection({
         {saved ? 'Address saved' : ''}
       </p>
 
-      {opened ? (
+      {open ? (
         <AddressForm
           id={id}
-          opened={opened}
-          current={address && toFields(address)}
+          current={address ? toFields(address) : EMPTY}
           onSaved={() => {
             setSaved(true)
             close()
@@ -260,7 +259,7 @@ export function AddressSection({
           className="mt-3"
           onClick={() => {
             setSaved(false)
-            setOpened(address ? toFields(address) : EMPTY)
+            setOpen(true)
           }}
         >
           {address ? 'Replace address' : 'Enter address'}
