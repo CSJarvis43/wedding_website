@@ -191,17 +191,19 @@ function Person({
   )
 }
 
+// Never disabled: that drops focus and cuts off typing a household's name.
 function HouseholdSelect({
   id,
   plan,
   households,
-  disabled,
+  chosen,
   onChoose,
 }: {
   id: string
   plan: RowPlan
   households: HouseholdSummary[]
-  disabled: boolean
+  // The household being looked up, shown in place of the planned one.
+  chosen: number | null
   onChoose: (householdId: number) => void
 }) {
   const current = plan.household
@@ -213,12 +215,15 @@ function HouseholdSelect({
     <div className="relative mt-1">
       <select
         id={id}
-        value={current ? String(current.id) : ''}
-        disabled={disabled}
+        value={String(chosen ?? current?.id ?? '')}
         onChange={(event) => onChoose(Number(event.target.value))}
-        className="h-11 w-full appearance-none border border-field-border bg-surface pr-10 pl-3 text-base text-ink disabled:opacity-60"
+        className="h-11 w-full appearance-none border border-field-border bg-surface pr-10 pl-3 text-base text-ink"
       >
-        {!current && <option value="">Choose a household</option>}
+        {!current && (
+          <option value="" disabled>
+            Choose a household
+          </option>
+        )}
         {[...options, ...households].map((h) => (
           <option key={h.id} value={h.id}>
             {h.display_name}, {plural(h.guest_count, 'guest', 'guests')}
@@ -253,6 +258,8 @@ function RowPanel({
   const { plan } = item
   const headingId = useId()
   const selectId = useId()
+  // State, not resolve.variables: the query library renders too late to hold the select.
+  const [chosen, setChosen] = useState<number | null>(null)
   const resolve = useMutation({
     mutationFn: (householdId: number) =>
       apiPost<RowPlan>('/api/admin/imports/postable/resolve', {
@@ -263,6 +270,7 @@ function RowPanel({
     onSuccess: (next, _householdId, generation) =>
       onChange({ plan: next, choice: initialChoice(next) }, generation),
     onSettled: (_data, _error, _householdId, generation) => {
+      setChosen(null)
       if (generation !== undefined) onResolveEnd(generation)
     },
   })
@@ -325,8 +333,11 @@ function RowPanel({
               id={selectId}
               plan={plan}
               households={households}
-              disabled={resolve.isPending}
-              onChoose={(id) => resolve.mutate(id)}
+              chosen={chosen}
+              onChoose={(id) => {
+                setChosen(id)
+                resolve.mutate(id)
+              }}
             />
             {resolve.isError && !isUnauthorized(resolve.error) && (
               <ErrorNote role="alert" className="mt-2">

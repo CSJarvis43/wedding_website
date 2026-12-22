@@ -1074,6 +1074,89 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     expect(JSON.parse(init?.body as string).rows[0].household_id).toBe(40)
   })
 
+  const confirmed = () =>
+    Response.json({
+      addresses_saved: 1,
+      names_changed: 0,
+      contacts_saved: 0,
+      rows_applied: 1,
+    })
+  const notFound = () =>
+    Response.json({ detail: "That household wasn't found." }, { status: 404 })
+
+  async function openRows(
+    rows: ReturnType<typeof rowPlan>[],
+    resolve: (init?: RequestInit) => Response | Promise<Response>,
+  ) {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan(rows)),
+      [RESOLVE_URL]: resolve,
+      [CONFIRM_URL]: confirmed,
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await screen.findByRole('list', { name: 'Summary' })
+    return { user, fetchMock }
+  }
+
+  const householdSelect = (row: RegExp = /Row 2/) =>
+    within(panel(row)).getByRole('combobox', { name: 'Household' })
+  const importButton = () =>
+    screen.getByRole('button', { name: /^Import \d+ rows?$/ })
+
+  // jsdom keeps focus on a disabled element, so being enabled is asserted on its own.
+  function expectHeldSelect(value: string) {
+    const select = householdSelect()
+    expect(select).toBeEnabled()
+    expect(select).toHaveFocus()
+    expect(select).toHaveDisplayValue(value)
+  }
+
+  it('keeps the dropdown enabled, focused and on the chosen household until the answer', async () => {
+    const resolve = deferred()
+    const { user } = await openRows([rowPlan(2)], () => resolve.promise)
+
+    await chooseAnn(user)
+
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+    resolve.release(Response.json(moved))
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+  })
+
+  it('goes back to the planned household, still focused, when the lookup fails', async () => {
+    const resolve = deferred()
+    const { user, fetchMock } = await openRows(
+      [rowPlan(2)],
+      () => resolve.promise,
+    )
+
+    await chooseAnn(user)
+    expectHeldSelect('Ann Bad-Phone, 1 guest')
+    resolve.release(notFound())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "That household wasn't found.",
+    )
+    expectHeldSelect('Jane & John Doe, 2 guests')
+    await user.click(importButton())
+    await screen.findByRole('status')
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === CONFIRM_URL)!
+    expect(JSON.parse(init?.body as string).rows[0].household_id).toBe(7)
+  })
+
+  it('does not let "Choose a household" be picked again', async () => {
+    await openRows([plans[5]], notFound)
+
+    expect(
+      within(householdSelect(/Row 7/)).getByRole('option', {
+        name: 'Choose a household',
+      }),
+    ).toBeDisabled()
+  })
+
   it('ignores an answer that arrives after a new file was previewed', async () => {
     const resolve = deferred()
     let previews = 0
