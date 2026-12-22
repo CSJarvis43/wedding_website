@@ -232,13 +232,48 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
 - Field: white fill, 1px `--color-field-border`, square corners, 52px tall, 16px text (16px stops iOS from zooming).
-- The invitation-code lookup sits in an apricot-wash panel with its label in terracotta-deep.
+- The name lookup has its own panel (see "Name lookup" below).
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
 - Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
 - Errors use the error note below, linked with `aria-describedby`.
 
 ### Photos
-- Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption.
+- Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption. Registry gift pictures are the exception: they show whole (below).
+
+### Registry gift card
+- `--color-surface` with a 1px `--color-line` border.
+- Picture: the whole picture (`object-contain`) in a 4:3 box with a hairline below. With no picture, or one that fails to load: sage-wash with a gift icon and "No picture" in ink-muted.
+- Name in Bodoni Moda 24px at all widths. Price in Jost 500. Note in ink-muted.
+- "N of M still needed" (ink-muted) when more than one is wanted and some are left.
+- A tag sits at the picture's bottom left, 12px tracked capitals in ink with a check icon: "Yours (N)" on lilac when the household has claimed it (always with the count), otherwise "Purchased" on sage-wash once all are claimed.
+- Actions, along the bottom: a small lilac button, "I'll get this" or "Get another", only while some are left; an "Undo" text button on your own claim; "View at store", a terracotta text link that opens a new tab.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the card is a lilac wash, pictures are cropped with `object-cover` and square ones stretch the box, it says "N of M claimed", "Purchased" is a line in the text, the price is Bodoni and the store link lilac-deep).
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (the claim and undo actions and the "Yours (N)" tag).
+
+### Quantity picker and claim steps
+- Claiming and undoing happen in a dialog, one step at a time, with at most one lilac button per step.
+- Quantity picker, shown only when more than one is left: a "How many?" label, 44px minus and plus buttons (white, 1px field border, `aria-label` "One fewer" and "One more") around the number, and "N still needed". It stops at 1 and at the number left.
+- Confirm: the picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left".
+- Done: "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
+- Undo asks first: a secondary "Undo" button and a "Keep it" text button.
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+
+### Name lookup
+- A line saying why the name is needed, then First name and Last name in an apricot-wash panel with terracotta-deep labels, and a lilac "Find me" button.
+- Errors are error notes below the panel. No match asks the guest to contact the couple; too many tries asks them to try later.
+- Several matches: "Which household are you in?" with stacked radios, joined, sentence case, 16px Jost 400, at least 52px tall each, then "Continue".
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+
+### Address form
+- Title "Your address", with the greeting and "Where should we send your invitation?" below it.
+- When an address is on file, a note panel says so and asks for a new one only if it changed. It never shows the address.
+- City, state and ZIP share one row from 640px. Below that, city has its own row and state and ZIP share one.
+- The fieldset keeps its `<legend>`, visually hidden.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the question is the title, the note is plain text, city has its own row at every width, state and ZIP stack on phones, and the legend is visible).
 
 ### Photo collage
 - Each desktop guest page has a collage of the couple's photos in both side panes (`PhotoCollage`): full-width tiles alternating with pairs of stacked columns of matched height, so there are no gaps. 12px gaps, square tiles.
