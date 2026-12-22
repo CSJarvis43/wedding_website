@@ -120,7 +120,7 @@ Control borders (3 or more):
 Rules that follow from this:
 
 - `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
-- One exception: the marigold underline under the current page in the guest and admin navs, 2.3 on bg (below the 3 that UI borders otherwise need). The link must always carry `aria-current="page"`.
+- One exception: the marigold underline under the current page in the guest and admin navs, 2.3 on bg (below the 3 that UI borders otherwise need). The link must also be weight 600 and carry `aria-current="page"`, so the line is never the only cue.
 - Text on a lilac button is always `--color-ink`, never white.
 - On a wash, terracotta text must be `--color-terracotta-deep`. Plain terracotta fails on lilac-wash (4.2), apricot-wash (4.1) and sage-wash (4.2).
 - Field borders use `--color-field-border` (3.9 on white), not a light grey.
@@ -147,7 +147,7 @@ Two families, **self-hosted** with `@fontsource` (installed with pnpm, imported 
 | Body | Jost | 400 | 16px | ink, line-height 1.6–1.7 |
 | Small / help text | Jost | 400 | 14–15px | ink-muted |
 | Price | Jost | 500 | 16px | ink |
-| Nav links | Jost | 500 | 12px | UPPERCASE, letter-spacing 0.24em, ink |
+| Nav links | Jost | 500 (600 for the current page) | 12px | UPPERCASE, letter-spacing 0.24em, ink |
 | Buttons | Jost | 600 | 13px (12px small) | UPPERCASE, letter-spacing 0.24em |
 
 In Tailwind these are `font-display` (Bodoni Moda) and `font-body` (Jost). Body text is `font-body` by default.
@@ -184,7 +184,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 ### Header and nav
 - Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
 - Links on the right in ink. RSVP is a small primary button in the nav.
-- The current page has `aria-current="page"` and a 2px marigold underline.
+- The current page has `aria-current="page"`, weight 600 and a 2px marigold underline. Not in the code yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (it is weight 500).
 - The five-color signature stripe sits directly under the header on every page.
 
 ### Buttons
@@ -214,7 +214,8 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 - A field's error sits under the field and is linked with `aria-describedby`. An error that appears after an action or a failed load has `role="alert"`.
 - The shared component is `ErrorNote`.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page; the address page's load error has no `role="alert"`).
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page).
+Known gap, not planned: the address page's load error has no `role="alert"`.
 
 ### Note panel
 - `--color-sage-wash` fill, ink text, 16px by 12px padding, an optional leading icon. Links in it are terracotta-deep.
@@ -306,9 +307,9 @@ The admin dashboard (guest list, registry, RSVPs) is used by the couple, not gue
 
 ### Nav
 - Monogram and "Admin" on the left. "Households" and "Registry" (nav link type) and a small secondary "Log out" button on the right, wrapping at 360px.
-- The current section has `aria-current="page"` and a 2px marigold underline. Pages reached from the households list count as Households.
+- The current section has `aria-current="page"`, weight 600 and a 2px marigold underline. Pages reached from the households list count as Households.
 
-Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (the links sit on their own row under the monogram, the underline is lilac-deep, and the household and import pages have no "Log out").
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (the links sit on their own row under the monogram, the underline is lilac-deep, the current link is weight 500, and the household and import pages have no "Log out").
 
 ### Page title with actions
 - Title and its marigold rule on the left, the page's actions on the right as small buttons, wrapping under the title when narrow.
