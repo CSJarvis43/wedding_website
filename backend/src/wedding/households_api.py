@@ -16,7 +16,7 @@ from sqlmodel import Session, col, func, select
 from wedding.auth import require_admin
 from wedding.contacts import ContactIn, apply_contact
 from wedding.db import get_session
-from wedding.guest_import import lock_imports
+from wedding.guest_import import household_name_taken, lock_imports
 from wedding.models import AdminUser, Guest, Household
 from wedding.names import MAX_PLUS_ONES, clean_name, name_problem
 
@@ -62,11 +62,17 @@ def _nickname(value: str | None) -> str | None:
 
 
 class GuestIn(ContactIn):
-    """A guest as the admin form sends one. Email and phone are checked as imports check them."""
+    """A guest as the admin form sends one. Email and phone are checked as imports check them.
+
+    Every field is required, though the optional ones may be null: a field left out of an edit
+    would otherwise clear what's stored.
+    """
 
     first_name: Name
     last_name: Name
-    nickname: Annotated[str | None, AfterValidator(_nickname)] = None
+    nickname: Annotated[str | None, AfterValidator(_nickname)]
+    email: str | None
+    phone: str | None
 
 
 def _conflict(message: str) -> HTTPException:
@@ -90,11 +96,7 @@ def _household(session: Session, household_id: int, *, removed: bool = False) ->
 
 
 def _check_household_name_free(session: Session, name: str, household_id: int | None) -> None:
-    key = clean_name(name)
-    others = session.exec(
-        select(Household.id, Household.display_name).where(col(Household.deleted_at).is_(None))
-    )
-    if any(id_ != household_id and clean_name(other) == key for id_, other in others):
+    if household_name_taken(session, name, household_id):
         raise _conflict("Another household already has that name.")
 
 

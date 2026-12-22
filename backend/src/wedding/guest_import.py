@@ -203,6 +203,15 @@ def lock_imports(session: Session) -> None:
     session.exec(text("SELECT pg_advisory_xact_lock(hashtext('wedding.guest_import'))"))
 
 
+def household_name_taken(session: Session, name: str, household_id: int | None) -> bool:
+    """Whether another active household has this name, compared by cleaned name (D26)."""
+    key = clean_name(name)
+    others = session.exec(
+        select(Household.id, Household.display_name).where(col(Household.deleted_at).is_(None))
+    )
+    return any(id_ != household_id and clean_name(other) == key for id_, other in others)
+
+
 def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
     """Create the plan's new households and guests. Returns (households, guests) created.
 
@@ -311,7 +320,14 @@ def _flag_removed(
             select(Household.display_name).where(col(Household.deleted_at).is_not(None))
         )
     }
-    removed_guests = _existing_guests(session, [h.id for h in existing.values()], removed=True)
+    same_named: dict[str, list[int]] = {}
+    for id_, name in session.exec(
+        select(Household.id, Household.display_name).where(col(Household.deleted_at).is_(None))
+    ):
+        same_named.setdefault(clean_name(name), []).append(id_)
+    removed_guests = _existing_guests(
+        session, [id_ for key in existing for id_ in same_named[key]], removed=True
+    )
     for key, group in groups.items():
         match = existing.get(key)
         if match is None:
@@ -320,7 +336,10 @@ def _flag_removed(
                     flagged[r.row] = "This household was removed. Restore it to import this row."
                 group.rows = []
             continue
-        gone = removed_guests.get(match.id, set()) - known_guests.get(match.id, set())
+        # Every active household with this name, since duplicates made earlier still exist.
+        gone = {
+            guest for id_ in same_named[key] for guest in removed_guests.get(id_, set())
+        } - known_guests.get(match.id, set())
         kept = []
         for r in group.rows:
             if (clean_name(r.first_name), clean_name(r.last_name)) in gone:

@@ -464,3 +464,18 @@ def test_restoring_an_added_plus_one_respects_the_allowance(client, engine):
     edit(client, household_id, allowance=0)
 
     assert restore(client, household_id, sam).status_code == 409
+
+
+@pytest.mark.parametrize("missing", ["nickname", "email", "phone"])
+def test_a_guest_edit_that_leaves_a_field_out_changes_nothing(client, engine, missing):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+    edit_guest(client, household_id, guest_id, nickname="JJ", email="guest@example.com")
+    body = guest_body(first="Janet")
+    del body[missing]
+
+    response = client.patch(f"/api/admin/households/{household_id}/guests/{guest_id}", json=body)
+
+    assert response.status_code == 422
+    saved = guests(engine, household_id)[0]
+    assert (saved.first_name, saved.nickname, saved.email) == ("Jane", "JJ", "guest@example.com")

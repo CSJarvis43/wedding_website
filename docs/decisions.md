@@ -514,7 +514,7 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 
 **Rejected:** Releasing claims on removal (a restore couldn't bring them back). Adding removed rows again on import. Moving guests between households and merging households (not needed yet).
 
-**Limits:** A renamed household or guest no longer matches its old spreadsheet row, so re-importing that file adds it again under the old name.
+**Limits:** If two households already shared a name and one is removed whole, re-importing adds its guests to the other. A renamed household or guest no longer matches its old spreadsheet row, so re-importing that file adds it again under the old name.
 
 ---
 

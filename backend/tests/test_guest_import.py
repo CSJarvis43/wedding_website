@@ -329,3 +329,12 @@ def test_planning_with_lock_holds_the_matched_households_until_the_transaction_e
     finally:
         session.rollback()
         other.dispose()
+
+
+def test_a_guest_removed_from_a_duplicate_household_is_not_added_to_the_other(session):
+    add_household(session, "The Doe Family", guests=[("Jane", "Doe")])
+    add_household(session, "The Doe Family", guests=[("John", "Doe", "deleted")], token="b" * 22)
+
+    plan = plan_import(session, [row(2, "The Doe Family", "John", "Doe")])
+
+    assert [f.row for f in plan.flagged] == [2]

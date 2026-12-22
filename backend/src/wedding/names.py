@@ -2,12 +2,12 @@
 
 import unicodedata
 
-# Control, format (zero-width, text-direction), private-use, surrogate and unassigned characters,
-# and the line and paragraph separators: invisible or deceptive in a name or an address, and NUL
-# breaks Postgres text.
 MAX_NAME_LENGTH = 200
 MAX_PLUS_ONES = 10
 
+# Control, format (zero-width, text-direction), private-use, surrogate and unassigned characters,
+# and the line and paragraph separators: invisible or deceptive in a name or an address, and NUL
+# breaks Postgres text.
 _HIDDEN_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"}
 
 
