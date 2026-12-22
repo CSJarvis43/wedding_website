@@ -9,13 +9,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 from sqlmodel import Session
 
-from wedding.addresses import AddressIn, apply_address
+from wedding.addresses import AddressIn, apply_address, lock_household
 from wedding.db import get_session
 from wedding.guest_auth import (
     GUEST_COOKIE,
     household_for_token,
     link_limiter,
     lookup_limiter,
+    not_recognized,
     require_household,
     set_guest_cookie,
 )
@@ -133,6 +134,10 @@ def save_address(address: AddressIn, household: CurrentHousehold, session: DbSes
 
     The household is the cookie's, never the body's. Nothing here returns an address.
     """
-    apply_address(household, address)
-    session.add(household)
+    # The token too, so a link reset while this waits for the lock ends the save.
+    locked = lock_household(session, household.id, Household.link_token == household.link_token)
+    if locked is None:
+        raise not_recognized()
+    apply_address(locked, address)
+    session.add(locked)
     session.commit()

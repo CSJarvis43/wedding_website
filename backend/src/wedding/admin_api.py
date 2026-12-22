@@ -9,6 +9,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
+from wedding.addresses import AddressIn, apply_address, lock_household
 from wedding.auth import (
     SESSION_COOKIE,
     SESSION_LIFETIME,
@@ -169,15 +170,26 @@ class HouseholdDetail(BaseModel):
     links: dict[str, str]
 
 
-@router.get("/households/{household_id}")
-def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+def _active_household(session: Session, household_id: int, *, lock: bool = False) -> Household:
+    """The household with this id that hasn't been removed, or a 404. `lock` it to change it."""
     if not 1 <= household_id <= MAX_ID:  # no row has one; Postgres would error on a bigger one
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
-    household = session.exec(
-        select(Household).where(Household.id == household_id, col(Household.deleted_at).is_(None))
-    ).first()
+    if lock:
+        household = lock_household(session, household_id)
+    else:
+        household = session.exec(
+            select(Household).where(
+                Household.id == household_id, col(Household.deleted_at).is_(None)
+            )
+        ).first()
     if household is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
+    return household
+
+
+@router.get("/households/{household_id}")
+def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+    household = _active_household(session, household_id)
     guests = session.exec(
         select(Guest)
         .where(Guest.household_id == household.id, col(Guest.deleted_at).is_(None))
@@ -212,3 +224,17 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
         address_submitted_at=household.address_submitted_at,
         links={page: household_link(household.link_token, page) for page in HOUSEHOLD_PAGES},
     )
+
+
+@router.put("/households/{household_id}/address", status_code=status.HTTP_204_NO_CONTENT)
+def save_household_address(
+    household_id: int, address: AddressIn, _admin: CurrentAdmin, session: DbSession
+) -> None:
+    """Save the household's mailing address, replacing any earlier one.
+
+    The household is the path's, never the body's.
+    """
+    household = _active_household(session, household_id, lock=True)
+    apply_address(household, address)
+    session.add(household)
+    session.commit()

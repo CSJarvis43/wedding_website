@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, field_validator
+from sqlmodel import Session, col, select
 
 from wedding.models import Household
 from wedding.models.household import ZIP_PATTERN
@@ -89,6 +90,21 @@ class AddressIn(BaseModel):
         if not _ZIP.fullmatch(text):
             raise ValueError("must be a ZIP like 80513 or 80513-1234")
         return text
+
+
+def lock_household(session: Session, household_id: int, *conditions: Any) -> Household | None:
+    """The household, locked until the transaction ends and re-read, or None if it was removed.
+
+    Lock it before `apply_address`: the UPDATE writes only the columns that differ from what was
+    read, so a stale read could leave another save's line 2 (or any field) in this address.
+    Waiting for the lock re-checks `conditions` against the row the other transaction left.
+    """
+    return session.exec(
+        select(Household)
+        .where(Household.id == household_id, col(Household.deleted_at).is_(None), *conditions)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one_or_none()
 
 
 def apply_address(household: Household, address: AddressIn) -> None:
