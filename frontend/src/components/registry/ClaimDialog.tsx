@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
-import { ApiError } from '@/lib/api'
+import { ApiError, apiPost } from '@/lib/api'
 import {
   isSignedOut,
   isUnauthorized,
@@ -163,9 +163,33 @@ export function ClaimDialog({
   // A refused claim can lower what's left, and so what was picked.
   const left = onlyLeft(error) ?? lastLeft
   const quantity = Math.min(picked, left)
+
+  // "Not you?": another household's browser. No claim goes out while it's being signed out.
+  const claiming = useIsMutating({ mutationKey: ['claim'] }) > 0
+  const signingOut = useRef(false)
+  const [leaving, setLeaving] = useState(false)
+  const [stayed, setStayed] = useState(false)
+  const signOut = async () => {
+    // A claim on its way, for this gift or another, would go out under the name being left.
+    if (sending.current || claiming || signingOut.current) return
+    signingOut.current = true
+    setLeaving(true)
+    setStayed(false)
+    try {
+      await apiPost('/api/household/signout')
+      await resetHousehold(queryClient)
+    } catch {
+      setStayed(true)
+    } finally {
+      signingOut.current = false
+      setLeaving(false)
+    }
+  }
+
   const send = () => {
-    if (sending.current) return
+    if (sending.current || signingOut.current) return
     sending.current = true
+    setStayed(false)
     // Kept, since sending clears the refusal it came from.
     setLastLeft(left)
     claim.mutate(quantity)
@@ -291,7 +315,14 @@ export function ClaimDialog({
   return (
     <>
       <StepTitle key="confirm">{item.name}</StepTitle>
-      <p className="text-ink-muted">Claiming as {me.data.display_name}</p>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <p className="min-w-0 text-ink-muted">
+          Claiming as {me.data.display_name}
+        </p>
+        <TextButton disabled={claiming || leaving} onClick={signOut}>
+          Not you?
+        </TextButton>
+      </div>
       {left > 1 ? (
         <QuantityPicker
           value={quantity}
@@ -311,8 +342,13 @@ export function ClaimDialog({
             : `Only ${left} left`}
         </ErrorNote>
       ) : null}
+      {stayed ? (
+        <ErrorNote role="alert">
+          Couldn&apos;t sign you out. Try again.
+        </ErrorNote>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button disabled={busy} focusableWhenDisabled onClick={send}>
+        <Button disabled={busy || leaving} focusableWhenDisabled onClick={send}>
           {busy ? 'Saving…' : "Yes, I'll get this"}
         </Button>
         <TextButton onClick={onClose}>Cancel</TextButton>

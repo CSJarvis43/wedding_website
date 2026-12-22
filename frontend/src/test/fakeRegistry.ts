@@ -51,6 +51,7 @@ export function fakeRegistry({
     post: null as Reply | null,
     remove: null as Reply | null,
     lookup: null as Reply | null,
+    signout: null as Reply | null,
   }
   let nextClaimId = 100
 
@@ -81,12 +82,18 @@ export function fakeRegistry({
     return new Response(null, { status: 204 })
   }
 
+  const signOut = () => {
+    state.me = () => answer(401)
+    return new Response(null, { status: 204 })
+  }
+
   const ids = [...claims.map((c) => c.id), ...claimIds]
   const fetchMock = stubFetch({
     '/api/household/me': () =>
       state.me?.() ??
       Response.json({ display_name: 'The Doe Family', has_address: false }),
     '/api/household/lookup': () => state.lookup?.() ?? signIn(),
+    '/api/household/signout': () => state.signout?.() ?? signOut(),
     '/api/registry/items?offset=0&limit=10': () =>
       Response.json({ items: state.items, next_offset: null }),
     '/api/household/registry/claims': (init) => {

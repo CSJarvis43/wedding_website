@@ -975,3 +975,134 @@ describe('signing in again after a claim is refused with a 401', () => {
     expect(dialog.queryByText(BLOCKED)).not.toBeInTheDocument()
   })
 })
+
+const notMe = (dialog: ReturnType<typeof within>) =>
+  dialog.findByRole('button', { name: 'Not you?' })
+
+const SIGN_OUT = ['POST', '/api/household/signout', undefined]
+
+const signOuts = (server: ReturnType<typeof fakeRegistry>) =>
+  server.sent().filter(([, url]) => url === '/api/household/signout')
+
+describe('"Not you?" on the confirm step', () => {
+  it('signs the browser out and asks who this is, then claims as them', async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { desired: 3, claimed: 1 })],
+      claims: [fakeClaim(5, 1, 1)],
+    })
+    renderRegistry()
+    await screen.findByText('Yours (1)')
+    const { user, dialog } = await openClaim('Get another')
+
+    await user.click(await notMe(dialog))
+
+    const title = await lookupTitle(dialog)
+    await waitFor(() => expect(title).toHaveFocus())
+    expect(server.sent()).toEqual([SIGN_OUT])
+    expect(screen.queryByText('Yours (1)')).not.toBeInTheDocument()
+
+    await lookUp(user, dialog)
+
+    expect(await confirm(dialog)).toBeInTheDocument()
+    expect(await screen.findByText('Yours (1)')).toBeInTheDocument()
+  })
+
+  it('stays on confirm, and says so, when signing out fails', async () => {
+    const server = fakeRegistry()
+    server.state.signout = () => answer(500)
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+
+    await user.click(await notMe(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      "Couldn't sign you out. Try again.",
+    )
+    expect(dialog.getByText('Claiming as The Doe Family')).toBeInTheDocument()
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
+
+    server.state.signout = null
+    await user.click(await notMe(dialog))
+
+    expect(await lookupTitle(dialog)).toBeInTheDocument()
+  })
+
+  it('sends one sign-out, and no claim while it is out', async () => {
+    const server = fakeRegistry()
+    const signout = held()
+    server.state.signout = signout.reply
+    renderRegistry()
+    const { dialog } = await openClaim()
+    const leave = await notMe(dialog)
+    const claim = await confirm(dialog)
+
+    act(() => {
+      fireEvent.click(leave)
+      fireEvent.click(leave)
+      fireEvent.click(claim)
+    })
+
+    expect(server.sent()).toEqual([SIGN_OUT])
+    await waitFor(() => expect(claim).toHaveAttribute('aria-disabled', 'true'))
+    expect(leave).toBeDisabled()
+    await act(async () => signout.release(answer(500)))
+    expect(claim).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('is not possible while a claim is on the way', async () => {
+    const server = fakeRegistry()
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { dialog } = await openClaim()
+    const leave = await notMe(dialog)
+    const claim = await confirm(dialog)
+
+    act(() => {
+      fireEvent.click(claim)
+      fireEvent.click(leave)
+    })
+
+    await waitFor(() => expect(leave).toBeDisabled())
+    expect(signOuts(server)).toEqual([])
+  })
+
+  it('is not possible while a claim on another gift is on the way', async () => {
+    const server = fakeRegistry({ items: [fakeItem(1), fakeItem(2)] })
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    await screen.findByText('Gift 2')
+    const user = userEvent.setup()
+    const open = async (index: number) => {
+      await user.click(
+        screen.getAllByRole('button', { name: "I'll get this" })[index],
+      )
+      return within(await screen.findByRole('dialog'))
+    }
+    const first = await open(0)
+    await user.click(await confirm(first))
+    await user.click(first.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+
+    const second = await open(1)
+
+    expect(await notMe(second)).toBeDisabled()
+  })
+
+  it('drops what the last claim was refused for', async () => {
+    const server = fakeRegistry()
+    server.state.post = () => answer(500)
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('alert')
+
+    await user.click(await notMe(dialog))
+    await lookupTitle(dialog)
+    await lookUp(user, dialog)
+
+    await confirm(dialog)
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
