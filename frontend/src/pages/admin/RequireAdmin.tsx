@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router'
 
+import { ErrorNote } from '@/components/ui/error-note'
 import { ApiError, apiGet } from '@/lib/api'
 
 type Me = { email: string }
@@ -21,9 +22,9 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   }
   if (me.isError) {
     return (
-      <p role="alert" className="p-6 text-ink">
+      <ErrorNote role="alert" className="m-6">
         Couldn&apos;t reach the server. Try again.
-      </p>
+      </ErrorNote>
     )
   }
   return children

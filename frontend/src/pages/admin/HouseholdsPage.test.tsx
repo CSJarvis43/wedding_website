@@ -129,6 +129,19 @@ describe('HouseholdsPage', () => {
     )
   })
 
+  it('gives the load error an icon', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () =>
+        Response.json({ detail: 'x' }, { status: 500 }),
+    })
+    renderRoute('/admin')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load the households. Try again.")
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('says so when logging out fails, and stays on the page', async () => {
     stubFetch({
       '/api/admin/me': me,

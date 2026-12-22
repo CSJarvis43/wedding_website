@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, CircleAlert } from 'lucide-react'
+import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { apiGet, apiPost, apiUpload } from '@/lib/api'
@@ -65,19 +66,16 @@ const labelClass = 'text-xs font-medium tracking-caps text-sage-deep uppercase'
 
 function Errors({ errors, wont }: { errors: FieldError[]; wont: string }) {
   return (
-    <div className="mt-1 flex items-start gap-2 border-l-2 border-fig pl-3 text-ink">
-      <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      <div>
-        <ul>
-          {errors.map((error, i) => (
-            <li key={i}>
-              {FIELD_LABELS[error.field] ?? 'Value'} {error.message}
-            </li>
-          ))}
-        </ul>
-        <p>{wont}</p>
-      </div>
-    </div>
+    <ErrorNote className="mt-1">
+      <ul>
+        {errors.map((error, i) => (
+          <li key={i}>
+            {FIELD_LABELS[error.field] ?? 'Value'} {error.message}
+          </li>
+        ))}
+      </ul>
+      <p>{wont}</p>
+    </ErrorNote>
   )
 }
 
@@ -309,11 +307,13 @@ function RowPanel({
         </p>
       )}
       {flags.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-1 border-l-2 border-fig pl-3 text-ink">
-          {flags.map((flag) => (
-            <li key={flag}>{flag}</li>
-          ))}
-        </ul>
+        <ErrorNote className="mt-3">
+          <ul className="flex flex-col gap-1">
+            {flags.map((flag) => (
+              <li key={flag}>{flag}</li>
+            ))}
+          </ul>
+        </ErrorNote>
       )}
 
       <div className="mt-4 grid gap-6 border-t border-line pt-4 md:grid-cols-2">
@@ -328,19 +328,12 @@ function RowPanel({
               onChoose={(id) => resolve.mutate(id)}
             />
             {resolve.isError && !isUnauthorized(resolve.error) && (
-              <p
-                role="alert"
-                className="mt-2 flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-              >
-                <CircleAlert
-                  aria-hidden="true"
-                  className="mt-1 size-4 shrink-0"
-                />
+              <ErrorNote role="alert" className="mt-2">
                 {errorMessage(
                   resolve.error,
                   "Couldn't change the household. Try again.",
                 )}
-              </p>
+              </ErrorNote>
             )}
           </div>
           {plan.household && plan.display_name.differs && (

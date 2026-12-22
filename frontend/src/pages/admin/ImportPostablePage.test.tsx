@@ -302,6 +302,20 @@ describe('ImportPostablePage: rows', () => {
     ).toBeInTheDocument()
   })
 
+  it('gives a flagged row an icon, without announcing it', async () => {
+    await renderPreview()
+
+    const list = within(panel('Row 7 Nobody Known'))
+      .getByText('No household matched')
+      .closest('ul')!
+    const note = list.parentElement!.parentElement!
+    expect(note.querySelector(':scope > svg')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    )
+    expect(note).not.toHaveAttribute('role')
+  })
+
   it("shows a bad phone's error and that it won't be imported, with the row still on", async () => {
     await renderPreview()
 

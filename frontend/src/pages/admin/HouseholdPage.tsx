@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError, apiGet } from '@/lib/api'
@@ -137,9 +138,9 @@ export function HouseholdPage() {
         <p className="mt-8 text-ink-muted">Loading…</p>
       )}
       {!notFound && household.isError && (
-        <p role="alert" className="mt-8 border-l-2 border-fig pl-3 text-ink">
+        <ErrorNote role="alert" className="mt-8">
           Couldn&apos;t load this household. Try again.
-        </p>
+        </ErrorNote>
       )}
 
       {data && (

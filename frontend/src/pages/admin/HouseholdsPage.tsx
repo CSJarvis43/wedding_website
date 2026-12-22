@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { apiGet } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
@@ -67,21 +67,17 @@ export function HouseholdsPage() {
       </ul>
 
       {logout.isError && (
-        <p
-          role="alert"
-          className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-        >
-          <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+        <ErrorNote role="alert" className="mt-6">
           Couldn&apos;t log out. Try again.
-        </p>
+        </ErrorNote>
       )}
 
       <div className="mt-8">
         {households.isPending && <p className="text-ink-muted">Loading…</p>}
         {households.isError && (
-          <p role="alert" className="border-l-2 border-fig pl-3 text-ink">
+          <ErrorNote role="alert">
             Couldn&apos;t load the households. Try again.
-          </p>
+          </ErrorNote>
         )}
         {households.data?.length === 0 && (
           <p className="text-ink-muted">No households yet.</p>

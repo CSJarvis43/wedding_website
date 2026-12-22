@@ -225,6 +225,15 @@ describe('HouseholdPage', () => {
     expect(await screen.findByText(/not found/i)).toBeInTheDocument()
   })
 
+  it('says so, with an icon, when the household fails to load', async () => {
+    stubHousehold({ detail: 'x' }, 500)
+    renderRoute('/admin/households/7')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load this household. Try again.")
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('goes to the login page on a 401', async () => {
     stubHousehold({ detail: 'Not logged in' }, 401)
     const router = renderRoute('/admin/households/7')
