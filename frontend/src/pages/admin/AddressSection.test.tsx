@@ -85,6 +85,23 @@ async function openForm(name = 'Replace address') {
 }
 
 describe('AddressSection', () => {
+  // Guests aren't the only ones who set an address: admins and the Postable import do too.
+  it("dates the address as updated, not as the guest's submission", async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLD]: () =>
+        Response.json(
+          household({ address_submitted_at: '2027-01-15T12:00:00Z' }),
+        ),
+    })
+    renderRoute('/admin/households/7')
+
+    expect(
+      await screen.findByText('Updated January 15, 2027'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Submitted/)).not.toBeInTheDocument()
+  })
+
   describe('opening and cancelling', () => {
     it('offers "Enter address" without one, and opens an empty form on the street', async () => {
       stubFetch({

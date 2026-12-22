@@ -187,7 +187,7 @@ export function AddressSection({
           </div>
           {submittedAt && (
             <div className="mt-2 text-ink-muted">
-              Submitted {formatDate(submittedAt)}
+              Updated {formatDate(submittedAt)}
             </div>
           )}
         </address>
