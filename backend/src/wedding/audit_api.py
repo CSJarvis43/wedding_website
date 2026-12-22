@@ -92,6 +92,10 @@ class Actor(StrEnum):
     system = "system"
 
 
+# The values of the `table` filter.
+Table = StrEnum("Table", {name: name for name in FIELDS})
+
+
 class Change(BaseModel):
     field: str
     before: Any = None
@@ -177,6 +181,9 @@ def household_history(
     _admin: CurrentAdmin,
     session: DbSession,
     now: Now,
+    table: Table | None = None,
+    action: AuditAction | None = None,
+    actor: Actor | None = None,
     before: Annotated[int | None, Query(ge=1, le=MAX_ROW_ID)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> History:
@@ -190,7 +197,16 @@ def household_history(
     reveal_at = get_settings().registry_reveal_at
     revealed = registry.claims_revealed(now, reveal_at)
     visible = _visible(household_id, revealed)
+    # Filters only narrow what's visible, so none can reach another household or a hidden claim.
     conditions = list(visible)
+    if table is not None:
+        conditions.append(col(AuditLog.table_name) == table.value)
+    if action is not None:
+        conditions.append(col(AuditLog.action) == action.value)
+    if actor == Actor.system:
+        conditions.append(col(AuditLog.actor) == actor.value)
+    elif actor is not None:
+        conditions.append(col(AuditLog.actor).startswith(f"{actor.value}:"))
     if before is not None:
         # Looked up as the page is, so the id of a hidden row is as unknown as any other.
         shown_at = session.exec(

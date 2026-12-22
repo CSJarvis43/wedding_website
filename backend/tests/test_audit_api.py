@@ -464,3 +464,94 @@ def test_page_sizes_and_cursors_are_bounded(signed_in, engine, params):
     response = signed_in.get(history(add_household(engine)), params=params)
 
     assert response.status_code == 422
+
+
+# Filters
+
+
+def add_mixed_rows(engine, household_id) -> None:
+    for row_id, table, action, actor in [
+        (3001, "guest", "insert", "admin:1"),
+        (3002, "guest", "update", "admin:2"),
+        (3003, "rsvp_response", "update", f"household:{household_id}"),
+        (3004, "rsvp_response", "delete", "system"),
+        (3005, "guest", "update", f"household:{household_id}"),
+    ]:
+        add_log_row(
+            engine,
+            household_id,
+            id=row_id,
+            table_name=table,
+            action=action,
+            actor=actor,
+            changes={},
+        )
+
+
+@pytest.mark.parametrize(
+    "params, expected",
+    [
+        ({"table": "rsvp_response"}, [3004, 3003]),
+        ({"action": "update"}, [3005, 3003, 3002]),
+        ({"actor": "admin"}, [3002, 3001]),
+        ({"actor": "household"}, [3005, 3003]),
+        ({"table": "guest", "action": "update", "actor": "household"}, [3005]),
+        ({"table": "photo"}, []),
+    ],
+)
+def test_history_can_be_filtered(signed_in, engine, params, expected):
+    household_id = add_household(engine)
+    add_mixed_rows(engine, household_id)
+
+    assert page(signed_in, household_id, **params) == (expected, None)
+
+
+def test_system_rows_can_be_filtered(signed_in, engine):
+    household_id = add_household(engine)
+    add_mixed_rows(engine, household_id)
+
+    found, _ = page(signed_in, household_id, actor="system")
+
+    assert found[0] == 3004
+    assert len(found) == 2  # and the household's own insert
+
+
+def test_filtering_for_claims_before_the_reveal_finds_nothing(signed_in, engine):
+    household_id = add_household(engine)
+    empty = signed_in.get(history(household_id), params={"table": "registry_claim"})
+
+    claim_and_undo(engine, household_id, add_item(engine))
+
+    for params in (
+        {"table": "registry_claim"},
+        {"table": "registry_claim", "actor": "household", "action": "insert", "limit": 1},
+    ):
+        assert signed_in.get(history(household_id), params=params).content == empty.content
+    assert empty.json()["entries"] == []
+
+
+def test_a_filter_applies_across_pages(signed_in, engine):
+    household_id = add_household(engine)
+    add_mixed_rows(engine, household_id)
+
+    first, cursor = page(signed_in, household_id, action="update", limit=2)
+
+    assert first == [3005, 3003]
+    assert page(signed_in, household_id, action="update", before=cursor) == ([3002], None)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"table": "event"},
+        {"table": "registry_item"},
+        {"table": "admin_user"},
+        {"action": "erase"},
+        {"actor": "admin:1"},
+        {"actor": ""},
+    ],
+)
+def test_unknown_filter_values_are_rejected(signed_in, engine, params):
+    response = signed_in.get(history(add_household(engine)), params=params)
+
+    assert response.status_code == 422
