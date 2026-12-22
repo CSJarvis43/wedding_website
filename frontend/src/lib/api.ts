@@ -102,6 +102,18 @@ export function apiPut<T = void>(path: string, body: unknown): Promise<T> {
   })
 }
 
+export function apiPatch<T = void>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function apiDelete<T = void>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' })
+}
+
 // Sends the file itself as the body (not multipart), so the server can cap it while
 // reading and never spool it to disk. Only the extension goes in the URL, never the
 // filename: URLs end up in access logs, and a guest list's name can hold family names.
