@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
@@ -65,15 +65,20 @@ export function NameLookupForm({
   const [choices, setChoices] = useState<Choice[] | null>(null)
   const [chosen, setChosen] = useState<number | null>(null)
   const firstChoice = useRef<HTMLSpanElement>(null)
+  const choicesForm = useRef<HTMLFormElement>(null)
   const goneBack = useRef(false)
 
-  useEffect(() => {
+  // A layout effect: focus must never be lost in between. When the browser reports that, Base
+  // UI's dialog takes the focus itself, and does so again a frame later.
+  useLayoutEffect(() => {
     if (!choices) {
       if (goneBack.current) inputs.current.first?.focus()
       return
     }
     // Base UI numbers the radios in a render after this effect. Focused before then, none of
-    // them gets the tab stop and the first arrow key does nothing. A microtask runs after it.
+    // them gets the tab stop and the first arrow key does nothing. A microtask runs after it,
+    // so the form holds the focus until then.
+    choicesForm.current?.focus()
     let gone = false
     queueMicrotask(() => {
       if (!gone) firstChoice.current?.focus()
@@ -146,7 +151,13 @@ export function NameLookupForm({
 
   if (choices) {
     return (
-      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+      <form
+        ref={choicesForm}
+        tabIndex={-1}
+        noValidate
+        onSubmit={onSubmit}
+        className="flex flex-col gap-5"
+      >
         <RadioGroup
           legend="Which household are you in?"
           className="flex-col"

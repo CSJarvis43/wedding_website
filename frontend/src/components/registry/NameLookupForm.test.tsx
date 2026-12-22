@@ -136,6 +136,24 @@ describe('several matching households', () => {
     expect(radio('Jane Doe and Guest')).toHaveFocus()
   })
 
+  // Browsers report focus lost when a focused field is removed, and Base UI's dialog then takes
+  // the focus itself, now and a frame later. jsdom reports nothing, so look when it would.
+  it('never lets go of the focus while the names give way to the choices', async () => {
+    const lost: boolean[] = []
+    const observer = new MutationObserver(() =>
+      lost.push(document.activeElement === document.body),
+    )
+    const { user } = setup(choices)
+    await typeName(user)
+    observer.observe(document.body, { childList: true, subtree: true })
+
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(radio('The Doe Family')).toHaveFocus())
+    observer.disconnect()
+    expect(lost).not.toContain(true)
+  })
+
   it('sends nothing until one is chosen, then sends the choice', async () => {
     const { user, sent, onRecognized, queryClient } = await getChoices([
       choices,
