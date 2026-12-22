@@ -9,7 +9,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
-from wedding.addresses import AddressIn, apply_address
+from wedding.addresses import AddressIn, apply_address, lock_household
 from wedding.auth import (
     SESSION_COOKIE,
     SESSION_LIFETIME,
@@ -170,13 +170,18 @@ class HouseholdDetail(BaseModel):
     links: dict[str, str]
 
 
-def _active_household(session: Session, household_id: int) -> Household:
-    """The household with this id that hasn't been removed, or a 404."""
+def _active_household(session: Session, household_id: int, *, lock: bool = False) -> Household:
+    """The household with this id that hasn't been removed, or a 404. `lock` it to change it."""
     if not 1 <= household_id <= MAX_ID:  # no row has one; Postgres would error on a bigger one
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
-    household = session.exec(
-        select(Household).where(Household.id == household_id, col(Household.deleted_at).is_(None))
-    ).first()
+    if lock:
+        household = lock_household(session, household_id)
+    else:
+        household = session.exec(
+            select(Household).where(
+                Household.id == household_id, col(Household.deleted_at).is_(None)
+            )
+        ).first()
     if household is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
     return household
@@ -229,7 +234,7 @@ def save_household_address(
 
     The household is the path's, never the body's.
     """
-    household = _active_household(session, household_id)
+    household = _active_household(session, household_id, lock=True)
     apply_address(household, address)
     session.add(household)
     session.commit()

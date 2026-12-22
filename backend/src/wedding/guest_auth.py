@@ -30,6 +30,11 @@ MAX_TOKEN_LENGTH = 200
 _TOKEN_FORMAT = re.compile(LINK_TOKEN_PATTERN)
 
 
+def not_recognized() -> HTTPException:
+    """The 401 for a request whose link cookie matches no active household."""
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
+
+
 def household_for_token(session: Session, token: str) -> Household | None:
     """The active household that owns this link token, or None.
 
@@ -70,7 +75,7 @@ def require_household(
     """
     household = household_for_token(session, token) if token else None
     if household is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
+        raise not_recognized()
     set_audit_actor(session, f"household:{household.id}")
     return household
 
