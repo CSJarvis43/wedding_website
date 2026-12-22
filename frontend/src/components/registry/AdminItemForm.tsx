@@ -88,7 +88,7 @@ function Alert({ id, children }: { id: string; children: ReactNode }) {
 
 export function AdminItemForm({
   labelledBy,
-  focusName,
+  focusId,
   initial,
   onSubmit,
   onCancel,
@@ -98,8 +98,8 @@ export function AdminItemForm({
 }: {
   // The id of the heading that names the form.
   labelledBy: string
-  // Lets the page move focus to the Name field (useFocusRequest).
-  focusName?: string
+  // Lets the page move focus to the Name field or the submit button (useFocusRequest).
+  focusId?: string
   initial?: ItemInput
   onSubmit: (input: ItemInput) => void
   onCancel?: () => void
@@ -168,7 +168,7 @@ export function AdminItemForm({
           LABELS.name,
           <Input
             {...control('name')}
-            data-focus={focusName}
+            data-focus={focusId && `${focusId}-name`}
             maxLength={200}
             // Editing swaps a row for this form, which would otherwise drop the focus.
             autoFocus={initial !== undefined}
@@ -205,7 +205,11 @@ export function AdminItemForm({
           <Alert id={serverErrorId}>{serverMessage(serverError)}</Alert>
         )}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" size="sm">
+          <Button
+            type="submit"
+            size="sm"
+            data-focus={focusId && `${focusId}-submit`}
+          >
             {submitLabel}
           </Button>
           {onCancel && (

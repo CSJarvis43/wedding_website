@@ -44,7 +44,8 @@ const isGone = (error: unknown) =>
 type Reorder = { ids: number[]; id: number; step: -1 | 1 }
 
 const HEADING = 'items-heading'
-const ADD_NAME = 'add-name'
+const ADD_FORM = 'add'
+const editForm = (id: number) => `edit-form-${id}`
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
 
@@ -75,6 +76,7 @@ function ItemRow({
   saving: boolean
 }) {
   const [confirming, setConfirming] = useState(false)
+  const questionId = `remove-question-${item.id}`
 
   return (
     <li className={ROW}>
@@ -91,8 +93,16 @@ function ItemRow({
       {confirming ? (
         // Keyed, so React doesn't reuse an action button as Cancel (no autoFocus then).
         <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">
-          <p className="break-words text-ink">Remove {item.name}?</p>
-          <Button size="sm" disabled={removing} onClick={onRemove}>
+          <p id={questionId} className="min-w-0 wrap-anywhere text-ink">
+            Remove {item.name}?
+          </p>
+          <Button
+            size="sm"
+            data-focus={`confirm-${item.id}`}
+            aria-describedby={questionId}
+            disabled={removing}
+            onClick={onRemove}
+          >
             Confirm
           </Button>
           <Button
@@ -100,6 +110,7 @@ function ItemRow({
             size="sm"
             // The Remove button is gone, so put the focus on the safe choice.
             autoFocus
+            aria-describedby={questionId}
             // The request can't be recalled, so don't offer to.
             disabled={removing}
             onClick={() => {
@@ -183,17 +194,22 @@ export function RegistryAdminPage() {
     mutationFn: createItem,
     onSuccess: () => {
       setAdded((count) => count + 1)
+      clearStale()
       // The form just remounted empty, ready for the next item.
-      focusOn(ADD_NAME)
+      focusOn(`${ADD_FORM}-name`)
       return refresh()
     },
+    onError: () => focusOn(`${ADD_FORM}-submit`),
   })
   // One item is edited at a time. This is the item as it was when its form opened: a save
   // sends what differs from it, so a refetch can't turn another admin's change into ours.
   const [editing, setEditing] = useState<AdminItem | null>(null)
   const reorder = useMutation({
     mutationFn: ({ ids }: Reorder) => saveOrder(ids),
-    onSuccess: refresh,
+    onSuccess: () => {
+      clearStale()
+      return refresh()
+    },
     // Most likely the list changed elsewhere, so show what's there now.
     onError: refresh,
     // Back to the button used, or the item's other one if it reached an end.
@@ -211,12 +227,17 @@ export function RegistryAdminPage() {
       changes: Partial<ItemInput>
     }) => updateItem(id, changes),
     onSuccess: async (_, { id }) => {
+      clearStale()
       await refresh()
       setEditing((current) => (current?.id === id ? null : current))
       focusOn(`edit-${id}`)
     },
-    // A 404 means the list on screen is out of date.
-    onError: (error) => (isGone(error) ? refresh() : undefined),
+    // A 404 means the list on screen is out of date. If it drops the row, there is no
+    // Save button to go back to, so the heading takes the focus.
+    onError: async (error, { id }) => {
+      if (isGone(error)) await refresh()
+      focusOn(`${editForm(id)}-submit`, HEADING)
+    },
   })
   // The row and its buttons are gone, so the list's heading takes the focus.
   async function refreshAfterRemove() {
@@ -225,12 +246,27 @@ export function RegistryAdminPage() {
   }
   const remove = useMutation({
     mutationFn: deleteItem,
-    onSuccess: refreshAfterRemove,
-    onError: (error) => (isGone(error) ? refreshAfterRemove() : undefined),
+    onSuccess: () => {
+      clearStale()
+      return refreshAfterRemove()
+    },
+    onError: async (error, id) => {
+      if (isGone(error)) await refresh()
+      focusOn(`confirm-${id}`, HEADING)
+    },
   })
+  // A change that goes through makes an earlier failure old news.
+  function clearStale() {
+    if (reorder.isError) reorder.reset()
+    if (isGone(update.error)) update.reset()
+    if (isGone(remove.error)) remove.reset()
+  }
   // Waits out the saves that disable the buttons it might go to.
   const focusOn = useFocusRequest(
-    create.isPending || reorder.isPending || update.isPending,
+    create.isPending ||
+      reorder.isPending ||
+      update.isPending ||
+      remove.isPending,
   )
   // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
@@ -330,12 +366,16 @@ export function RegistryAdminPage() {
             {items.map((item, index) =>
               item.id === editing?.id ? (
                 <li key={item.id} className={ROW}>
-                  <h3 id={`edit-item-${item.id}`} className="text-2xl">
+                  <h3
+                    id={`edit-item-${item.id}`}
+                    className="text-2xl wrap-anywhere"
+                  >
                     Edit {item.name}
                   </h3>
                   <div className="mt-4">
                     <AdminItemForm
                       labelledBy={`edit-item-${item.id}`}
+                      focusId={editForm(item.id)}
                       initial={editing}
                       submitLabel="Save"
                       pending={update.isPending}
@@ -379,7 +419,7 @@ export function RegistryAdminPage() {
           <AdminItemForm
             key={added}
             labelledBy="add-item-heading"
-            focusName={ADD_NAME}
+            focusId={ADD_FORM}
             submitLabel="Add item"
             pending={create.isPending}
             error={create.error}

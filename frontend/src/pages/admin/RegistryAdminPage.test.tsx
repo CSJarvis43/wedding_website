@@ -1131,3 +1131,156 @@ describe('the form while it is saving', () => {
     }
   })
 })
+
+describe('after a change fails', () => {
+  const later = (response: Response) =>
+    new Promise<Response>((resolve) => setTimeout(resolve, 20, response))
+  const failed = () => later(new Response(null, { status: 500 }))
+
+  // What a browser does when the focused control is disabled (see 'keyboard focus').
+  function dropFocus() {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    elsewhere.remove()
+  }
+
+  const expectFocus = (name: string) =>
+    waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+
+  // Every write fails. With `gone`, item 3 has also left the list.
+  function stubFailing({ gone = false } = {}) {
+    let current = [OVEN, item(4, 'Bath towels')]
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? failed() : listOf(current),
+      '/api/admin/registry/items/3': () => {
+        if (!gone) return failed()
+        current = [current[1]]
+        return later(
+          Response.json({ detail: 'Item not found' }, { status: 404 }),
+        )
+      },
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('returns to Add item', async () => {
+    stubFailing()
+
+    await addItem(VALID)
+    dropFocus()
+
+    await expectFocus('Add item')
+  })
+
+  it('returns to Save', async () => {
+    stubFailing()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    dropFocus()
+
+    await expectFocus('Save')
+  })
+
+  it('returns to Confirm', async () => {
+    stubFailing()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    dropFocus()
+
+    await expectFocus('Confirm')
+  })
+
+  it('goes to the Items heading when the edited item is gone', async () => {
+    stubFailing({ gone: true })
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    dropFocus()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+})
+
+describe('the remove question', () => {
+  it('describes both of its buttons', async () => {
+    stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+
+    for (const name of ['Confirm', 'Cancel']) {
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(
+        'Remove Dutch oven?',
+      )
+    }
+  })
+})
+
+describe('an old error once another change succeeds', () => {
+  // Bath towels can be moved; the oven has vanished by the time it is saved.
+  function stubStale() {
+    let current = [OVEN, item(4, 'Bath towels'), item(5, 'Cheese board')]
+    let orderFails = true
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json(item(6, 'Stand mixer'), { status: 201 })
+          : listOf(current),
+      '/api/admin/registry/order': () => {
+        const response = new Response(null, {
+          status: orderFails ? 500 : 204,
+        })
+        orderFails = false
+        return response
+      },
+      '/api/admin/registry/items/3': () => {
+        current = current.filter((i) => i.id !== 3)
+        return Response.json({ detail: 'Item not found' }, { status: 404 })
+      },
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('drops a failed reorder', async () => {
+    stubStale()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Move Bath towels up' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save the new order.",
+    )
+
+    await addItem(VALID)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('drops "no longer on the registry"', async () => {
+    stubStale()
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+
+    await addItem(VALID)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
