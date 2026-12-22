@@ -135,6 +135,76 @@ describe('HouseholdsPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  describe('search and filter', () => {
+    async function renderList() {
+      stubFetch({
+        '/api/admin/me': me,
+        '/api/admin/households': () => Response.json(MIXED),
+      })
+      const router = renderRoute('/admin')
+      await screen.findByRole('table')
+      return { router, user: userEvent.setup() }
+    }
+
+    const names = () =>
+      screen.queryAllByRole('link', { name: /Doe|Roe/ }).map((link) => {
+        return link.textContent
+      })
+    const search = (user: ReturnType<typeof userEvent.setup>, text: string) =>
+      user.type(
+        screen.getByRole('searchbox', { name: 'Find a household' }),
+        text,
+      )
+    const show = (user: ReturnType<typeof userEvent.setup>, choice: string) =>
+      user.click(screen.getByRole('radio', { name: choice }))
+
+    it('narrows the rows by name, ignoring case and outer spaces', async () => {
+      const { user } = await renderList()
+
+      await search(user, '  jANE ')
+
+      expect(names()).toEqual(['Jane Doe & John Doe', 'Jane Roe'])
+    })
+
+    it('narrows the rows by whether an address is on file', async () => {
+      const { user } = await renderList()
+      expect(screen.getByRole('group', { name: 'Address' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: 'All' })).toBeChecked()
+
+      await show(user, 'Waiting')
+      expect(names()).toEqual(['Jane Roe', 'Richard Roe'])
+      await show(user, 'On file')
+      expect(names()).toEqual(['Jane Doe & John Doe'])
+      await show(user, 'All')
+      expect(names()).toHaveLength(3)
+    })
+
+    it('combines the search and the filter, leaving the totals and URL alone', async () => {
+      const { router, user } = await renderList()
+
+      await search(user, 'jane')
+      await show(user, 'Waiting')
+
+      expect(names()).toEqual(['Jane Roe'])
+      expect(await summaryItems()).toEqual([
+        '3 households',
+        '6 guests',
+        '2 waiting for an address',
+      ])
+      expect(router.state.location.pathname).toBe('/admin')
+      expect(router.state.location.search).toBe('')
+    })
+
+    it('says so when nothing matches', async () => {
+      const { user } = await renderList()
+
+      await search(user, 'nobody')
+
+      expect(screen.getByText('No households match.')).toBeInTheDocument()
+      expect(names()).toEqual([])
+    })
+  })
+
   it('logs out and returns to the login page', async () => {
     let loggedIn = true
     const fetchMock = stubFetch({
