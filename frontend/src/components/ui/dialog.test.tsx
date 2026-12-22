@@ -42,6 +42,17 @@ describe('Dialog', () => {
     )
   })
 
+  // jsdom can't scroll, so this pins the structure that keeps the button in view.
+  it('keeps the Close button outside the part that scrolls', async () => {
+    await openDialog()
+    const close = await screen.findByRole('button', { name: 'Close' })
+    // No role tells the scrolling part apart, hence the slot.
+    const body = document.querySelector('[data-slot="dialog-body"]')
+
+    expect(body).toContainElement(screen.getByText('Some words'))
+    expect(body).not.toContainElement(close)
+  })
+
   it('closes from the Close button', async () => {
     const user = await openDialog()
 

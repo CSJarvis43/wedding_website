@@ -112,6 +112,14 @@ export function RegistryPage() {
     returned.current = element && { element, itemId: id }
     return element ?? true
   }
+  // A click or tap since then means the guest has moved on.
+  useEffect(() => {
+    const forget = () => {
+      returned.current = null
+    }
+    document.addEventListener('pointerdown', forget, true)
+    return () => document.removeEventListener('pointerdown', forget, true)
+  }, [])
   // An answer that arrives after closing can remove what has focus, say the claim button.
   useEffect(() => {
     const last = returned.current

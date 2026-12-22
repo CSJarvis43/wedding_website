@@ -329,7 +329,8 @@ describe('a refused claim', () => {
 
     const { dialog } = await openClaim()
 
-    expect(await dialog.findByText(ADMIN)).toBeInTheDocument()
+    // An alert, so a screen reader says it even though focus is on the title.
+    expect(await dialog.findByRole('alert')).toHaveTextContent(ADMIN)
     expect(dialog.queryByText('How many?')).not.toBeInTheDocument()
     noClaimButton(dialog)
     expect(server.sent()).toEqual([])
@@ -511,6 +512,27 @@ describe('focus after the claim dialog', () => {
 
     await waitFor(() => expect(button).not.toBeInTheDocument())
     await waitFor(() => expect(heading('Gift 1', 2)).toHaveFocus())
+  })
+
+  it('leaves focus alone once the guest has clicked elsewhere', async () => {
+    const server = fakeRegistry()
+    const post = held()
+    server.state.post = post.reply
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await user.click(await confirm(dialog))
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+    const button = screen.getByRole('button', { name: "I'll get this" })
+    await waitFor(() => expect(button).toHaveFocus())
+
+    // On blank space, which in jsdom leaves focus where it was.
+    fireEvent.pointerDown(document.body)
+    server.state.items = [fakeItem(1, { claimed: 1 })]
+    post.release(created())
+    await waitFor(() => expect(button).not.toBeInTheDocument())
+
+    expect(heading('Gift 1', 2)).not.toHaveFocus()
   })
 
   it('goes to the page title when the card is gone', async () => {

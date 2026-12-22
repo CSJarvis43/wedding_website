@@ -212,7 +212,7 @@ export function ClaimDialog({
   if (claims.data?.hidden_for_admin || hasStatus(error, 403)) {
     return deadEnd(
       'admin',
-      <p>
+      <p role="alert">
         You&apos;re signed in to the admin dashboard. Use Mark covered there
         instead.
       </p>,

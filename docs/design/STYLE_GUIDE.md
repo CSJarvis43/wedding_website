@@ -222,8 +222,8 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
 - `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
 - Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
-- The backdrop is pale: `--color-bg` at 85%. It fades in and out, with no other motion.
-- A dialog taller than the screen scrolls inside. Focus moves in on open, Escape closes, and focus returns to the trigger.
+- The backdrop is pale: `--color-bg` at 85%. It and the dialog fade in and out together, with no other motion.
+- A dialog taller than the screen scrolls inside, with the close button staying put. Focus moves in on open, Escape closes, and focus returns to the trigger.
 - Each step focuses its title. If the trigger is gone on close, focus goes to the card's other action, its heading, or the page title.
 
 ### Form fields
@@ -255,7 +255,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Confirm: titled with the gift's name. "Claiming as [household name]" (ink-muted), the picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left". With none left, the picker and lilac button go, and an error note says "Someone else got there first. This gift is covered." If the household's own claims are on the gift, it says "This gift is covered, and N of it is yours." instead.
 - While a request is out, its button reads "Saving…" and it, like the picker buttons, is `aria-disabled` at 50% opacity, so it keeps focus.
 - A dialog reopened while its request is still out follows it: a claim goes on to Done or shows why it failed, and an undo closes the dialog once it has worked.
-- Steps that can only be closed have a "Back to the registry" text button: the gift is gone ("This gift is no longer on the registry."), the sign-in ended ("Your sign-in ended, so nothing was claimed. Open your personal link to continue."), or the browser is an admin's ("You're signed in to the admin dashboard. Use Mark covered there instead."). Other failures say "Something went wrong. Try again." and stay on the step.
+- Steps that can only be closed have a "Back to the registry" text button: the gift is gone ("This gift is no longer on the registry."), the sign-in ended ("Your sign-in ended, so nothing was claimed. Open your personal link to continue."), or the browser is an admin's ("You're signed in to the admin dashboard. Use Mark covered there instead."). Other failures say "Something went wrong. Try again." and stay on the step. All these messages have `role="alert"`.
 - Done: titled "Thank you!". "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
 - Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button. When the household has claimed more than the latest claim: "This undoes your latest claim of 2. 1 stays yours." ("stay" for more than one). If it's refused: "You're no longer signed in, so nothing was undone.", or the admin message, with "Back to the registry".
 
