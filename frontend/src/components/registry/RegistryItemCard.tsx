@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { TextLink } from '@/components/ui/text-link'
+import { TextButton, TextLink } from '@/components/ui/text-link'
 import { formatPrice, isWebLink, type RegistryItem } from '@/lib/registry'
 
 // One gift on the public registry: a white card with a hairline, and the whole picture in a
@@ -13,11 +13,13 @@ export function RegistryItemCard({
   item,
   mine = 0,
   onClaim,
+  onUndo,
 }: {
   item: RegistryItem
   mine?: number
   // Left out when nobody is signed in.
   onClaim?: () => void
+  onUndo?: () => void
 }) {
   const [imageFailed, setImageFailed] = useState(false)
   const left = Math.max(0, item.desired - item.claimed)
@@ -54,6 +56,15 @@ export function RegistryItemCard({
             <Button size="sm" data-focus={`claim-${item.id}`} onClick={onClaim}>
               {mine > 0 ? 'Get another' : "I'll get this"}
             </Button>
+          ) : null}
+          {onUndo && mine > 0 ? (
+            <TextButton
+              data-focus={`undo-${item.id}`}
+              className="min-w-11 justify-center"
+              onClick={onUndo}
+            >
+              Undo
+            </TextButton>
           ) : null}
           {isWebLink(item.store_url) ? (
             <TextLink

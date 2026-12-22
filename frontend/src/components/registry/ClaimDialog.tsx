@@ -181,7 +181,11 @@ export function ClaimDialog({
       <>
         <StepTitle key="failed">{item.name}</StepTitle>
         <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
-        <Button variant="secondary" onClick={() => void me.refetch()}>
+        <Button
+          variant="secondary"
+          className="self-start"
+          onClick={() => void me.refetch()}
+        >
           Try again
         </Button>
       </>

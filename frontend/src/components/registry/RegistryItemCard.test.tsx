@@ -148,4 +148,18 @@ describe('RegistryItemCard', () => {
     )
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
+
+  it('offers Undo only on your own claim', () => {
+    const onUndo = vi.fn()
+    const { rerender } = render(
+      <RegistryItemCard item={item} mine={0} onUndo={onUndo} />,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Undo' }),
+    ).not.toBeInTheDocument()
+
+    rerender(<RegistryItemCard item={item} mine={1} onUndo={onUndo} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(onUndo).toHaveBeenCalledOnce()
+  })
 })

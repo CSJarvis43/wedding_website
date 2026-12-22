@@ -58,6 +58,10 @@ export function claimItem(itemId: number, quantity: number): Promise<unknown> {
   return apiPost(CLAIMS_PATH, { item_id: itemId, quantity })
 }
 
+export function undoClaim(claimId: number): Promise<void> {
+  return apiDelete(`${CLAIMS_PATH}/${claimId}`)
+}
+
 // Only http(s) links are ever rendered.
 export function isWebLink(url: string): boolean {
   return /^https?:\/\//.test(url)

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { ClaimDialog } from '@/components/registry/ClaimDialog'
 import { RegistryItemCard } from '@/components/registry/RegistryItemCard'
+import { UndoDialog } from '@/components/registry/UndoDialog'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -17,16 +18,23 @@ import {
 import {
   fetchRegistryPage,
   REGISTRY_ITEMS_KEY,
+  type Claim,
   type RegistryItem,
 } from '@/lib/registry'
 import { useHousehold } from '@/lib/useHousehold'
 
-// What the dialog is about. The item is a snapshot, kept until the next opening, since a
-// refetch can change or drop its card. `openCount` gives each opening a clean start.
+// What the dialog is about. These are snapshots, kept until the next opening, since a refetch
+// can change or drop the card.
+type DialogSubject =
+  | { kind: 'claim'; item: RegistryItem }
+  // `claim` is the one to undo, and `mine` how many of the item are claimed in all.
+  | { kind: 'undo'; item: RegistryItem; claim: Claim; mine: number }
+
+// `openCount` gives each opening a clean start.
 type DialogState = {
   open: boolean
   openCount: number
-  item: RegistryItem | null
+  subject: DialogSubject | null
 }
 
 const focusTarget = (name: string) =>
@@ -85,17 +93,19 @@ export function RegistryPage() {
   const [dialog, setDialog] = useState<DialogState>({
     open: false,
     openCount: 0,
-    item: null,
+    subject: null,
   })
   const popup = useRef<HTMLDivElement>(null)
   // Where focus went when the dialog last closed.
   const returned = useRef<{ element: HTMLElement; itemId: number } | null>(null)
   const returnFocus = () => {
-    if (!dialog.item) return true
-    const { id } = dialog.item
+    if (!dialog.subject) return true
+    const { id } = dialog.subject.item
+    const actions =
+      dialog.subject.kind === 'undo' ? ['undo', 'claim'] : ['claim', 'undo']
     const element =
-      focusTarget(`claim-${id}`) ??
-      focusTarget(`undo-${id}`) ??
+      focusTarget(`${actions[0]}-${id}`) ??
+      focusTarget(`${actions[1]}-${id}`) ??
       focusTarget(`gift-${id}`) ??
       focusTarget('page-title')
     returned.current = element && { element, itemId: id }
@@ -110,15 +120,26 @@ export function RegistryPage() {
     const next = focusTarget(`gift-${last.itemId}`) ?? focusTarget('page-title')
     next?.focus({ preventScroll: true })
   })
-  const openClaim = (item: RegistryItem) => {
+  const openDialog = (subject: DialogSubject) => {
     returned.current = null
     // A changed link or a new admin session shows up before anything is claimed.
     void queryClient.invalidateQueries({ queryKey: ['household'] })
     setDialog(({ openCount }) => ({
       open: true,
       openCount: openCount + 1,
-      item,
+      subject,
     }))
+  }
+  // Undo takes back one claim: the latest, which has the highest id.
+  const openUndo = (item: RegistryItem) => {
+    const own = myClaims?.claims.filter((c) => c.item_id === item.id) ?? []
+    if (own.length === 0) return
+    openDialog({
+      kind: 'undo',
+      item,
+      claim: own.reduce((latest, c) => (c.id > latest.id ? c : latest)),
+      mine: own.reduce((total, c) => total + c.quantity, 0),
+    })
   }
   const closeDialog = () => setDialog((state) => ({ ...state, open: false }))
 
@@ -207,7 +228,12 @@ export function RegistryPage() {
               key={item.id}
               item={item}
               mine={mine.get(item.id)}
-              onClaim={household ? () => openClaim(item) : undefined}
+              onClaim={
+                household
+                  ? () => openDialog({ kind: 'claim', item })
+                  : undefined
+              }
+              onUndo={household ? () => openUndo(item) : undefined}
             />
           ))}
         </div>
@@ -249,10 +275,19 @@ export function RegistryPage() {
           initialFocus={() => popup.current?.querySelector('h2') ?? true}
           finalFocus={returnFocus}
         >
-          {dialog.item ? (
+          {dialog.subject?.kind === 'claim' ? (
             <ClaimDialog
               key={dialog.openCount}
-              item={dialog.item}
+              item={dialog.subject.item}
+              onClose={closeDialog}
+            />
+          ) : null}
+          {dialog.subject?.kind === 'undo' ? (
+            <UndoDialog
+              key={dialog.openCount}
+              item={dialog.subject.item}
+              claim={dialog.subject.claim}
+              mine={dialog.subject.mine}
               onClose={closeDialog}
             />
           ) : null}

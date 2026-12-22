@@ -457,12 +457,33 @@ describe('focus after the claim dialog', () => {
     await waitFor(() => expect(button).toHaveFocus())
   })
 
-  it('goes to the card heading after claiming the last one', async () => {
+  it('goes to Undo after claiming the last one', async () => {
     fakeRegistry()
     renderRegistry()
     const { user, dialog } = await openClaim()
     await user.click(await confirm(dialog))
     await dialog.findByRole('heading', { name: 'Thank you!' })
+
+    await user.click(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    )
+
+    await dialogGone()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus(),
+    )
+  })
+
+  it('goes to the card heading when someone else took the last one', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    server.state.post = () => {
+      server.state.items = [fakeItem(1, { claimed: 1 })]
+      return answer(409, 'Only 0 left')
+    }
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('alert')
 
     await user.click(
       dialog.getByRole('button', { name: 'Back to the registry' }),
