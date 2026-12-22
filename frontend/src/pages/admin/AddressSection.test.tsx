@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,8 +33,17 @@ const household = (overrides: object = {}) => ({
 const noAddress = () => household({ address: null, address_submitted_at: null })
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.unstubAllGlobals()
 })
+
+// What the query client does when the admin comes back to the tab: it reads the page again.
+async function comeBack() {
+  await act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+}
 
 const saved = () => new Response(null, { status: 204 })
 
@@ -48,7 +58,9 @@ function fakeHousehold(start = household(), put: () => unknown = saved) {
     [ADDRESS_URL]: () => put() as Response,
   })
   const puts = () => fetchMock.mock.calls.filter(([url]) => url === ADDRESS_URL)
-  return { state, puts }
+  const gets = () =>
+    fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLD).length
+  return { state, puts, gets }
 }
 
 // A response a test releases by hand.
@@ -480,6 +492,218 @@ describe('AddressSection', () => {
       await waitFor(() =>
         expect(router.state.location.pathname).toBe('/admin/login'),
       )
+    })
+  })
+
+  // The page can be wrong about what is stored: a read or an answer gets lost.
+  describe('when the page and the server may disagree', () => {
+    const failedRead = () => new Response(null, { status: 500 })
+    const today = () =>
+      new Date().toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+
+    async function changeStreet(actor: ReturnType<typeof user>) {
+      await actor.clear(fields().line1)
+      await actor.type(fields().line1, '456 Example Ave')
+    }
+
+    it.each([
+      ['over an old one', household(), 'Replace address'],
+      ['as the first', noAddress(), 'Enter address'],
+    ])(
+      'shows a saved address %s, even if reading it back fails',
+      async (_name, start, open) => {
+        const { state } = fakeHousehold(start)
+        renderRoute('/admin/households/7')
+        const actor = await openForm(open)
+        await changeStreet(actor)
+        await actor.clear(fields().city)
+        await actor.type(fields().city, 'Otherville')
+        await actor.selectOptions(fields().state, 'CO')
+        await actor.clear(fields().zip)
+        await actor.type(fields().zip, '80513')
+        state.get = failedRead
+
+        await actor.click(saveButton())
+
+        expect(await screen.findByText('Address saved')).toBeInTheDocument()
+        expect(screen.getByText('456 Example Ave')).toBeInTheDocument()
+        expect(screen.getByText('Otherville, CO 80513')).toBeInTheDocument()
+        expect(screen.getByText(`Updated ${today()}`)).toBeInTheDocument()
+
+        await openForm()
+
+        expect(fields().line1).toHaveValue('456 Example Ave')
+        expect(fields().line2).toHaveValue('')
+        expect(fields().city).toHaveValue('Otherville')
+      },
+    )
+
+    it("doesn't let a read begun before the save put the old address back", async () => {
+      const early = held()
+      const answer = held()
+      let read = () => Promise.resolve(Response.json(household()))
+      let reads = 0
+      stubFetch({
+        '/api/admin/me': me,
+        [HOUSEHOLD]: () => {
+          reads += 1
+          return read()
+        },
+        [ADDRESS_URL]: answer.reply,
+        '/api/admin/households/8': () =>
+          Response.json(household({ id: 8, display_name: 'John Doe' })),
+      })
+      const router = renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await changeStreet(actor)
+      read = early.reply
+      await comeBack()
+      expect(reads).toBe(2)
+      await actor.click(saveButton())
+      // Away from the page, so nothing reads the household again when the save lands.
+      await act(() => router.navigate('/admin/households/8'))
+
+      await act(async () => answer.release(saved()))
+      await act(async () => early.release(Response.json(household())))
+      // Nothing else answers, so the page shows what's cached.
+      read = never
+      await act(() => router.navigate('/admin/households/7'))
+
+      expect(screen.getByText('456 Example Ave')).toBeInTheDocument()
+    })
+
+    it('sends the old values again after a save that may have been stored', async () => {
+      const { puts } = fakeHousehold(household(), failedRead)
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await changeStreet(actor)
+      await actor.click(saveButton())
+      await screen.findByRole('alert')
+
+      await actor.clear(fields().line1)
+      await actor.type(fields().line1, ADDRESS.line1)
+      await actor.click(saveButton())
+
+      await waitFor(() => expect(puts()).toHaveLength(2))
+      expect(screen.getByLabelText('Street address')).toBeInTheDocument()
+    })
+
+    it('saves the opened values when the address has changed underneath', async () => {
+      const { state, puts } = fakeHousehold()
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      state.stored = household({
+        address: { ...ADDRESS, line1: '789 Example Rd' },
+      })
+      await comeBack()
+      await screen.findByText('789 Example Rd')
+      expect(fields().line1).toHaveValue(ADDRESS.line1)
+
+      await actor.click(saveButton())
+
+      await waitFor(() => expect(puts()).toHaveLength(1))
+      expect(JSON.parse(puts()[0][1]?.body as string)).toMatchObject({
+        line1: ADDRESS.line1,
+      })
+    })
+
+    it.each([
+      ['a server error', () => new Response(null, { status: 500 })],
+      [
+        'a network failure',
+        () => Promise.reject(new TypeError('Failed to fetch')),
+      ],
+    ])(
+      'reads the page again after %s, leaving the form as it was',
+      async (_name, fail) => {
+        const { state, gets } = fakeHousehold(household(), () => {
+          // Stored, but the answer is lost.
+          state.stored = household({
+            address: { ...ADDRESS, line1: '456 Example Ave' },
+          })
+          return fail()
+        })
+        renderRoute('/admin/households/7')
+        const actor = await openForm()
+        await changeStreet(actor)
+        await actor.type(fields().line2, 'Apt 4')
+
+        await actor.click(saveButton())
+
+        expect(await screen.findByText('456 Example Ave')).toBeInTheDocument()
+        expect(gets()).toBe(2)
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          "Couldn't save the address. Try again.",
+        )
+        expect(fields().line1).toHaveValue('456 Example Ave')
+        expect(fields().line2).toHaveValue('Apt 4')
+        expect(saveButton()).toHaveFocus()
+      },
+    )
+
+    it('keeps the form, under "not found", when the household has gone', async () => {
+      const { state } = fakeHousehold(household(), () => {
+        state.get = () => new Response(null, { status: 404 })
+        return new Response(null, { status: 404 })
+      })
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+
+      await actor.click(saveButton())
+
+      expect(
+        await screen.findByText('Household not found.'),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'That household is no longer on the list.',
+      )
+      expect(fields().line2).toHaveValue('Apt 4')
+      expect(saveButton()).toHaveFocus()
+    })
+
+    it.each([
+      [422, [{ loc: ['body', 'zip'], type: 'value_error' }]],
+      [401, 'Not logged in'],
+    ])(
+      "doesn't read the page again after a %i, which saved nothing",
+      async (status, detail) => {
+        const { gets } = fakeHousehold(household(), () =>
+          Response.json({ detail }, { status }),
+        )
+        renderRoute('/admin/households/7')
+        const actor = await openForm()
+        await actor.type(fields().line2, 'Apt 4')
+
+        await actor.click(saveButton())
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        expect(gets()).toBe(1)
+      },
+    )
+
+    it('still closes an untouched form without a request after a 422', async () => {
+      const { puts } = fakeHousehold(household(), () =>
+        Response.json(
+          { detail: [{ loc: ['body', 'line2'], type: 'value_error' }] },
+          { status: 422 },
+        ),
+      )
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+      await actor.click(saveButton())
+      await waitFor(() => expect(fields().line2).toHaveFocus())
+
+      await actor.clear(fields().line2)
+      await actor.click(saveButton())
+
+      expect(screen.queryByLabelText('City')).not.toBeInTheDocument()
+      expect(puts()).toHaveLength(1)
     })
   })
 })

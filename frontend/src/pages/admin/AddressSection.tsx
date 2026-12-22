@@ -39,6 +39,14 @@ function formatDate(iso: string) {
   })
 }
 
+const toFields = (address: Address): AddressFields => ({
+  ...address,
+  line2: address.line2 ?? '',
+})
+
+const sameAddress = (a: AddressFields, b: AddressFields) =>
+  ADDRESS_FIELDS.every((field) => a[field] === b[field])
+
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
 
@@ -52,15 +60,17 @@ function failureMessage(error: unknown): string | null {
 }
 
 // `opened` is the stored address as it was when the form opened: a later refetch doesn't
-// replace what the admin is editing.
+// replace what the admin is editing. `current` is the one the page shows now.
 function AddressForm({
   id,
   opened,
+  current,
   onSaved,
   onClose,
 }: {
   id: string
   opened: AddressFields
+  current: AddressFields | null
   onSaved: () => void
   onClose: () => void
 }) {
@@ -69,20 +79,45 @@ function AddressForm({
   const [errors, setErrors] = useState<AddressErrors>({})
   // Two submits in one tick both come before `isPending` renders.
   const sending = useRef(false)
+  // A save from this form failed in a way that doesn't say whether it was stored.
+  const maybeSaved = useRef(false)
+  const householdKey = ['admin', 'household', id]
+  // Not only this household: the list says who has an address.
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: householdKey }),
+      queryClient.invalidateQueries({ queryKey: ['admin', 'households'] }),
+    ])
   const save = useMutation({
     // Offline, fail at once rather than queue and send after the admin has moved on.
     networkMode: 'always',
     mutationFn: (address: AddressFields) =>
       apiPut(`/api/admin/households/${id}/address`, address),
-    // Returned, so the save stays pending until the page has the new address.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ['admin', 'household', id],
-        }),
-        queryClient.invalidateQueries({ queryKey: ['admin', 'households'] }),
-      ]),
+    onSuccess: async (_, address) => {
+      // A read begun before the save would put the old address back.
+      await queryClient.cancelQueries({ queryKey: householdKey })
+      // Put it on the page here, since reading it back can fail.
+      queryClient.setQueryData<{
+        address: Address | null
+        address_submitted_at: string | null
+      }>(
+        householdKey,
+        (household) =>
+          household && {
+            ...household,
+            address: { ...address, line2: address.line2 || null },
+            address_submitted_at: new Date().toISOString(),
+          },
+      )
+      // Awaited, so the save stays pending until the page has been read again.
+      await refresh()
+    },
     onError: (error) => {
+      // A lost answer may still have saved the change. Not awaited: the error shows at once.
+      if (!hasStatus(error, 401) && !hasStatus(error, 422)) void refresh()
+      if (!(error instanceof ApiError && error.status < 500)) {
+        maybeSaved.current = true
+      }
       const fieldErrors = serverFieldErrors(error)
       setErrors(fieldErrors)
       focusFirstInvalid(fieldErrors)
@@ -114,8 +149,14 @@ function AddressForm({
       focusFirstInvalid(found)
       return
     }
-    // Nothing to save. Sending it anyway could undo a newer change, and would move the date.
-    if (ADDRESS_FIELDS.every((field) => address[field] === opened[field])) {
+    // Nothing to save: unedited, still what is stored, and no earlier save left in doubt.
+    // Sending it anyway would move the date.
+    if (
+      !maybeSaved.current &&
+      sameAddress(address, opened) &&
+      current !== null &&
+      sameAddress(address, current)
+    ) {
       onClose()
       return
     }
@@ -204,6 +245,7 @@ export function AddressSection({
         <AddressForm
           id={id}
           opened={opened}
+          current={address && toFields(address)}
           onSaved={() => {
             setSaved(true)
             close()
@@ -218,9 +260,7 @@ export function AddressSection({
           className="mt-3"
           onClick={() => {
             setSaved(false)
-            setOpened(
-              address ? { ...address, line2: address.line2 ?? '' } : EMPTY,
-            )
+            setOpened(address ? toFields(address) : EMPTY)
           }}
         >
           {address ? 'Replace address' : 'Enter address'}

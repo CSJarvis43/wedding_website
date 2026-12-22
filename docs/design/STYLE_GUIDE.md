@@ -333,10 +333,10 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 ### Household address form
 - Opens in place in the Address section, from a small secondary button: "Enter address", or "Replace address" when one is on file. The stored address stays above it.
 - The same fields, checks and error notes as the guest's address form, in the narrow layout at every width: city on its own row, state and ZIP side by side. Autofill is off (`autocomplete="off"`), or the browser would offer the admin's own address.
-- Pre-filled when replacing. Saving with nothing changed closes the form and sends nothing.
+- Pre-filled when replacing. Saving with nothing changed closes the form and sends nothing, unless the stored address has changed since it opened or an earlier save may have gone through.
 - A small lilac "Save address" button and a "Cancel" text button.
 - While the save is out, the button reads "Saving…" and is `aria-disabled` at 50% opacity. The fields are read-only (the state select ignores changes), `aria-disabled` and faded to 60%, so they keep focus. "Cancel", which can't have focus then, is disabled.
-- Focus goes to the street address on opening, to the first invalid field on a rejected submit, and back to the opening button on "Cancel" or once saved. After another failure it stays put, and an error note (`role="alert"`) says "Couldn't save the address. Try again." or "That household is no longer on the list."
+- Focus goes to the street address on opening, to the first invalid field on a rejected submit, and back to the opening button on "Cancel" or once saved. After another failure it stays put, and an error note (`role="alert"`) says "Couldn't save the address. Try again." or "That household is no longer on the list." The page is read again behind it (not after a 422), and the form keeps the edits.
 - "Address saved" is announced (`role="status"`). The date under the address reads "Updated [date]".
 
 ### Registry list

@@ -522,7 +522,7 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 
 **Context:** A guest who never uses their link can't be added to the address list, and a mistyped address can't be fixed (#67).
 
-**Decision:** An admin enters or replaces an address from the household page, through `PUT /api/admin/households/{id}/address`, which shares `AddressIn` with the guest endpoint. It sets `address_submitted_at` and is audited as `admin:<id>` (D15). The form is pre-filled with the stored address. D8's "never shown back" is about guests: admins already see the address on that page. The last save wins.
+**Decision:** An admin enters or replaces an address from the household page, through `PUT /api/admin/households/{id}/address`, which shares `AddressIn` with the guest endpoint. It sets `address_submitted_at` and is audited as `admin:<id>` (D15). The form is pre-filled with the stored address. D8's "never shown back" is about guests: admins already see the address on that page. The last save wins. A saved address goes straight onto the page, and as in D24 a lost answer may still have saved it: any failure but a 401 or 422 reads the household again, and the next save is sent even if it matches what the form opened with.
 
 **Why:** The couple gets addresses over the phone and in person, and small corrections shouldn't mean retyping the whole address.
 
