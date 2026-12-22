@@ -45,7 +45,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 |---|---|---|
 | `--color-terracotta` | `#A9573A` | Date line, text links, secondary buttons, RSVP deadline |
 | `--color-terracotta-deep` | `#7E3F28` | Terracotta text on a wash (event times, labels, links) |
-| `--color-marigold` | `#D19A45` | Short title rules. **Not for text.** |
+| `--color-marigold` | `#D19A45` | Short title rules, the current-page underline in the nav. **Not for text.** |
 | `--color-fig` | `#6B2D3E` | Footer background, final "Send RSVP" button, error marker |
 | `--color-fig-hover` | `#7D3A4C` | Final "Send RSVP" button hover |
 | `--color-apricot-wash` | `#F4E2D3` | Schedule band, name-lookup panel, Questions card |
@@ -120,6 +120,7 @@ Control borders (3 or more):
 Rules that follow from this:
 
 - `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
+- One exception: the marigold underline under the current page in the guest and admin navs, 2.3 on bg (below the 3 that UI borders otherwise need). The link must always carry `aria-current="page"`.
 - Text on a lilac button is always `--color-ink`, never white.
 - On a wash, terracotta text must be `--color-terracotta-deep`. Plain terracotta fails on lilac-wash (4.2), apricot-wash (4.1) and sage-wash (4.2).
 - Field borders use `--color-field-border` (3.9 on white), not a light grey.
@@ -183,12 +184,13 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 ### Header and nav
 - Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
 - Links on the right in ink. RSVP is a small primary button in the nav.
+- The current page has `aria-current="page"` and a 2px marigold underline.
 - The five-color signature stripe sits directly under the header on every page.
 
 ### Buttons
 | Variant | Fill | Text | Border |
 |---|---|---|---|
-| Primary (RSVP, Look up) | `--color-lilac` | `--color-ink` | none |
+| Primary (RSVP, Find me) | `--color-lilac` | `--color-ink` | none |
 | Secondary (Plan your trip, Travel) | transparent | `--color-terracotta` | 1px `--color-terracotta` |
 | Final submit ("Send RSVP") | `--color-fig` | `--color-bg` | none |
 
@@ -212,7 +214,7 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 - A field's error sits under the field and is linked with `aria-describedby`. An error that appears after an action or a failed load has `role="alert"`.
 - The shared component is `ErrorNote`.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page).
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page; the address page's load error has no `role="alert"`).
 
 ### Note panel
 - `--color-sage-wash` fill, ink text, 16px by 12px padding, an optional leading icon. Links in it are terracotta-deep.
@@ -221,7 +223,7 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Dialog
-- For confirm, claim and undo. Longer forms get a page.
+- For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
 - `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
 - Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
 - The backdrop is pale: `--color-bg` at 85%. It fades in and out, with no other motion.
@@ -235,7 +237,7 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 - The name lookup has its own panel (see "Name lookup" below).
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
 - Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
-- Errors use the error note below, linked with `aria-describedby`.
+- Errors use the error note above, linked with `aria-describedby`.
 
 ### Photos
 - Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption. Registry gift pictures are the exception: they show whole (below).
@@ -253,14 +255,16 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (t
 
 ### Quantity picker and claim steps
 - Claiming and undoing happen in a dialog, one step at a time, with at most one lilac button per step.
-- Quantity picker, shown only when more than one is left: a "How many?" label, 44px minus and plus buttons (white, 1px field border, `aria-label` "One fewer" and "One more") around the number, and "N still needed". It stops at 1 and at the number left.
-- Confirm: the picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left".
-- Done: "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
-- Undo asks first: a secondary "Undo" button and a "Keep it" text button.
+- Quantity picker, shown only when more than one is left: a "How many?" label, 44px minus and plus buttons (white, 1px field border, `aria-label` "One fewer" and "One more") around the number, and "N still needed". It stops at 1 and at the number left, where the button is at 50% opacity.
+- A guest who isn't signed in starts with the name lookup (below), under the title "First, who are you?", then goes on to confirm the same gift.
+- Confirm: titled with the gift's name. The picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left".
+- Done: titled "Thank you!". "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
+- Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button.
 
 Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 
 ### Name lookup
+- The claim dialog's first step when the guest isn't signed in.
 - A line saying why the name is needed, then First name and Last name in an apricot-wash panel with terracotta-deep labels, and a lilac "Find me" button.
 - Errors are error notes below the panel. No match asks the guest to contact the couple; too many tries asks them to try later.
 - Several matches: "Which household are you in?" with stacked radios, joined, sentence case, 16px Jost 400, at least 52px tall each, then "Continue".
@@ -339,12 +343,13 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 ### Household page and back link
 - Back link: a text link with an arrow and the page's name ("Households"), above the title. The household page and both import pages use the same one.
 - From 768px, two columns at 3:2: guests on the left, address and personal link on the right. One column below.
+- The "Guests", "Address" and "Personal link" headings are Bodoni Moda 24px at all widths.
 
 Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Registry list
 - White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
-- 44px up and down buttons (ink arrows, no border) reorder. "Mark covered" (only while some are left; asks how many), "Edit" and "Remove" are text buttons. "Remove" asks for confirmation first.
+- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks how many; where that step appears is decided in [#82](https://github.com/CSJarvis43/wedding_website/issues/82).
 - A gift marked by an admin shows "N marked by you" and a "Remove mark" text button.
 - More claimed than wanted is an error note: "N more claimed than you asked for".
 - Before the reveal, a note panel with a lock icon above the list: "Who claimed what appears on [date]. Until then, you only see how many are covered."
