@@ -291,6 +291,7 @@ export function ImportGuestsPage() {
 
   return (
     <AdminLayout
+      nav
       actions={
         <Link
           to="/admin"

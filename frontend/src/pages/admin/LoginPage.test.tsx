@@ -20,6 +20,13 @@ afterEach(() => {
 })
 
 describe('LoginPage', () => {
+  it('has no admin navigation', () => {
+    stubFetch({})
+    renderRoute('/admin/login')
+
+    expect(screen.queryByRole('navigation', { name: 'Admin' })).toBeNull()
+  })
+
   it('posts the email and password and goes to /admin on success', async () => {
     const fetchMock = stubFetch({
       '/api/admin/login': () => new Response(null, { status: 204 }),

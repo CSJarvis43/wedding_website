@@ -124,7 +124,7 @@ export function HouseholdPage() {
   const data = household.data
 
   return (
-    <AdminLayout>
+    <AdminLayout nav>
       <Link
         to="/admin"
         className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"

@@ -38,6 +38,7 @@ export function HouseholdsPage() {
 
   return (
     <AdminLayout
+      nav
       actions={
         <Button
           variant="secondary"
