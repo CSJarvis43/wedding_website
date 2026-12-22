@@ -725,3 +725,129 @@ describe('while a change is being saved', () => {
     ).toBeDisabled()
   })
 })
+
+describe('keyboard focus', () => {
+  // A small server: the items it lists change as the page saves. Saves answer after a tick,
+  // so the buttons really are disabled in between.
+  function stubServer({ failOrder = false } = {}) {
+    let current = [
+      item(1, 'Dutch oven'),
+      item(2, 'Bath towels'),
+      item(3, 'Cheese board'),
+    ]
+    const later = (response: Response) =>
+      new Promise<Response>((resolve) => setTimeout(resolve, 20, response))
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': (init) => {
+        if (failOrder) return later(new Response(null, { status: 500 }))
+        const { ids } = JSON.parse(init?.body as string) as { ids: number[] }
+        current = ids.map((id) => current.find((i) => i.id === id)!)
+        return later(new Response(null, { status: 204 }))
+      },
+      '/api/admin/registry/items/2': (init) => {
+        if (init?.method === 'DELETE') {
+          current = current.filter((i) => i.id !== 2)
+          return later(new Response(null, { status: 204 }))
+        }
+        const changes = JSON.parse(init?.body as string) as Partial<AdminItem>
+        current = current.map((i) => (i.id === 2 ? { ...i, ...changes } : i))
+        return later(Response.json(current[1]))
+      },
+    })
+    renderRoute('/admin/registry')
+    return userEvent.setup()
+  }
+
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  // Browsers drop focus from a button that becomes disabled; jsdom leaves it there. Do
+  // what a browser would, or returning to the same button would pass without any code.
+  function dropFocus() {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    elsewhere.remove()
+    expect(document.body).toHaveFocus()
+  }
+
+  const expectFocus = (name: string) =>
+    waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+
+  it.each([
+    ['Move Cheese board up', 'Move Cheese board up'],
+    ['Move Dutch oven down', 'Move Dutch oven down'],
+    // At an end the used button is disabled, so the item's other one gets it.
+    ['Move Bath towels up', 'Move Bath towels down'],
+    ['Move Bath towels down', 'Move Bath towels up'],
+  ])('after "%s" goes to "%s"', async (used, focused) => {
+    const user = stubServer()
+
+    await user.click(await button(used))
+    dropFocus()
+
+    await expectFocus(focused)
+  })
+
+  it('returns to the move button when saving the order fails', async () => {
+    const user = stubServer({ failOrder: true })
+
+    await user.click(await button('Move Bath towels up'))
+    dropFocus()
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await expectFocus('Move Bath towels up')
+  })
+
+  it('returns to Edit after cancelling an edit', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.click(await button('Cancel'))
+
+    await expectFocus('Edit Bath towels')
+  })
+
+  it('returns to Remove after cancelling a remove', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Remove Bath towels'))
+    await user.click(await button('Cancel'))
+
+    await expectFocus('Remove Bath towels')
+  })
+
+  it('goes to the saved item’s Edit button after an edit', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.type(screen.getAllByLabelText('Name')[0], ' 2')
+    await user.click(await button('Save'))
+
+    await expectFocus('Edit Bath towels 2')
+  })
+
+  it('goes to Edit after saving with nothing changed', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.click(await button('Save'))
+
+    await expectFocus('Edit Bath towels')
+  })
+
+  it('goes to the list heading after a remove', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Remove Bath towels'))
+    await user.click(await button('Confirm'))
+
+    await waitFor(() =>
+      expect(screen.queryByText('Bath towels')).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+})

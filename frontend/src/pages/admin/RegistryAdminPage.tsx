@@ -22,6 +22,7 @@ import {
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { useFocusRequest } from './useFocusRequest'
 import { useLogout } from './useLogout'
 
 function ErrorMessage({ children }: { children: string }) {
@@ -38,6 +39,11 @@ function ErrorMessage({ children }: { children: string }) {
 
 const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404
+
+// Which item a reorder moved, and which way, for giving the focus back.
+type Reorder = { ids: number[]; id: number; step: -1 | 1 }
+
+const HEADING = 'items-heading'
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
 
@@ -71,7 +77,7 @@ function ItemRow({
 
   return (
     <li className={ROW}>
-      <h2 className="text-2xl break-words">{item.name}</h2>
+      <h3 className="text-2xl break-words">{item.name}</h3>
       {item.note && <p className="break-words text-ink-muted">{item.note}</p>}
       <p className="flex flex-wrap gap-x-4 text-ink">
         {item.price_cents !== null && (
@@ -109,6 +115,7 @@ function ItemRow({
             variant="secondary"
             size="icon"
             aria-label={`Move ${item.name} up`}
+            data-focus={`up-${item.id}`}
             disabled={first || moving}
             onClick={() => onMove(-1)}
           >
@@ -118,6 +125,7 @@ function ItemRow({
             variant="secondary"
             size="icon"
             aria-label={`Move ${item.name} down`}
+            data-focus={`down-${item.id}`}
             disabled={last || moving}
             onClick={() => onMove(1)}
           >
@@ -127,6 +135,7 @@ function ItemRow({
             variant="secondary"
             size="sm"
             aria-label={`Edit ${item.name}`}
+            data-focus={`edit-${item.id}`}
             disabled={saving}
             onClick={onEdit}
           >
@@ -136,6 +145,7 @@ function ItemRow({
             variant="secondary"
             size="sm"
             aria-label={`Remove ${item.name}`}
+            data-focus={`remove-${item.id}`}
             onClick={() => setConfirming(true)}
           >
             Remove
@@ -177,6 +187,17 @@ export function RegistryAdminPage() {
   })
   // One item is edited at a time.
   const [editingId, setEditingId] = useState<number | null>(null)
+  const reorder = useMutation({
+    mutationFn: ({ ids }: Reorder) => saveOrder(ids),
+    onSuccess: refresh,
+    // Most likely the list changed elsewhere, so show what's there now.
+    onError: refresh,
+    // Back to the button used, or the item's other one if it reached an end.
+    onSettled: (_, __, { id, step }) => {
+      const [used, other] = step < 0 ? ['up', 'down'] : ['down', 'up']
+      focusOn(`${used}-${id}`, `${other}-${id}`)
+    },
+  })
   const update = useMutation({
     mutationFn: ({
       id,
@@ -188,21 +209,23 @@ export function RegistryAdminPage() {
     onSuccess: async (_, { id }) => {
       await refresh()
       setEditingId((current) => (current === id ? null : current))
+      focusOn(`edit-${id}`)
     },
     // A 404 means the list on screen is out of date.
     onError: (error) => (isGone(error) ? refresh() : undefined),
   })
+  // The row and its buttons are gone, so the list's heading takes the focus.
+  async function refreshAfterRemove() {
+    await refresh()
+    focusOn(HEADING)
+  }
   const remove = useMutation({
     mutationFn: deleteItem,
-    onSuccess: refresh,
-    onError: (error) => (isGone(error) ? refresh() : undefined),
+    onSuccess: refreshAfterRemove,
+    onError: (error) => (isGone(error) ? refreshAfterRemove() : undefined),
   })
-  const reorder = useMutation({
-    mutationFn: saveOrder,
-    onSuccess: refresh,
-    // Most likely the list changed elsewhere, so show what's there now.
-    onError: refresh,
-  })
+  // Waits out the saves that disable the buttons it might go to.
+  const focusOn = useFocusRequest(reorder.isPending || update.isPending)
   useLoginRedirect(
     registry.error ??
       create.error ??
@@ -216,9 +239,14 @@ export function RegistryAdminPage() {
     setEditingId(id)
   }
 
+  function closeEdit(id: number) {
+    edit(null)
+    focusOn(`edit-${id}`)
+  }
+
   function save(item: AdminItem, input: ItemInput) {
     const changes = changesTo(item, input)
-    if (Object.keys(changes).length === 0) edit(null)
+    if (Object.keys(changes).length === 0) closeEdit(item.id)
     else update.mutate({ id: item.id, changes })
   }
   const logout = useLogout()
@@ -226,8 +254,9 @@ export function RegistryAdminPage() {
 
   function move(index: number, step: -1 | 1) {
     const ids = (items ?? []).map((item) => item.id)
+    const id = ids[index]
     ;[ids[index], ids[index + step]] = [ids[index + step], ids[index]]
-    reorder.mutate(ids)
+    reorder.mutate({ ids, id, step })
   }
   // Once the refetched list drops a missing item, its form can't show the answer.
   const vanished = [
@@ -274,7 +303,12 @@ export function RegistryAdminPage() {
         </ErrorMessage>
       )}
 
-      <div className="mt-8">
+      <section className="mt-8">
+        {items && (
+          <h2 data-focus={HEADING} tabIndex={-1} className="mb-4 text-2xl">
+            Items
+          </h2>
+        )}
         {registry.isPending && <p className="text-ink-muted">Loading…</p>}
         {registry.isError && (
           <ErrorMessage>
@@ -287,9 +321,9 @@ export function RegistryAdminPage() {
             {items.map((item, index) =>
               item.id === editingId ? (
                 <li key={item.id} className={ROW}>
-                  <h2 id={`edit-item-${item.id}`} className="text-2xl">
+                  <h3 id={`edit-item-${item.id}`} className="text-2xl">
                     Edit {item.name}
-                  </h2>
+                  </h3>
                   <div className="mt-4">
                     <AdminItemForm
                       labelledBy={`edit-item-${item.id}`}
@@ -300,7 +334,7 @@ export function RegistryAdminPage() {
                         update.variables?.id === item.id ? update.error : null
                       }
                       onSubmit={(input) => save(item, input)}
-                      onCancel={() => edit(null)}
+                      onCancel={() => closeEdit(item.id)}
                     />
                   </div>
                 </li>
@@ -315,7 +349,10 @@ export function RegistryAdminPage() {
                   onEdit={() => edit(item.id)}
                   saving={update.isPending}
                   onRemove={() => remove.mutate(item.id)}
-                  onCancelRemove={() => remove.reset()}
+                  onCancelRemove={() => {
+                    remove.reset()
+                    focusOn(`remove-${item.id}`)
+                  }}
                   removing={remove.isPending}
                   removeFailed={remove.isError && remove.variables === item.id}
                 />
@@ -323,7 +360,7 @@ export function RegistryAdminPage() {
             )}
           </ul>
         )}
-      </div>
+      </section>
 
       <section className="mt-12">
         <h2 id="add-item-heading" className="text-2xl">
