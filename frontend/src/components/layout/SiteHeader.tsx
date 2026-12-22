@@ -4,6 +4,7 @@ import { Link, NavLink } from 'react-router'
 import { buttonVariants } from '@/components/ui/button'
 import { TextButton } from '@/components/ui/text-link'
 import { apiPost } from '@/lib/api'
+import { resetHousehold } from '@/lib/household'
 import { useHousehold } from '@/lib/useHousehold'
 
 import { Monogram } from './Monogram'
@@ -18,12 +19,8 @@ function SignedInRow() {
   const me = useHousehold()
   const signOut = useMutation({
     mutationFn: () => apiPost('/api/household/signout'),
-    // Success or failure: a failed call mustn't leave a stale name on screen. resetQueries,
-    // not removeQueries, which wouldn't tell mounted views (the address page) to update.
-    onSettled: async () => {
-      await queryClient.cancelQueries({ queryKey: ['household'] })
-      await queryClient.resetQueries({ queryKey: ['household'] })
-    },
+    // Success or failure: a failed call mustn't leave a stale name on screen.
+    onSettled: () => resetHousehold(queryClient),
   })
 
   if (!me.data) return null
