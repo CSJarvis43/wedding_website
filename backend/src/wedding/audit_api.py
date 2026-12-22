@@ -5,8 +5,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy import tuple_
 from sqlmodel import Session, SQLModel, col, select
 
 from wedding import registry
@@ -23,6 +24,7 @@ CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 Now = Annotated[datetime, Depends(get_now)]
 
 MAX_HOUSEHOLD_ID = 2**31 - 1  # the household id column is a 32-bit integer
+MAX_ROW_ID = 2**63 - 1  # audit_log.id is a 64-bit integer
 
 
 def _require_household(session: Session, household_id: int) -> None:
@@ -171,22 +173,42 @@ def _visible(household_id: int, revealed: bool) -> list:
 
 @router.get("/{household_id}/history")
 def household_history(
-    household_id: int, _admin: CurrentAdmin, session: DbSession, now: Now
+    household_id: int,
+    _admin: CurrentAdmin,
+    session: DbSession,
+    now: Now,
+    before: Annotated[int | None, Query(ge=1, le=MAX_ROW_ID)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> History:
-    """The household's audit rows, newest first.
+    """A page of the household's audit rows, newest first.
 
-    One save's rows share `occurred_at` (the transaction's time), so `id` breaks the tie.
+    One save's rows share `occurred_at` (the transaction's time), so `id` breaks the tie. `before`
+    is the id of the last row already shown: paging by position would repeat rows whenever a save
+    landed between two requests.
     """
     _require_household(session, household_id)
     reveal_at = get_settings().registry_reveal_at
     revealed = registry.claims_revealed(now, reveal_at)
+    visible = _visible(household_id, revealed)
+    conditions = list(visible)
+    if before is not None:
+        # Looked up as the page is, so the id of a hidden row is as unknown as any other.
+        shown_at = session.exec(
+            select(AuditLog.occurred_at).where(*visible, col(AuditLog.id) == before)
+        ).first()
+        if shown_at is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown cursor")
+        conditions.append(tuple_(col(AuditLog.occurred_at), col(AuditLog.id)) < (shown_at, before))
+    # One extra row tells whether another page exists, without a count query.
     rows = session.exec(
         select(AuditLog)
-        .where(*_visible(household_id, revealed))
+        .where(*conditions)
         .order_by(col(AuditLog.occurred_at).desc(), col(AuditLog.id).desc())
+        .limit(limit + 1)
     ).all()
+    page = rows[:limit]
     return History(
-        entries=[_entry(row) for row in rows],
-        next_before=None,
+        entries=[_entry(row) for row in page],
+        next_before=page[-1].id if len(rows) > limit else None,
         claims_hidden_until=None if revealed else reveal_at,
     )

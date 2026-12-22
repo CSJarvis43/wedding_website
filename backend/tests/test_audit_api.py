@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, select
 
 from wedding.audit import TRACKED, set_audit_actor
 from wedding.audit_api import FIELDS
@@ -356,3 +356,111 @@ def test_unknown_fields_and_tables_are_left_out(signed_in, engine):
     assert "fake-a" not in response.text
     assert [e["table"] for e in response.json()["entries"]] == ["guest", "household"]
     assert response.json()["entries"][0]["changes"] == []
+
+
+# Pages
+
+
+def page(client, household_id, **params) -> tuple[list[int], int | None]:
+    response = client.get(history(household_id), params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return [e["id"] for e in body["entries"]], body["next_before"]
+
+
+def add_tied_rows(engine, household_id) -> list[int]:
+    """Seven rows in all, with shared times. Returns their ids, newest first."""
+    for row_id, seconds in [(1001, 0), (1002, 0), (1003, 0), (1004, 1), (1005, 1), (1006, 1)]:
+        add_log_row(engine, household_id, id=row_id, occurred_at=LATER + timedelta(seconds=seconds))
+    with Session(engine) as session:
+        created = session.exec(select(AuditLog.id).where(AuditLog.table_name == "household")).one()
+    return [1006, 1005, 1004, 1003, 1002, 1001, created]
+
+
+def test_pages_cover_every_row_once(signed_in, engine):
+    household_id = add_household(engine)
+    ids = add_tied_rows(engine, household_id)
+
+    first, cursor = page(signed_in, household_id, limit=3)
+    second, cursor_2 = page(signed_in, household_id, limit=3, before=cursor)
+    third, cursor_3 = page(signed_in, household_id, limit=3, before=cursor_2)
+
+    assert [len(first), len(second), len(third)] == [3, 3, 1]
+    assert first + second + third == ids
+    assert (cursor, cursor_2, cursor_3) == (first[-1], second[-1], None)
+
+
+def test_a_full_last_page_has_no_cursor(signed_in, engine):
+    household_id = add_household(engine)
+    ids = add_tied_rows(engine, household_id)
+
+    assert page(signed_in, household_id, limit=7) == (ids, None)
+
+
+def test_pages_hold_25_rows_by_default(signed_in, engine):
+    household_id = add_household(engine)
+    for _ in range(25):
+        add_log_row(engine, household_id)
+
+    found, cursor = page(signed_in, household_id)
+
+    assert (len(found), cursor) == (25, found[-1])
+
+
+def test_a_new_change_does_not_shift_the_next_page(signed_in, engine):
+    household_id = add_household(engine)
+    add_tied_rows(engine, household_id)
+    _, cursor = page(signed_in, household_id, limit=3)
+    second = page(signed_in, household_id, limit=3, before=cursor)
+
+    add_log_row(engine, household_id, occurred_at=LATER + timedelta(hours=1))
+
+    assert page(signed_in, household_id, limit=3, before=cursor) == second
+
+
+def test_a_cursor_must_be_a_row_the_admin_can_see(signed_in, engine):
+    household_id = add_household(engine)
+    other_id = add_household(engine, "John Roe", token="fake-link-token-000000002")
+    add_log_row(engine, other_id, id=2001)
+    add_log_row(
+        engine,
+        household_id,
+        id=2002,
+        table_name="registry_claim",
+        action="insert",
+        changes={"quantity": 1},
+    )
+    add_log_row(engine, household_id, id=2003, table_name="something_new")
+
+    # Another household's row, a hidden claim, an unlisted table and no row at all: one answer.
+    responses = [
+        signed_in.get(history(household_id), params={"before": before})
+        for before in (2001, 2002, 2003, 999_999)
+    ]
+
+    assert [r.status_code for r in responses] == [422] * 4
+    assert len({r.content for r in responses}) == 1
+
+
+def test_a_claim_row_is_a_cursor_after_the_reveal(signed_in, engine):
+    household_id = add_household(engine)
+    add_log_row(
+        engine,
+        household_id,
+        id=2002,
+        table_name="registry_claim",
+        action="insert",
+        changes={"quantity": 1},
+    )
+    at(REVEAL_AT)
+
+    found, _ = page(signed_in, household_id, before=2002)
+
+    assert len(found) == 1
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"before": 0}, {"before": 2**63}])
+def test_page_sizes_and_cursors_are_bounded(signed_in, engine, params):
+    response = signed_in.get(history(add_household(engine)), params=params)
+
+    assert response.status_code == 422
