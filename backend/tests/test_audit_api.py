@@ -5,9 +5,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlmodel import Session
+from sqlmodel import Session, SQLModel
 
-from wedding.audit import set_audit_actor
+from wedding.audit import TRACKED, set_audit_actor
+from wedding.audit_api import FIELDS
 from wedding.auth import hash_password, login_limiter
 from wedding.main import app
 from wedding.models import (
@@ -15,6 +16,7 @@ from wedding.models import (
     AuditLog,
     Guest,
     Household,
+    Photo,
     RegistryClaim,
     RegistryItem,
 )
@@ -245,3 +247,112 @@ def test_gift_claims_show_from_the_reveal(signed_in, engine):
         ("registry_claim", "insert", "household"),
     ]
     assert body["claims_hidden_until"] is None
+
+
+# Fields
+
+
+def changes(entry: dict) -> dict[str, tuple]:
+    """An entry's changes as {field: (before, after, hidden)}."""
+    return {c["field"]: (c["before"], c["after"], c["hidden"]) for c in entry["changes"]}
+
+
+def test_every_column_of_a_household_table_is_classified():
+    # A new column is shown, hidden or omitted on purpose, never by default.
+    household_tables = {
+        model.__tablename__
+        for model in TRACKED
+        # Items and events belong to no household, so no row of theirs is ever returned.
+        if model.__tablename__ not in ("event", "registry_item")
+    }
+    assert set(FIELDS) == household_tables
+    for name, rules in FIELDS.items():
+        columns = {column.name for column in SQLModel.metadata.tables[name].columns}
+        assert columns == rules.shown | rules.hidden | rules.omitted, name
+        assert len(columns) == len(rules.shown) + len(rules.hidden) + len(rules.omitted), name
+
+
+def test_the_link_token_and_photo_key_are_never_sent(signed_in, engine):
+    household_id = add_household(engine, token="fake-old-token-0000000001")
+    with Session(engine) as session:
+        session.get(Household, household_id).link_token = "fake-new-token-0000000002"
+        session.commit()
+        photo = Photo(
+            household_id=household_id,
+            r2_key="fake/photo-secret.jpg",
+            content_type="image/jpeg",
+            size_bytes=1234,
+        )
+        session.add(photo)
+        session.commit()
+        session.delete(photo)
+        session.commit()
+
+    response = signed_in.get(history(household_id))
+
+    for secret in ("fake-old-token", "fake-new-token", "fake/photo-secret"):
+        assert secret not in response.text
+    deleted, added, renewed, created = response.json()["entries"]
+    hidden = (None, None, True)
+    assert changes(deleted)["r2_key"] == changes(added)["r2_key"] == hidden
+    assert changes(renewed) == {"link_token": hidden}
+    assert changes(created)["link_token"] == hidden
+
+
+def test_inserts_and_deletes_list_the_values_that_are_set(signed_in, engine):
+    household_id = add_household(engine)
+    guest_id = add_guest(engine, household_id, nickname="", dietary_notes="No nuts")
+    with Session(engine) as session:
+        session.delete(session.get(Guest, guest_id))
+        session.commit()
+
+    deleted, added = entries(signed_in, household_id)[:2]
+
+    # No ids, no created_at, nothing null or empty. False is a value.
+    values = {
+        "first_name": "Jane",
+        "last_name": "Doe",
+        "added_by_household": False,
+        "dietary_notes": "No nuts",
+    }
+    assert changes(added) == {field: (None, value, False) for field, value in values.items()}
+    assert changes(deleted) == {field: (value, None, False) for field, value in values.items()}
+
+
+def test_updates_list_old_and_new(signed_in, engine):
+    household_id = add_household(engine)
+    other_id = add_household(engine, "John Roe", token="fake-link-token-000000002")
+    guest_id = add_guest(engine, household_id, nickname="Janie")
+    with Session(engine) as session:
+        guest = session.get(Guest, guest_id)
+        guest.nickname = None
+        guest.email = "guest@example.com"
+        guest.household_id = other_id
+        session.commit()
+
+    updated = entries(signed_in, household_id)[0]
+
+    assert changes(updated) == {
+        "household_id": (household_id, other_id, False),
+        "nickname": ("Janie", None, False),
+        "email": (None, "guest@example.com", False),
+    }
+
+
+def test_which_admin_reviewed_a_photo_is_not_sent(signed_in, engine, admin):
+    household_id = add_household(engine)
+    add_log_row(engine, household_id, table_name="photo", changes={"reviewed_by": [None, admin.id]})
+
+    assert entries(signed_in, household_id)[0]["changes"] == []
+
+
+def test_unknown_fields_and_tables_are_left_out(signed_in, engine):
+    household_id = add_household(engine)
+    add_log_row(engine, household_id, changes={"password": ["fake-a", "fake-b"]})
+    add_log_row(engine, household_id, table_name="something_new", changes={"x": [1, 2]})
+
+    response = signed_in.get(history(household_id))
+
+    assert "fake-a" not in response.text
+    assert [e["table"] for e in response.json()["entries"]] == ["guest", "household"]
+    assert response.json()["entries"][0]["changes"] == []

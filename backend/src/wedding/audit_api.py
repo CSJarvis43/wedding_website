@@ -1,12 +1,13 @@
 """A household's history from the audit log (D15), under /api/admin. Admins only."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlmodel import Session, col, select
+from sqlmodel import Session, SQLModel, col, select
 
 from wedding import registry
 from wedding.auth import require_admin
@@ -37,6 +38,50 @@ def _require_household(session: Session, household_id: int) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
 
 
+@dataclass(frozen=True)
+class Fields:
+    """What an admin sees of one table's columns. Every column is in exactly one set."""
+
+    shown: frozenset[str]
+    # Listed as changed, with no values.
+    hidden: frozenset[str] = frozenset()
+    # Left out: ids, bookkeeping, and which admin did something.
+    omitted: frozenset[str] = frozenset()
+
+
+def _names(columns: str) -> frozenset[str]:
+    return frozenset(columns.split())
+
+
+# The tables whose rows belong to a household. A table or column not listed here is never sent.
+FIELDS = {
+    "household": Fields(
+        shown=_names(
+            "display_name address_line1 address_line2 city state zip address_submitted_at"
+            " plus_one_allowance rsvp_first_submitted_at rsvp_updated_at deleted_at"
+        ),
+        hidden=_names("link_token"),  # the credential on the household's personal link
+        omitted=_names("id created_at"),
+    ),
+    "guest": Fields(
+        shown=_names(
+            "first_name last_name nickname email phone added_by_household dietary_notes deleted_at"
+        ),
+        omitted=_names("id household_id created_at"),
+    ),
+    "rsvp_response": Fields(shown=_names("status"), omitted=_names("guest_id event_id")),
+    "event_invitee": Fields(shown=frozenset(), omitted=_names("guest_id event_id")),
+    "photo": Fields(
+        shown=_names("content_type size_bytes uploaded_at status reviewed_at"),
+        hidden=_names("r2_key"),  # PII: it points to the photo
+        omitted=_names("id household_id reviewed_by"),
+    ),
+    "registry_claim": Fields(
+        shown=_names("quantity"), omitted=_names("id item_id household_id created_at")
+    ),
+}
+
+
 class Actor(StrEnum):
     """Who made a change, by role. Which admin or household is never sent."""
 
@@ -45,12 +90,20 @@ class Actor(StrEnum):
     system = "system"
 
 
+class Change(BaseModel):
+    field: str
+    before: Any = None
+    after: Any = None
+    hidden: bool = False
+
+
 class Entry(BaseModel):
     id: int
     occurred_at: datetime
     table: str
     action: AuditAction
     actor: Actor
+    changes: list[Change]
 
 
 class History(BaseModel):
@@ -60,6 +113,36 @@ class History(BaseModel):
     claims_hidden_until: datetime | None
 
 
+def _changes(row: AuditLog) -> list[Change]:
+    """The row's changes in column order, redacted by `FIELDS`.
+
+    An update stores {field: [old, new]}. An insert or delete stores the whole row, of which
+    only the values that are set are listed.
+    """
+    rules = FIELDS[row.table_name]
+    changes = []
+    for column in SQLModel.metadata.tables[row.table_name].columns:
+        field = column.name
+        # A guest moving between households is worth showing. Elsewhere it's just this one.
+        moved = field == "household_id" and row.action == AuditAction.update
+        if field not in row.changes or not (moved or field in rules.shown | rules.hidden):
+            continue
+        value = row.changes[field]
+        if row.action == AuditAction.update:
+            before, after = value
+        elif value is None or value == "":
+            continue
+        elif row.action == AuditAction.insert:
+            before, after = None, value
+        else:
+            before, after = value, None
+        if field in rules.hidden:
+            changes.append(Change(field=field, hidden=True))
+        else:
+            changes.append(Change(field=field, before=before, after=after))
+    return changes
+
+
 def _entry(row: AuditLog) -> Entry:
     return Entry(
         id=row.id,
@@ -67,6 +150,7 @@ def _entry(row: AuditLog) -> Entry:
         table=row.table_name,
         action=row.action,
         actor=Actor(row.actor.partition(":")[0]),
+        changes=_changes(row),
     )
 
 
@@ -76,7 +160,10 @@ def _visible(household_id: int, revealed: bool) -> list:
     Before the reveal, gift claims are left out by the database (D24), so nothing computed from
     the rows (page sizes, cursors, names) can hint at one.
     """
-    conditions = [col(AuditLog.household_id) == household_id]
+    conditions = [
+        col(AuditLog.household_id) == household_id,
+        col(AuditLog.table_name).in_(FIELDS),
+    ]
     if not revealed:
         conditions.append(col(AuditLog.table_name) != "registry_claim")
     return conditions
