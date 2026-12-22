@@ -46,10 +46,21 @@ export function FormDialog({
           {children}
           {error && <ErrorNote role="alert">{error}</ErrorNote>}
           <div className="flex flex-wrap items-center gap-5">
-            <Button type="submit" size="sm" disabled={pending}>
+            <Button
+              type="submit"
+              size="sm"
+              // Still focusable, so keyboard users keep their place.
+              disabled={pending}
+              focusableWhenDisabled
+            >
               {submitLabel}
             </Button>
-            <TextButton disabled={pending} onClick={onClose}>
+            <TextButton
+              aria-disabled={pending}
+              onClick={() => {
+                if (!pending) onClose()
+              }}
+            >
               Cancel
             </TextButton>
           </div>
@@ -87,7 +98,11 @@ export function TextField({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
       />
-      {error && <ErrorNote id={`${id}-error`}>{error}</ErrorNote>}
+      {error && (
+        <ErrorNote id={`${id}-error`} role="alert">
+          {error}
+        </ErrorNote>
+      )}
     </div>
   )
 }

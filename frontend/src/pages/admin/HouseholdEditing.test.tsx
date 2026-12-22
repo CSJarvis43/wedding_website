@@ -388,3 +388,80 @@ describe('removing', () => {
     )
   })
 })
+
+describe('while and after saving', () => {
+  it('announces a field the server rejects', async () => {
+    stub({ [`${BASE}/guests/1`]: invalid('phone') })
+    const { user, dialog } = await open('Edit Jane Doe')
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Check the phone number.',
+    )
+  })
+
+  // A natively disabled button drops keyboard focus in a real browser (jsdom keeps it).
+  it('keeps Save focusable, and sends once', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      [BASE]: (init) =>
+        init?.method
+          ? new Promise<Response>(() => {})
+          : Response.json(household),
+    })
+    const { user, dialog } = await open('Edit household')
+    const save = dialog.getByRole('button', { name: 'Save' })
+
+    await user.click(save)
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'))
+    await user.keyboard('{Enter}')
+
+    expect(save).not.toHaveAttribute('disabled')
+    expect(save).toHaveFocus()
+    expect(sent(fetchMock, 'PATCH')).toHaveLength(1)
+  })
+
+  it('never lists a household after it was removed', async () => {
+    let listed = [
+      {
+        id: 7,
+        display_name: 'The Doe Family',
+        guest_count: 1,
+        has_address: false,
+      },
+    ]
+    stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      '/api/admin/households': () => Response.json(listed),
+      [BASE]: (init) => {
+        if (!init?.method) return Response.json(household)
+        listed = []
+        return noContent()
+      },
+    })
+    const user = userEvent.setup()
+    const router = renderRoute('/admin')
+    await user.click(
+      await screen.findByRole('link', { name: 'The Doe Family' }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove household' }),
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    // Looked at the moment the list is back, before any later refetch could tidy it.
+    let listedOnArrival: boolean | undefined
+    router.subscribe(({ location }) => {
+      if (location.pathname !== '/admin') return
+      queueMicrotask(() => {
+        listedOnArrival ??=
+          screen.queryByRole('link', { name: 'The Doe Family' }) !== null
+      })
+    })
+
+    await user.click(dialog.getByRole('button', { name: 'Remove' }))
+
+    expect(await screen.findByText('No households yet.')).toBeInTheDocument()
+    expect(listedOnArrival).toBe(false)
+  })
+})

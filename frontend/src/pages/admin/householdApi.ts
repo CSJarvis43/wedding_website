@@ -12,15 +12,25 @@ export function useHouseholdWrite<T>(
   stale: string[] = ['households', 'household', 'removed'],
 ) {
   const queryClient = useQueryClient()
+  // Pages not on screen too, or going back to one would show the old answer for a moment.
+  const refetch = () =>
+    Promise.all(
+      stale.map((key) =>
+        queryClient.invalidateQueries({
+          queryKey: ['admin', key],
+          refetchType: 'all',
+        }),
+      ),
+    )
   const mutation = useMutation({
     mutationFn: write,
     onSuccess: async (result) => {
-      await Promise.all(
-        stale.map((key) =>
-          queryClient.invalidateQueries({ queryKey: ['admin', key] }),
-        ),
-      )
+      await refetch()
       onDone(result)
+    },
+    // Someone else changed it first, so what's on screen is out of date.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 404) void refetch()
     },
   })
   useLoginRedirect(mutation.error)
@@ -41,7 +51,9 @@ export function writeError(error: unknown, verb = 'save'): string | null {
     return error.detail
   }
   if (error instanceof ApiError && error.status === 404) {
-    return 'This has already been removed. Reload the page.'
+    return verb === 'restore'
+      ? "Couldn't restore. It may have been restored already."
+      : 'This has already been removed. Reload the page.'
   }
   return `Couldn't ${verb}. Try again.`
 }

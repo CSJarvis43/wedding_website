@@ -220,7 +220,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - For something worth knowing that isn't an error. At most one per page. The shared component is `Note`.
 
 ### Dialog
-- For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
+- For claiming and undoing on the registry, including their confirm steps, and for the admin's short household and guest forms (five fields at most) and their remove confirmations. Those focus the first field on open, not the title, and can't be closed while saving. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
 - `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
 - Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
 - The backdrop is pale: `--color-bg` at 85%. It and the dialog fade in and out together, with no other motion.

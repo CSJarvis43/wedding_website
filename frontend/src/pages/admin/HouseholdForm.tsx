@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { Label } from '@/components/ui/label'
@@ -66,18 +67,25 @@ export function HouseholdForm({
       />
       <div className="flex flex-col gap-2">
         <Label htmlFor={ALLOWANCE_ID}>Plus-ones allowed</Label>
-        <select
-          id={ALLOWANCE_ID}
-          value={allowance}
-          onChange={(event) => setAllowance(Number(event.target.value))}
-          className="h-[52px] w-full border border-field-border bg-surface px-4 text-base text-ink"
-        >
-          {Array.from({ length: MAX_PLUS_ONES + 1 }, (_, n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
+        {/* Native, styled like the state dropdown on the address page. */}
+        <div className="relative">
+          <select
+            id={ALLOWANCE_ID}
+            value={allowance}
+            onChange={(event) => setAllowance(Number(event.target.value))}
+            className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink"
+          >
+            {Array.from({ length: MAX_PLUS_ONES + 1 }, (_, n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink-muted"
+          />
+        </div>
       </div>
     </FormDialog>
   )

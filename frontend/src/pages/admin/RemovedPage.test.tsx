@@ -115,6 +115,31 @@ describe('RemovedPage', () => {
     )
   })
 
+  it('says a row is no longer there, and drops it', async () => {
+    let body = { households: [roes], guests: [] as (typeof john)[] }
+    stubFetch({
+      '/api/admin/me': me,
+      [LIST]: () => Response.json(body),
+      '/api/admin/households/9/restore': () => {
+        body = { households: [], guests: [] }
+        return new Response(null, { status: 404 })
+      },
+    })
+    const user = userEvent.setup()
+    renderRoute('/admin/removed')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Restore The Roe Family' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'It may have been restored already.',
+    )
+    expect(
+      await screen.findByText('Nothing has been removed.'),
+    ).toBeInTheDocument()
+  })
+
   it('says when the list fails to load', async () => {
     stubFetch({
       '/api/admin/me': me,

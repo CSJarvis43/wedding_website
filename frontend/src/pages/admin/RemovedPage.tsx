@@ -69,8 +69,10 @@ function Rows({
             </div>
             <TextButton
               aria-label={`Restore ${row.name}`}
-              disabled={busy}
-              onClick={() => onRestore(row)}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) onRestore(row)
+              }}
             >
               Restore
             </TextButton>
