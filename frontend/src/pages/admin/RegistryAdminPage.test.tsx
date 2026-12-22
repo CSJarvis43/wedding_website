@@ -1039,3 +1039,51 @@ describe('typing elsewhere while a change settles', () => {
     expect(name).toHaveFocus()
   })
 })
+
+describe('focus after adding an item', () => {
+  function stubAdd() {
+    let release = () => {}
+    let current = [OVEN]
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return listOf(current)
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            current = [OVEN, item(4, 'Cheese board')]
+            resolve(Response.json(current[1], { status: 201 }))
+          }
+        })
+      },
+    })
+    renderRoute('/admin/registry')
+    return () => release()
+  }
+
+  const added = () => screen.findByRole('heading', { name: 'Cheese board' })
+
+  it("goes to the empty form's name field", async () => {
+    const release = stubAdd()
+
+    await addItem(VALID)
+    release()
+
+    await added()
+    await waitFor(async () =>
+      expect((await addForm()).getByLabelText('Name')).toHaveFocus(),
+    )
+  })
+
+  it('stays in an edit form opened while the add was saving', async () => {
+    const release = stubAdd()
+
+    await addItem(VALID)
+    const { user, form } = await startEditing()
+    await user.click(form.getByLabelText('Note'))
+    release()
+
+    await added()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(form.getByLabelText('Note')).toHaveFocus()
+  })
+})

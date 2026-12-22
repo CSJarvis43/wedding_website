@@ -44,6 +44,7 @@ const isGone = (error: unknown) =>
 type Reorder = { ids: number[]; id: number; step: -1 | 1 }
 
 const HEADING = 'items-heading'
+const ADD_NAME = 'add-name'
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
 
@@ -182,6 +183,8 @@ export function RegistryAdminPage() {
     mutationFn: createItem,
     onSuccess: () => {
       setAdded((count) => count + 1)
+      // The form just remounted empty, ready for the next item.
+      focusOn(ADD_NAME)
       return refresh()
     },
   })
@@ -226,7 +229,9 @@ export function RegistryAdminPage() {
     onError: (error) => (isGone(error) ? refreshAfterRemove() : undefined),
   })
   // Waits out the saves that disable the buttons it might go to.
-  const focusOn = useFocusRequest(reorder.isPending || update.isPending)
+  const focusOn = useFocusRequest(
+    create.isPending || reorder.isPending || update.isPending,
+  )
   // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
     [
@@ -374,6 +379,7 @@ export function RegistryAdminPage() {
           <AdminItemForm
             key={added}
             labelledBy="add-item-heading"
+            focusName={ADD_NAME}
             submitLabel="Add item"
             pending={create.isPending}
             error={create.error}
