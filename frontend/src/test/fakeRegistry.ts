@@ -50,6 +50,7 @@ export function fakeRegistry({
     me: null as Reply | null,
     post: null as Reply | null,
     remove: null as Reply | null,
+    lookup: null as Reply | null,
   }
   let nextClaimId = 100
 
@@ -74,11 +75,18 @@ export function fakeRegistry({
     return new Response(null, { status: 204 })
   }
 
+  // Signs the browser in, as the link cookie would.
+  const signIn = () => {
+    state.me = null
+    return new Response(null, { status: 204 })
+  }
+
   const ids = [...claims.map((c) => c.id), ...claimIds]
   const fetchMock = stubFetch({
     '/api/household/me': () =>
       state.me?.() ??
       Response.json({ display_name: 'The Doe Family', has_address: false }),
+    '/api/household/lookup': () => state.lookup?.() ?? signIn(),
     '/api/registry/items?offset=0&limit=10': () =>
       Response.json({ items: state.items, next_offset: null }),
     '/api/household/registry/claims': (init) => {

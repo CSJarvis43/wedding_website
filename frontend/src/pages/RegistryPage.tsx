@@ -68,15 +68,18 @@ export function RegistryPage() {
   const claims = useMyClaims(household !== undefined)
   const myClaims = household && claims.isSuccess ? claims.data : undefined
 
-  // The sign-in ended between /me and the claims. Once only, so a disagreement can't loop.
+  // The sign-in ended between /me and the claims. Once until claims load again, so a
+  // disagreement between the two can't loop.
   const queryClient = useQueryClient()
   const claimsUnauthorized = isUnauthorized(claims.error)
   const resetDone = useRef(false)
+  const claimsLoaded = claims.isSuccess
   useEffect(() => {
+    if (claimsLoaded) resetDone.current = false
     if (!claimsUnauthorized || resetDone.current) return
     resetDone.current = true
     void resetHousehold(queryClient)
-  }, [claimsUnauthorized, queryClient])
+  }, [claimsLoaded, claimsUnauthorized, queryClient])
 
   // How many of each item the household has claimed.
   const mine = useMemo(() => {
@@ -210,9 +213,7 @@ export function RegistryPage() {
   } else {
     body = (
       <>
-        {signedOut ? (
-          <Note>To claim a gift, open the personal link we sent you.</Note>
-        ) : myClaims?.hidden_for_admin ? (
+        {myClaims?.hidden_for_admin ? (
           <Note>
             You&apos;re signed in to the admin dashboard, so claims are hidden
             here.
@@ -234,11 +235,7 @@ export function RegistryPage() {
               key={item.id}
               item={item}
               mine={mine.get(item.id)}
-              onClaim={
-                household
-                  ? () => openDialog({ kind: 'claim', item })
-                  : undefined
-              }
+              onClaim={() => openDialog({ kind: 'claim', item })}
               onUndo={household ? () => openUndo(item) : undefined}
             />
           ))}

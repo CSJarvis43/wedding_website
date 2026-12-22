@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Minus, Plus } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
@@ -18,8 +18,9 @@ import {
   useMyClaims,
 } from '@/lib/household'
 import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
-import { useHousehold } from '@/lib/useHousehold'
+import { HOUSEHOLD_ME_KEY, useHousehold } from '@/lib/useHousehold'
 
+import { NameLookupForm } from './NameLookupForm'
 import { StepTitle } from './StepTitle'
 import { useEarlierMutation } from './useEarlierMutation'
 
@@ -126,7 +127,39 @@ export function ClaimDialog({
   })
   // How this dialog's claim went, or else the earlier one's.
   const outcome = claim.status === 'idle' ? earlier : claim
-  const error = outcome?.error ?? null
+  // A refusal from before the guest gave their name has been dealt with.
+  const [dismissed, setDismissed] = useState<Error | null>(null)
+  const latestError = useRef<Error | null>(null)
+  useEffect(() => {
+    latestError.current = outcome?.error ?? null
+  })
+  const error =
+    outcome?.error && outcome.error !== dismissed ? outcome.error : null
+
+  // While "Try again" is out, /me has neither data nor error, which would read as signed out.
+  const [retrying, setRetrying] = useState(false)
+
+  // Once shown, the name lookup stays until /me says who this is: a refetch, or one that fails
+  // some other way, must not take away what has been typed.
+  const needsLookup = isUnauthorized(error) || (signedOut && !retrying)
+  const [lookingUp, setLookingUp] = useState(false)
+  if (needsLookup && !lookingUp) setLookingUp(true)
+  if (!needsLookup && lookingUp && me.isSuccess) setLookingUp(false)
+  // The name was accepted, but the browser didn't keep the cookie.
+  const [blocked, setBlocked] = useState(false)
+
+  const onRecognized = async () => {
+    // Waits for /me to be asked again.
+    await resetHousehold(queryClient)
+    setDismissed(latestError.current)
+    // A dismissed "Only N left" still holds.
+    setLastLeft(left)
+    setLookingUp(false)
+    setBlocked(
+      isUnauthorized(queryClient.getQueryState(HOUSEHOLD_ME_KEY)?.error),
+    )
+  }
+
   // A refused claim can lower what's left, and so what was picked.
   const left = onlyLeft(error) ?? lastLeft
   const quantity = Math.min(picked, left)
@@ -175,16 +208,25 @@ export function ClaimDialog({
     <ErrorNote role="alert">{message}</ErrorNote>
   )
 
-  if (isUnauthorized(error) || signedOut) {
+  if (blocked && !me.isSuccess) {
     return deadEnd(
-      'ended',
+      'blocked',
       problem(
-        'Your sign-in ended, so nothing was claimed. Open your personal link to continue.',
+        "We couldn't sign you in on this browser. Please open your personal link.",
       ),
     )
   }
 
-  if (me.isError) {
+  if (needsLookup || lookingUp) {
+    return (
+      <>
+        <StepTitle key="who">First, who are you?</StepTitle>
+        <NameLookupForm onRecognized={onRecognized} />
+      </>
+    )
+  }
+
+  if (retrying || me.isError) {
     return (
       <>
         <StepTitle key="failed">{item.name}</StepTitle>
@@ -192,7 +234,12 @@ export function ClaimDialog({
         <Button
           variant="secondary"
           className="self-start"
-          onClick={() => void me.refetch()}
+          disabled={retrying}
+          focusableWhenDisabled
+          onClick={() => {
+            setRetrying(true)
+            void me.refetch().finally(() => setRetrying(false))
+          }}
         >
           Try again
         </Button>
