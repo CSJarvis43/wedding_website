@@ -141,7 +141,9 @@ export function RegistryPage() {
       mine: own.reduce((total, c) => total + c.quantity, 0),
     })
   }
-  const closeDialog = () => setDialog((state) => ({ ...state, open: false }))
+  // The same state back when already closed, so closing twice doesn't render again.
+  const closeDialog = () =>
+    setDialog((state) => (state.open ? { ...state, open: false } : state))
 
   // Offset paging can repeat an item if the list changes mid-scroll, so keep the first of each.
   const items = useMemo(() => {

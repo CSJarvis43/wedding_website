@@ -21,6 +21,7 @@ import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
 import { useHousehold } from '@/lib/useHousehold'
 
 import { StepTitle } from './StepTitle'
+import { useEarlierMutation } from './useEarlierMutation'
 
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
@@ -95,15 +96,14 @@ export function ClaimDialog({
   const me = useHousehold()
   const signedOut = isSignedOut(me)
   const claims = useMyClaims(me.data !== undefined && !signedOut)
-  const [left, setLeft] = useState(item.desired - item.claimed)
+  const [lastLeft, setLastLeft] = useState(item.desired - item.claimed)
   const [picked, setQuantity] = useState(1)
-  // A refused claim can lower what's left below what was picked.
-  const quantity = Math.min(picked, left)
   // Two clicks in one tick both see the mutation idle, since React hears about it on a timer.
   const sending = useRef(false)
   const mutationKey = ['claim', item.id]
-  // Also true in a dialog reopened while an earlier claim is still on its way.
+  // A dialog reopened while an earlier claim is on its way follows that claim to its end.
   const busy = useIsMutating({ mutationKey }) > 0
+  const earlier = useEarlierMutation(mutationKey)
   const claim = useMutation({
     mutationKey,
     mutationFn: (count: number) => claimItem(item.id, count),
@@ -117,22 +117,28 @@ export function ClaimDialog({
       }
       // Any other failure may still have saved the claim, if only the answer was lost.
       await refreshClaims(queryClient)
-      const short = onlyLeft(error)
-      if (short !== null) setLeft(short)
     },
     onSettled: () => {
       sending.current = false
     },
   })
+  // How this dialog's claim went, or else the earlier one's.
+  const outcome = claim.status === 'idle' ? earlier : claim
+  const error = outcome?.error ?? null
+  // A refused claim can lower what's left, and so what was picked.
+  const left = onlyLeft(error) ?? lastLeft
+  const quantity = Math.min(picked, left)
   const send = () => {
     if (sending.current) return
     sending.current = true
+    // Kept, since sending clears the refusal it came from.
+    setLastLeft(left)
     claim.mutate(quantity)
   }
 
   const back = <TextButton onClick={onClose}>Back to the registry</TextButton>
 
-  if (claim.isSuccess) {
+  if (outcome?.status === 'success') {
     return (
       <>
         <StepTitle key="done">Thank you!</StepTitle>
@@ -167,7 +173,7 @@ export function ClaimDialog({
     <ErrorNote role="alert">{message}</ErrorNote>
   )
 
-  if (isUnauthorized(claim.error) || signedOut) {
+  if (isUnauthorized(error) || signedOut) {
     return deadEnd(
       'ended',
       problem(
@@ -201,7 +207,7 @@ export function ClaimDialog({
     )
   }
 
-  if (claims.data?.hidden_for_admin || hasStatus(claim.error, 403)) {
+  if (claims.data?.hidden_for_admin || hasStatus(error, 403)) {
     return deadEnd(
       'admin',
       <p>
@@ -211,17 +217,25 @@ export function ClaimDialog({
     )
   }
 
-  if (hasStatus(claim.error, 404)) {
+  if (hasStatus(error, 404)) {
     return deadEnd(
       'not-found',
       problem('This gift is no longer on the registry.'),
     )
   }
 
-  if (left === 0) {
+  // While a claim is on its way, it may be the very one that covered the gift.
+  if (left === 0 && !busy) {
+    const mine = (claims.data?.claims ?? [])
+      .filter((c) => c.item_id === item.id)
+      .reduce((total, c) => total + c.quantity, 0)
     return deadEnd(
       'gone',
-      problem('Someone else got there first. This gift is covered.'),
+      problem(
+        mine > 0
+          ? `This gift is covered, and ${mine} of it is yours.`
+          : 'Someone else got there first. This gift is covered.',
+      ),
     )
   }
 
@@ -241,9 +255,9 @@ export function ClaimDialog({
         The couple will see it&apos;s covered, but not who it&apos;s from, until
         the wedding day.
       </p>
-      {claim.isError ? (
+      {error ? (
         <ErrorNote role="alert">
-          {onlyLeft(claim.error) === null
+          {onlyLeft(error) === null
             ? 'Something went wrong. Try again.'
             : `Only ${left} left`}
         </ErrorNote>

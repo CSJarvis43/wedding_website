@@ -143,25 +143,69 @@ describe('undoing a claim', () => {
     expect(server.sent()).toHaveLength(1)
   })
 
-  it('stays unavailable in a reopened dialog, which a late answer leaves open', async () => {
+  const reopenWhileSaving = async () => {
     const server = twoClaims()
     const remove = held()
     server.state.remove = remove.reply
     renderRegistry()
-    const { user, dialog } = await openUndo()
-    await user.click(undo(dialog))
-    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    const first = await openUndo()
+    await first.user.click(undo(first.dialog))
+    await first.user.click(first.dialog.getByRole('button', { name: 'Close' }))
     await dialogGone()
-
     const again = await openUndo()
     expect(
       await again.dialog.findByRole('button', { name: 'Saving…' }),
     ).toHaveAttribute('aria-disabled', 'true')
+    return { server, remove, ...again }
+  }
+
+  it.each([
+    ['is saved', new Response(null, { status: 204 })],
+    ['finds the claim gone', answer(404)],
+  ])('closes a reopened dialog once the undo %s', async (_name, response) => {
+    const { server, remove } = await reopenWhileSaving()
+
+    remove.release(response)
+
+    await dialogGone()
+    expect(server.sent()).toHaveLength(1)
+  })
+
+  it.each([
+    [500, 'Something went wrong. Try again.'],
+    [401, "You're no longer signed in, so nothing was undone."],
+  ])('shows a %i in a reopened dialog', async (status, message) => {
+    const { remove, dialog } = await reopenWhileSaving()
+
+    remove.release(answer(status))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(message)
+  })
+
+  it("leaves another gift's dialog open when a late answer arrives", async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { claimed: 1 }), fakeItem(2, { claimed: 1 })],
+      claims: [fakeClaim(5, 1, 1), fakeClaim(6, 2, 1)],
+    })
+    const remove = held()
+    server.state.remove = remove.reply
+    renderRegistry()
+    const user = userEvent.setup()
+    const buttons = await screen.findAllByRole('button', { name: 'Undo' })
+    await user.click(buttons[0])
+    let dialog = within(await screen.findByRole('dialog'))
+    await user.click(undo(dialog))
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+    await user.click(screen.getAllByRole('button', { name: 'Undo' })[1])
+    dialog = within(await screen.findByRole('dialog'))
 
     remove.release(new Response(null, { status: 204 }))
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)))
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(
+      dialog.getByRole('heading', { name: 'Undo Gift 2?' }),
+    ).toBeInTheDocument()
   })
 
   it.each([

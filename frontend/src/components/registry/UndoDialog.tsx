@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
@@ -13,6 +13,7 @@ import { isUnauthorized, refreshClaims, resetHousehold } from '@/lib/household'
 import { undoClaim, type Claim, type RegistryItem } from '@/lib/registry'
 
 import { StepTitle } from './StepTitle'
+import { useEarlierMutation } from './useEarlierMutation'
 
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
@@ -35,6 +36,7 @@ export function UndoDialog({
   const sending = useRef(false)
   const mutationKey = ['undo', item.id]
   const busy = useIsMutating({ mutationKey }) > 0
+  const earlier = useEarlierMutation(mutationKey)
   const undo = useMutation({
     mutationKey,
     mutationFn: () => undoClaim(claim.id),
@@ -62,15 +64,23 @@ export function UndoDialog({
     })
   }
 
-  const signedOut = isUnauthorized(undo.error)
-  if (signedOut || hasStatus(undo.error, 403)) {
+  // An earlier opening's undo that has now worked, or found nothing to undo, ends this one too.
+  const alreadyDone =
+    earlier?.status === 'success' || hasStatus(earlier?.error, 404)
+  useEffect(() => {
+    if (alreadyDone) onClose()
+  }, [alreadyDone, onClose])
+
+  const error = (undo.status === 'idle' ? earlier : undo)?.error ?? null
+  const signedOut = isUnauthorized(error)
+  if (signedOut || hasStatus(error, 403)) {
     return (
       <>
         <StepTitle key="refused">{`Undo ${item.name}?`}</StepTitle>
         <ErrorNote role="alert">
           {signedOut
             ? "You're no longer signed in, so nothing was undone."
-            : ((undo.error as ApiError).detail ??
+            : ((error as ApiError).detail ??
               'Something went wrong. Try again.')}
         </ErrorNote>
         <TextButton className="self-start" onClick={onClose}>
@@ -90,7 +100,7 @@ export function UndoDialog({
           {stays > 1 ? 'stay' : 'stays'} yours.
         </p>
       ) : null}
-      {undo.isError ? (
+      {error && !alreadyDone ? (
         <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

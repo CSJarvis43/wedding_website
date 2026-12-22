@@ -536,3 +536,87 @@ describe('focus after the claim dialog', () => {
     await waitFor(() => expect(heading('Registry', 1)).toHaveFocus())
   })
 })
+
+const reopenWhileSaving = async (desired: number) => {
+  const server = fakeRegistry({ items: [fakeItem(1, { desired })] })
+  const post = held()
+  server.state.post = post.reply
+  renderRegistry()
+  const first = await openClaim()
+  await first.user.click(await confirm(first.dialog))
+  await first.user.click(first.dialog.getByRole('button', { name: 'Close' }))
+  await dialogGone()
+  const again = await openClaim()
+  await again.dialog.findByRole('button', { name: 'Saving…' })
+  return { server, post, ...again }
+}
+
+const covered = (mine: number) =>
+  `This gift is covered, and ${mine} of it is yours.`
+
+describe('a dialog reopened while its claim is on the way', () => {
+  it.each([1, 3])(
+    'says thank you once it is saved, with %i wanted',
+    async (n) => {
+      const { server, post, dialog } = await reopenWhileSaving(n)
+
+      server.state.items = [fakeItem(1, { desired: n, claimed: 1 })]
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      post.release(created())
+
+      expect(
+        await dialog.findByRole('heading', { name: 'Thank you!' }),
+      ).toBeInTheDocument()
+      noClaimButton(dialog)
+      expect(screen.getByText('Yours (1)')).toBeInTheDocument()
+      expect(server.sent()).toHaveLength(1)
+    },
+  )
+
+  it('handles a refusal as its own, and claims what is left', async () => {
+    const { server, post, user, dialog } = await reopenWhileSaving(3)
+
+    post.release(answer(409, 'Only 1 left'))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Only 1 left')
+    expect(dialog.queryByText('How many?')).not.toBeInTheDocument()
+    server.state.post = null
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(server.sent().map(([, , body]) => body.quantity)).toEqual([1, 1])
+  })
+
+  it.each([
+    [500, 'nope', 'Something went wrong. Try again.'],
+    [404, 'nope', 'This gift is no longer on the registry.'],
+    [401, 'nope', ENDED],
+  ])('shows a %i the same way', async (status, detail, message) => {
+    const { post, dialog } = await reopenWhileSaving(1)
+
+    post.release(answer(status, detail))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(message)
+  })
+})
+
+describe('a gift covered by your own claim', () => {
+  it('does not say someone else got there first', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    // Saved, but the answer was lost.
+    server.state.post = () => {
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      server.state.items = [fakeItem(1, { claimed: 1 })]
+      return answer(500)
+    }
+    await user.click(await confirm(dialog))
+    await dialog.findByRole('alert')
+
+    server.state.post = () => answer(409, 'Only 0 left')
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByText(covered(1))).toBeInTheDocument()
+    expect(dialog.queryByText(/Someone else/)).not.toBeInTheDocument()
+  })
+})
