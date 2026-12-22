@@ -274,6 +274,10 @@ class ItemPatch(BaseModel):
         return note or None
 
 
+class MarkIn(BaseModel):
+    quantity: Int4
+
+
 class Order(BaseModel):
     ids: list[StrictInt] = Field(max_length=1000)
 
@@ -399,6 +403,28 @@ def remove_item(item_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
     """Soft delete: the claims stay, and the audit log records the change (D15)."""
     active_item(session, item_id).deleted_at = datetime.now(UTC)
     session.commit()
+
+
+@admin_router.post("/items/{item_id}/marks", status_code=status.HTTP_201_CREATED)
+def mark_covered(
+    item_id: int, body: MarkIn, _admin: CurrentAdmin, session: DbSession, now: Now
+) -> dict:
+    """Mark units of an item as covered: a claim with no household.
+
+    It goes through `registry.claim`, so the item's row lock stops a mark and a guest's claim
+    both taking the last unit. As for a guest's claim, the response is built before the commit.
+    """
+    try:
+        if not 1 <= item_id <= MAX_INT:  # no row has another id
+            raise registry.ItemNotFound
+        registry.claim(session, item_id, None, body.quantity)
+    except registry.ItemNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found") from None
+    except registry.NotEnoughLeft as short:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only {short.remaining} left") from None
+    result = admin_items(session, [session.get(RegistryItem, item_id)], now)[0]
+    session.commit()
+    return result
 
 
 @admin_router.put("/order", status_code=status.HTTP_204_NO_CONTENT)

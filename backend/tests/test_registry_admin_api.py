@@ -572,6 +572,93 @@ def test_remove_requires_login(client, engine):
     assert stored(engine, item_id).deleted_at is None
 
 
+# Mark covered (#82)
+
+
+def marks_url(item_id) -> str:
+    return f"{ITEMS}/{item_id}/marks"
+
+
+def claim_quantities(engine) -> list[tuple[int | None, int]]:
+    """Every claim as (household_id, quantity), oldest first. None is an admin's mark."""
+    with Session(engine) as session:
+        claims = session.exec(select(RegistryClaim).order_by(RegistryClaim.id))
+        return [(claim.household_id, claim.quantity) for claim in claims]
+
+
+def test_mark_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.post(marks_url(item_id), json={"quantity": 1}).status_code == 401
+    assert claim_quantities(engine) == []
+
+
+def test_mark_returns_the_item_with_the_new_count(signed_in, engine):
+    item_id = add_item(engine, desired=4)
+
+    response = signed_in.post(marks_url(item_id), json={"quantity": 3})
+
+    assert response.status_code == 201
+    body = response.json()
+    assert (body["id"], body["claimed"], body["desired"]) == (item_id, 3, 4)
+    assert [mark["quantity"] for mark in body["admin_marks"]] == [3]
+    assert datetime.fromisoformat(body["admin_marks"][0]["created_at"]).tzinfo is not None
+    assert claim_quantities(engine) == [(None, 3)]
+
+
+def test_mark_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.post(marks_url(item_id), json={"quantity": 1})
+
+    [row] = audit_rows(engine, "registry_claim", "insert")
+    assert (row.actor, row.household_id) == (f"admin:{admin.id}", None)
+
+
+def test_mark_of_a_missing_or_removed_item_is_404(signed_in, engine):
+    removed = add_item(engine, "Removed", deleted_at=datetime.now(UTC))
+
+    for item_id in (9999, removed, 0, 2**31):
+        response = signed_in.post(marks_url(item_id), json={"quantity": 1})
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+@pytest.mark.parametrize("quantity", [0, True, 1.5, "2"])
+def test_mark_rejects_a_bad_quantity(signed_in, engine, quantity):
+    item_id = add_item(engine)
+
+    response = signed_in.post(marks_url(item_id), json={"quantity": quantity})
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert claim_quantities(engine) == []
+
+
+def test_mark_cannot_cover_more_than_is_left(signed_in, engine):
+    item_id = add_item(engine, desired=3)
+    add_claim(engine, item_id, make_family(engine), 2)
+
+    too_many = signed_in.post(marks_url(item_id), json={"quantity": 2})
+    signed_in.post(marks_url(item_id), json={"quantity": 1})
+    none_left = signed_in.post(marks_url(item_id), json={"quantity": 1})
+
+    assert (too_many.status_code, too_many.json()) == (409, {"detail": "Only 1 left"})
+    assert (none_left.status_code, none_left.json()) == (409, {"detail": "Only 0 left"})
+    assert [quantity for _, quantity in claim_quantities(engine)] == [2, 1]
+
+
+def test_mark_answer_names_claimers_only_from_the_reveal(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 1)
+
+    set_now(JUST_BEFORE)
+    assert_hides_claimers(signed_in.post(marks_url(item_id), json={"quantity": 1}))
+
+    set_now(REVEAL_AT)
+    body = signed_in.post(marks_url(item_id), json={"quantity": 1}).json()
+    assert [claimer["display_name"] for claimer in body["claimers"]] == [FAMILY]
+
+
 # Reorder
 
 ORDER = "/api/admin/registry/order"
