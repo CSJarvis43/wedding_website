@@ -8,12 +8,13 @@ import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TextLink } from '@/components/ui/text-link'
-import { ApiError, apiGet } from '@/lib/api'
+import { ApiError, apiGet, apiPatch } from '@/lib/api'
 import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 import { BackLink } from './BackLink'
+import { HouseholdForm } from './HouseholdForm'
 
 type HouseholdDetail = {
   id: number
@@ -122,6 +123,8 @@ export function HouseholdPage() {
     !validId ||
     (household.error instanceof ApiError && household.error.status === 404)
   const data = household.data
+  // Which dialog is open.
+  const [editing, setEditing] = useState(false)
 
   return (
     <AdminLayout nav>
@@ -145,6 +148,29 @@ export function HouseholdPage() {
           >
             {data.display_name}
           </SectionHeading>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing(true)}
+            >
+              Edit household
+            </Button>
+          </div>
+          {editing && (
+            <HouseholdForm
+              title="Edit household"
+              initial={data}
+              save={({ display_name, plus_one_allowance }) =>
+                apiPatch(`/api/admin/households/${data.id}`, {
+                  display_name,
+                  plus_one_allowance,
+                })
+              }
+              onDone={() => setEditing(false)}
+              onClose={() => setEditing(false)}
+            />
+          )}
 
           <div className="mt-8 grid gap-8 md:grid-cols-[3fr_2fr] md:gap-12">
             <section aria-labelledby="guests-heading" className="min-w-0">

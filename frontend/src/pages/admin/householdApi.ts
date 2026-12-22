@@ -1,0 +1,45 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+
+import { ApiError } from '@/lib/api'
+import { useLoginRedirect } from '@/lib/useLoginRedirect'
+
+// An admin write to a household or guest. Everything that lists them is refetched before
+// `onDone`, so the page behind the dialog is already right when it closes.
+export function useHouseholdWrite<T>(
+  write: (input: T) => Promise<unknown>,
+  onDone: (result: unknown) => void,
+) {
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: write,
+    onSuccess: async (result) => {
+      await Promise.all(
+        ['households', 'household', 'removed'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: ['admin', key] }),
+        ),
+      )
+      onDone(result)
+    },
+  })
+  useLoginRedirect(mutation.error)
+  return mutation
+}
+
+// The fields a 422 named.
+export function rejectedFields(error: unknown): string[] {
+  return error instanceof ApiError && error.status === 422
+    ? error.fieldErrors.map((entry) => entry.field)
+    : []
+}
+
+// What to say about a failed write as a whole. A 422 is shown under its fields instead.
+export function writeError(error: unknown): string | null {
+  if (!error || rejectedFields(error).length > 0) return null
+  if (error instanceof ApiError && error.status === 409 && error.detail) {
+    return error.detail
+  }
+  if (error instanceof ApiError && error.status === 404) {
+    return 'This has already been removed. Reload the page.'
+  }
+  return "Couldn't save. Try again."
+}
