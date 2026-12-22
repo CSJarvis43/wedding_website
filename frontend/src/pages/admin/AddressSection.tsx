@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AddressFieldset } from '@/components/address/AddressFieldset'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
+import { Note } from '@/components/ui/note'
 import { TextButton } from '@/components/ui/text-link'
 import {
   EMPTY,
@@ -21,6 +22,7 @@ import { ApiError, apiPut } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { useFocusRequest } from './useFocusRequest'
+import { useHoldNavigation } from './useHoldNavigation'
 
 export type Address = {
   line1: string
@@ -119,6 +121,11 @@ function AddressForm({
   })
 
   useLoginRedirect(save.error)
+  const { held, leave, leaveButton } = useHoldNavigation(
+    sending,
+    save.status,
+    onSaved,
+  )
   const failure = failureMessage(save.error)
 
   useEffect(() => {
@@ -152,7 +159,7 @@ function AddressForm({
       return
     }
     sending.current = true
-    save.mutate(address, { onSuccess: onSaved })
+    save.mutate(address)
   }
 
   return (
@@ -167,6 +174,24 @@ function AddressForm({
         held={save.isPending}
       />
       {failure && <ErrorNote role="alert">{failure}</ErrorNote>}
+      {/* Always rendered, so the note is announced when it appears. */}
+      <div role="status" className="empty:-mt-5">
+        {held && (
+          <Note>
+            <p>
+              Saving the address. You&apos;ll leave this page when it&apos;s
+              done.
+            </p>
+            <TextButton
+              ref={leaveButton}
+              className="text-terracotta-deep"
+              onClick={leave}
+            >
+              Leave without waiting
+            </TextButton>
+          </Note>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Button
           type="submit"

@@ -53,6 +53,9 @@ function fakeHousehold(start = household(), put: () => unknown = saved) {
   const state = { stored: start, get: null as (() => unknown) | null }
   const fetchMock = stubFetch({
     '/api/admin/me': me,
+    '/api/admin/households': () => Response.json([]),
+    '/api/admin/households/8': () =>
+      Response.json(household({ id: 8, display_name: 'John Doe' })),
     [HOUSEHOLD]: () =>
       (state.get?.() ?? Response.json(state.stored)) as Response,
     [ADDRESS_URL]: () => put() as Response,
@@ -782,5 +785,172 @@ describe('AddressSection', () => {
         expect(gets()).toBe(1)
       },
     )
+  })
+
+  describe('leaving during a save', () => {
+    const NOTE = "Saving the address. You'll leave this page when it's done."
+    const failed = () => new Response(null, { status: 500 })
+    const unauthorized = () =>
+      Response.json({ detail: 'Not logged in' }, { status: 401 })
+
+    const backLink = () =>
+      within(screen.getByRole('main')).getByRole('link', {
+        name: 'Households',
+      })
+    const leaveButton = () =>
+      screen.getByRole('button', { name: 'Leave without waiting' })
+
+    // Opens household 7 (after `from`, if given), and sends an edit whose answer is held.
+    async function startSave(from?: string) {
+      const answer = held()
+      const server = fakeHousehold(household(), answer.reply)
+      const router = renderRoute(from ?? '/admin/households/7')
+      if (from) {
+        await screen.findByRole('button', { name: 'Replace address' })
+        await act(() => router.navigate('/admin/households/7'))
+      }
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+      await actor.click(saveButton())
+      await waitFor(() => expect(server.puts()).toHaveLength(1))
+      const answerWith = (response: Response) =>
+        act(async () => answer.release(response))
+      const path = () => router.state.location.pathname
+      return { ...server, actor, router, answerWith, path }
+    }
+
+    it('stays on a clicked link, says why, and leaves once saved', async () => {
+      const { actor, answerWith, path } = await startSave()
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+
+      await actor.click(backLink())
+
+      expect(screen.getByText(NOTE).closest('[role="status"]')).not.toBeNull()
+      expect(path()).toBe('/admin/households/7')
+      expect(fields().line2).toHaveValue('Apt 4')
+
+      await answerWith(saved())
+
+      await waitFor(() => expect(path()).toBe('/admin'))
+    })
+
+    it('stays for good when the save fails, showing why', async () => {
+      const { actor, answerWith, path } = await startSave()
+      await actor.click(backLink())
+
+      await answerWith(failed())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "Couldn't save the address. Try again.",
+      )
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+      expect(path()).toBe('/admin/households/7')
+      expect(fields().line2).toHaveValue('Apt 4')
+
+      // Nothing is out any more, so the link works.
+      await actor.click(backLink())
+
+      expect(path()).toBe('/admin')
+    })
+
+    it('keeps the focus when the button holding it goes away', async () => {
+      const { actor, answerWith } = await startSave()
+      await actor.click(backLink())
+      act(() => leaveButton().focus())
+
+      await answerWith(failed())
+
+      await screen.findByRole('alert')
+      expect(saveButton()).toHaveFocus()
+    })
+
+    it('leaves at once on "Leave without waiting"', async () => {
+      const { actor, path } = await startSave()
+      await actor.click(backLink())
+
+      await actor.click(leaveButton())
+
+      await waitFor(() => expect(path()).toBe('/admin'))
+    })
+
+    it('holds the Back button too', async () => {
+      const { router, answerWith, path } = await startSave(
+        '/admin/households/8',
+      )
+
+      await act(() => router.navigate(-1))
+
+      expect(screen.getByText(NOTE)).toBeInTheDocument()
+      expect(path()).toBe('/admin/households/7')
+
+      await answerWith(saved())
+
+      await waitFor(() => expect(path()).toBe('/admin/households/8'))
+    })
+
+    it('ignores a navigation to the same page', async () => {
+      const { router } = await startSave()
+
+      await act(() => router.navigate('/admin/households/7'))
+
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+    })
+
+    it('goes to the login page when a held save ends in a 401', async () => {
+      const { actor, answerWith, path } = await startSave()
+      await actor.click(backLink())
+
+      await answerWith(unauthorized())
+
+      await waitFor(() => expect(path()).toBe('/admin/login'))
+    })
+
+    it('never holds the way to the login page', async () => {
+      const { state, router, path } = await startSave()
+      // Held once, it would still get there, after the form had gone: so watch for the hold.
+      let wasHeld = false
+      router.subscribe(({ blockers }) => {
+        wasHeld ||= [...blockers.values()].some((b) => b.state === 'blocked')
+      })
+      // Another request finds the session gone while the save is still out.
+      state.get = unauthorized
+
+      await comeBack()
+
+      await waitFor(() => expect(path()).toBe('/admin/login'))
+      expect(wasHeld).toBe(false)
+    })
+
+    it('lets an unsaved edit go without a warning', async () => {
+      fakeHousehold()
+      const router = renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+
+      await actor.click(backLink())
+
+      expect(router.state.location.pathname).toBe('/admin')
+    })
+
+    it('asks before the tab closes, only while a save is out', async () => {
+      // False once a listener has cancelled the event, which brings up the browser's prompt.
+      const closes = () =>
+        window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      const answer = held()
+      fakeHousehold(household(), answer.reply)
+      renderRoute('/admin/households/7')
+      const actor = await openForm()
+      await actor.type(fields().line2, 'Apt 4')
+      expect(closes()).toBe(true)
+
+      await actor.click(saveButton())
+
+      await waitFor(() => expect(closes()).toBe(false))
+
+      await act(async () => answer.release(failed()))
+
+      await screen.findByRole('alert')
+      expect(closes()).toBe(true)
+    })
   })
 })

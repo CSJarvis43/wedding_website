@@ -338,6 +338,7 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 - A small lilac "Save address" button and a "Cancel" text button.
 - While the save is out, the button reads "Saving…" and is `aria-disabled` at 50% opacity. The fields are read-only (the state select ignores changes), `aria-disabled` and faded to 60%, so they keep focus. "Cancel", which can't have focus then, is disabled.
 - Focus goes to the street address on opening, to the first invalid field on a rejected submit, and back to the opening button on "Cancel" or once saved. After another failure it stays put, and an error note (`role="alert"`) says "Couldn't save the address. Try again." or "That household is no longer on the list." The page is read again behind it (not after a 422), and the form keeps the edits.
+- Leaving the page while the save is out is held: a note panel (`role="status"`) says "Saving the address. You'll leave this page when it's done.", with a "Leave without waiting" text button. It goes on once saved and stays if the save fails. Closing the tab brings up the browser's prompt.
 - "Address saved" is announced (`role="status"`). The date under the address reads "Updated [date]".
 
 ### Registry list
