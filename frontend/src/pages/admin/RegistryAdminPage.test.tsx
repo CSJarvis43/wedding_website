@@ -2322,3 +2322,27 @@ describe('a refusal when the list is not fetched again', () => {
     expect(picker()).toHaveTextContent('2 still needed')
   })
 })
+
+describe('a refusal that leaves none, after the last one', () => {
+  it('is a new element, so it is announced', async () => {
+    const before = item(3, 'Dutch oven', { desired: 1 })
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry([before], {
+      '/api/admin/registry/items/3/marks': () =>
+        new Promise<Response>((resolve) =>
+          setTimeout(() => {
+            stub.server.items = [{ ...before, claimed: 1 }]
+            resolve(Response.json({ detail: 'Only 0 left' }, { status: 409 }))
+          }, 20),
+        ),
+    })
+    await stub.user.click(await found('Mark covered: Dutch oven'))
+    const question = screen.getByText('Mark Dutch oven as covered?')
+
+    await stub.user.click(named('Mark covered'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This gift is already covered.')
+    // Screen readers can miss role="alert" added to a paragraph already there.
+    expect(alert).not.toBe(question)
+  })
+})

@@ -99,9 +99,12 @@ export function MarkStep({
           onChange={setPicked}
         />
       ) : asking === 'one' ? (
-        <p className="wrap-anywhere text-ink">Mark {item.name} as covered?</p>
+        <p key="one" className="wrap-anywhere text-ink">
+          Mark {item.name} as covered?
+        </p>
       ) : (
-        <p role={refused ? 'alert' : undefined} className="text-ink">
+        // Its own key: an alert role added to a paragraph already there can go unheard.
+        <p key="none" role={refused ? 'alert' : undefined} className="text-ink">
           This gift is already covered.
         </p>
       )}
