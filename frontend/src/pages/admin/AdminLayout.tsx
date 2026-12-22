@@ -11,7 +11,7 @@ const SECTIONS = [
   {
     to: '/admin',
     label: 'Households',
-    owns: /^\/admin(\/(households\/[^/]+|import(\/postable)?))?\/?$/,
+    owns: /^\/admin(\/(households\/[^/]+|import(\/postable)?|removed))?\/?$/,
   },
   { to: '/admin/registry', label: 'Registry', owns: /^\/admin\/registry\/?$/ },
 ]

@@ -239,6 +239,11 @@ export function HouseholdsPage() {
               Import Postable addresses
             </Link>
           </li>
+          <li>
+            <Link to="/admin/removed" className={importLink}>
+              Removed
+            </Link>
+          </li>
         </ul>
       </div>
 
