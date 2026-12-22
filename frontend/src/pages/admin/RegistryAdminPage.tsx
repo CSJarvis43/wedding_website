@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
@@ -16,6 +16,7 @@ import {
   type ItemInput,
   REGISTRY_ADMIN_KEY,
   REGISTRY_ITEMS_KEY,
+  saveOrder,
   updateItem,
 } from '@/lib/registry'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
@@ -42,6 +43,10 @@ const ROW = 'border-b border-line bg-surface px-4 py-3'
 
 function ItemRow({
   item,
+  first,
+  last,
+  moving,
+  onMove,
   onEdit,
   onRemove,
   onCancelRemove,
@@ -49,6 +54,10 @@ function ItemRow({
   removeFailed,
 }: {
   item: AdminItem
+  first: boolean
+  last: boolean
+  moving: boolean
+  onMove: (step: -1 | 1) => void
   onEdit: () => void
   onRemove: () => void
   onCancelRemove: () => void
@@ -70,7 +79,8 @@ function ItemRow({
         </span>
       </p>
       {confirming ? (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        // Keyed, so React doesn't reuse an action button as Cancel (no autoFocus then).
+        <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">
           <p className="break-words text-ink">Remove {item.name}?</p>
           <Button size="sm" disabled={removing} onClick={onRemove}>
             Confirm
@@ -89,7 +99,25 @@ function ItemRow({
           </Button>
         </div>
       ) : (
-        <div className="mt-2 flex flex-wrap gap-3">
+        <div key="actions" className="mt-2 flex flex-wrap gap-3">
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label={`Move ${item.name} up`}
+            disabled={first || moving}
+            onClick={() => onMove(-1)}
+          >
+            <ChevronUp aria-hidden="true" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label={`Move ${item.name} down`}
+            disabled={last || moving}
+            onClick={() => onMove(1)}
+          >
+            <ChevronDown aria-hidden="true" />
+          </Button>
           <Button
             variant="secondary"
             size="sm"
@@ -163,8 +191,18 @@ export function RegistryAdminPage() {
     onSuccess: refresh,
     onError: (error) => (isGone(error) ? refresh() : undefined),
   })
+  const reorder = useMutation({
+    mutationFn: saveOrder,
+    onSuccess: refresh,
+    // Most likely the list changed elsewhere, so show what's there now.
+    onError: refresh,
+  })
   useLoginRedirect(
-    registry.error ?? create.error ?? update.error ?? remove.error,
+    registry.error ??
+      create.error ??
+      update.error ??
+      remove.error ??
+      reorder.error,
   )
 
   function edit(id: number | null) {
@@ -179,6 +217,12 @@ export function RegistryAdminPage() {
   }
   const logout = useLogout()
   const items = registry.data?.items
+
+  function move(index: number, step: -1 | 1) {
+    const ids = (items ?? []).map((item) => item.id)
+    ;[ids[index], ids[index + step]] = [ids[index + step], ids[index]]
+    reorder.mutate(ids)
+  }
   // Once the refetched list drops a missing item, its form can't show the answer.
   const vanished = [
     { error: update.error, id: update.variables?.id },
@@ -217,6 +261,13 @@ export function RegistryAdminPage() {
         <ErrorMessage>That item is no longer on the registry.</ErrorMessage>
       )}
 
+      {reorder.isError && (
+        <ErrorMessage>
+          {(reorder.error instanceof ApiError && reorder.error.detail) ||
+            "Couldn't save the new order. Try again."}
+        </ErrorMessage>
+      )}
+
       <div className="mt-8">
         {registry.isPending && <p className="text-ink-muted">Loading…</p>}
         {registry.isError && (
@@ -227,7 +278,7 @@ export function RegistryAdminPage() {
         {items?.length === 0 && <p className="text-ink-muted">No items yet.</p>}
         {items && items.length > 0 && (
           <ul aria-label="Registry items" className="border-t border-line">
-            {items.map((item) =>
+            {items.map((item, index) =>
               item.id === editingId ? (
                 <li key={item.id} className={ROW}>
                   <h2 id={`edit-item-${item.id}`} className="text-2xl">
@@ -251,6 +302,10 @@ export function RegistryAdminPage() {
                 <ItemRow
                   key={item.id}
                   item={item}
+                  first={index === 0}
+                  last={index === items.length - 1}
+                  moving={reorder.isPending}
+                  onMove={(step) => move(index, step)}
                   onEdit={() => edit(item.id)}
                   onRemove={() => remove.mutate(item.id)}
                   onCancelRemove={() => remove.reset()}

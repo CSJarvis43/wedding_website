@@ -575,3 +575,109 @@ describe('removing a registry item', () => {
     )
   })
 })
+
+describe('reordering registry items', () => {
+  const THREE = [
+    item(1, 'Dutch oven'),
+    item(2, 'Bath towels'),
+    item(3, 'Cheese board'),
+  ]
+
+  // The list serves the items in the order last saved by `put`.
+  function stubOrder(put: (ids: number[]) => Response | Promise<Response>) {
+    let current = THREE
+    return stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': (init) => {
+        const { ids } = JSON.parse(init?.body as string) as { ids: number[] }
+        current = ids.map((id) => THREE.find((i) => i.id === id)!)
+        return put(ids)
+      },
+    })
+  }
+
+  const noContent = () => new Response(null, { status: 204 })
+
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  const names = async () =>
+    (await rows()).map((row) => within(row).getByRole('heading').textContent)
+
+  it('cannot move the first item up or the last one down', async () => {
+    stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    expect(await button('Move Dutch oven up')).toBeDisabled()
+    expect(await button('Move Dutch oven down')).toBeEnabled()
+    expect(await button('Move Cheese board up')).toBeEnabled()
+    expect(await button('Move Cheese board down')).toBeDisabled()
+  })
+
+  it('saves the new order and shows the refetched list', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    await waitFor(async () =>
+      expect(await names()).toEqual([
+        'Dutch oven',
+        'Cheese board',
+        'Bath towels',
+      ]),
+    )
+    expect(writes(fetchMock)).toEqual([
+      ['PUT', '/api/admin/registry/order', { ids: [1, 3, 2] }],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('moves an item down', async () => {
+    const fetchMock = stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Dutch oven down'))
+
+    await waitFor(() =>
+      expect(writes(fetchMock)).toEqual([
+        ['PUT', '/api/admin/registry/order', { ids: [2, 1, 3] }],
+      ]),
+    )
+  })
+
+  it('disables every move button while saving', async () => {
+    stubOrder(() => new Promise<Response>(() => {}))
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    for (const move of screen.getAllByRole('button', { name: /^Move / })) {
+      expect(move).toBeDisabled()
+    }
+  })
+
+  it("shows the server's message and refetches when saving fails", async () => {
+    const fetchMock = stubOrder(() =>
+      Response.json(
+        { detail: 'The order must list every item exactly once.' },
+        { status: 422 },
+      ),
+    )
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The order must list every item exactly once.',
+    )
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === '/api/admin/registry/items',
+        ),
+      ).toHaveLength(2),
+    )
+  })
+})
