@@ -1157,6 +1157,67 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     ).toBeDisabled()
   })
 
+  it("holds the row's checkboxes, and says why, until the answer", async () => {
+    // A row that offers every tick: a new name, a new address and a new email.
+    const everyTick = (household: number, row = 2) =>
+      rowPlan(row, {
+        household: { id: household, display_name: 'Jane & John Doe' },
+        display_name: {
+          postable: 'Jane and John Doe',
+          differs: true,
+          errors: [],
+        },
+        address: {
+          ...rowPlan(row).address,
+          existing: {
+            line1: '9 Old Example Rd',
+            line2: '',
+            city: 'Loveland',
+            state: 'CO',
+            zip: '80537',
+          },
+        },
+        people: [
+          person({
+            email: value({
+              proposed: 'new@example.com',
+              existing: 'old@example.com',
+            }),
+          }),
+        ],
+      })
+    const boxNames = [
+      "Use Postable's name",
+      'Use the new address',
+      'Use new email for Jane Doe',
+      'Import this row',
+    ]
+    const boxes = (row: RegExp) =>
+      boxNames.map((name) => within(panel(row)).getByRole('checkbox', { name }))
+    const resolve = deferred()
+    const { user } = await openRows(
+      [everyTick(7), everyTick(9, 3)],
+      () => resolve.promise,
+    )
+
+    await chooseAnn(user)
+
+    for (const box of boxes(/Row 2/)) expect(box).toBeDisabled()
+    for (const box of boxes(/Row 3/)) expect(box).toBeEnabled()
+    expect(householdSelect()).toBeEnabled()
+    expect(
+      within(panel(/Row 2/)).getByText('Looking up household…'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Looking up household…')).toHaveLength(1)
+
+    resolve.release(Response.json(everyTick(40)))
+
+    await waitFor(() =>
+      expect(screen.queryByText('Looking up household…')).toBeNull(),
+    )
+    for (const box of boxes(/Row 2/)) expect(box).toBeEnabled()
+  })
+
   describe('when the household is changed again before the answer', () => {
     // What resolve returns for a household, with a flag to tell the answers apart.
     const answer = (id: number, name: string) =>

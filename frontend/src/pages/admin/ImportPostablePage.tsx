@@ -260,6 +260,8 @@ function RowPanel({
   const selectId = useId()
   // State, not resolve.variables: the query library renders too late to hold the select.
   const [chosen, setChosen] = useState<number | null>(null)
+  // The result replaces the row's ticks, so they wait for it.
+  const busy = chosen !== null
   // Latest choice wins: only the newest lookup may replace the row or clear `chosen`. These
   // callbacks run for superseded lookups too, so each one is still counted as finished.
   const attempts = useRef(0)
@@ -355,84 +357,93 @@ function RowPanel({
                 )}
               </ErrorNote>
             )}
+            {busy && (
+              <p className="mt-2 text-sm text-ink-muted">
+                Looking up household…
+              </p>
+            )}
           </div>
-          {plan.household && plan.display_name.differs && (
-            <div>
-              <h3 className={labelClass}>Household name</h3>
-              <div id={nameId}>
-                <p className="text-ink-muted">
-                  On file: {plan.household.display_name}
-                </p>
-                <p>In Postable: {plan.display_name.postable}</p>
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+            {plan.household && plan.display_name.differs && (
+              <div>
+                <h3 className={labelClass}>Household name</h3>
+                <div id={nameId}>
+                  <p className="text-ink-muted">
+                    On file: {plan.household.display_name}
+                  </p>
+                  <p>In Postable: {plan.display_name.postable}</p>
+                </div>
+                {plan.display_name.errors.length > 0 ? (
+                  <Errors
+                    errors={plan.display_name.errors.map((message) => ({
+                      field: 'name',
+                      message,
+                    }))}
+                    wont="This name won't be used."
+                  />
+                ) : (
+                  <Checkbox
+                    checked={item.choice.usePostableName}
+                    aria-describedby={nameId}
+                    onCheckedChange={(usePostableName) =>
+                      setChoice({ usePostableName })
+                    }
+                  >
+                    Use Postable&apos;s name
+                  </Checkbox>
+                )}
               </div>
-              {plan.display_name.errors.length > 0 ? (
-                <Errors
-                  errors={plan.display_name.errors.map((message) => ({
-                    field: 'name',
-                    message,
-                  }))}
-                  wont="This name won't be used."
-                />
+            )}
+            <div>
+              <h3 className={labelClass}>Address</h3>
+              {addressDiffers ? (
+                <>
+                  <div id={addressId}>
+                    <p className="text-ink-muted">On file:</p>
+                    <AddressLines address={address.existing!} />
+                    <p className="mt-2 text-ink-muted">In Postable:</p>
+                    <AddressLines address={address.proposed!} />
+                  </div>
+                  <Checkbox
+                    checked={item.choice.useNewAddress}
+                    aria-describedby={addressId}
+                    onCheckedChange={(useNewAddress) =>
+                      setChoice({ useNewAddress })
+                    }
+                  >
+                    Use the new address
+                  </Checkbox>
+                </>
               ) : (
-                <Checkbox
-                  checked={item.choice.usePostableName}
-                  aria-describedby={nameId}
-                  onCheckedChange={(usePostableName) =>
-                    setChoice({ usePostableName })
-                  }
-                >
-                  Use Postable&apos;s name
-                </Checkbox>
+                <>
+                  {address.proposed ? (
+                    <AddressLines address={address.proposed} />
+                  ) : (
+                    <p className="text-ink-muted">No address in Postable</p>
+                  )}
+                  {address.same && (
+                    <p className="text-ink-muted">
+                      Same as the address on file
+                    </p>
+                  )}
+                  {address.existing && !address.same && (
+                    <div className="mt-2">
+                      <p className="text-ink-muted">On file:</p>
+                      <AddressLines address={address.existing} />
+                    </div>
+                  )}
+                </>
+              )}
+              {address.errors.length > 0 && (
+                <Errors
+                  errors={address.errors}
+                  wont="This address won't be imported."
+                />
               )}
             </div>
-          )}
-          <div>
-            <h3 className={labelClass}>Address</h3>
-            {addressDiffers ? (
-              <>
-                <div id={addressId}>
-                  <p className="text-ink-muted">On file:</p>
-                  <AddressLines address={address.existing!} />
-                  <p className="mt-2 text-ink-muted">In Postable:</p>
-                  <AddressLines address={address.proposed!} />
-                </div>
-                <Checkbox
-                  checked={item.choice.useNewAddress}
-                  aria-describedby={addressId}
-                  onCheckedChange={(useNewAddress) =>
-                    setChoice({ useNewAddress })
-                  }
-                >
-                  Use the new address
-                </Checkbox>
-              </>
-            ) : (
-              <>
-                {address.proposed ? (
-                  <AddressLines address={address.proposed} />
-                ) : (
-                  <p className="text-ink-muted">No address in Postable</p>
-                )}
-                {address.same && (
-                  <p className="text-ink-muted">Same as the address on file</p>
-                )}
-                {address.existing && !address.same && (
-                  <div className="mt-2">
-                    <p className="text-ink-muted">On file:</p>
-                    <AddressLines address={address.existing} />
-                  </div>
-                )}
-              </>
-            )}
-            {address.errors.length > 0 && (
-              <Errors
-                errors={address.errors}
-                wont="This address won't be imported."
-              />
-            )}
-          </div>
+          </fieldset>
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <h3 className={labelClass}>Guests</h3>
           {plan.people.length === 0 && (
             <p className="text-ink-muted">No guest in Postable</p>
@@ -454,10 +465,13 @@ function RowPanel({
               }
             />
           ))}
-        </div>
+        </fieldset>
       </div>
 
-      <div className="mt-4 border-t border-line pt-2">
+      <fieldset
+        disabled={busy}
+        className="mt-4 min-w-0 border-t border-line pt-2"
+      >
         <Checkbox
           checked={item.choice.apply}
           disabled={!importable}
@@ -478,7 +492,7 @@ function RowPanel({
             {reason}
           </p>
         )}
-      </div>
+      </fieldset>
     </section>
   )
 }
