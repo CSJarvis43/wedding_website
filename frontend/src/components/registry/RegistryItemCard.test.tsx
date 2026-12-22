@@ -36,26 +36,36 @@ describe('RegistryItemCard', () => {
 
   it('shows neither a count nor "Purchased" for one unwanted-yet item', () => {
     renderCard({ desired: 1, claimed: 0 })
-    expect(screen.queryByText(/claimed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/still needed/)).not.toBeInTheDocument()
     expect(screen.queryByText('Purchased')).not.toBeInTheDocument()
   })
 
-  it('shows how many of several are claimed', () => {
-    renderCard({ desired: 8, claimed: 3 })
-    expect(screen.getByText('3 of 8 claimed')).toBeInTheDocument()
+  it.each([
+    [3, '5 of 8 still needed'],
+    [0, '8 of 8 still needed'],
+  ])('with %i of 8 claimed, says %s', (claimed, words) => {
+    renderCard({ desired: 8, claimed })
+    expect(screen.getByText(words)).toBeInTheDocument()
     expect(screen.queryByText('Purchased')).not.toBeInTheDocument()
   })
 
   it('says Purchased once a single item is claimed', () => {
     renderCard({ desired: 1, claimed: 1 })
     expect(screen.getByText('Purchased')).toBeInTheDocument()
-    expect(screen.queryByText(/claimed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/still needed/)).not.toBeInTheDocument()
   })
 
   it('says Purchased once every one of several is claimed', () => {
     renderCard({ desired: 8, claimed: 8 })
     expect(screen.getByText('Purchased')).toBeInTheDocument()
-    expect(screen.queryByText(/of 8 claimed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/still needed/)).not.toBeInTheDocument()
+  })
+
+  it('says Purchased on an item with no picture, outside the placeholder', () => {
+    renderCard({ desired: 1, claimed: 1, image_url: null })
+    const placeholder = screen.getByRole('img', { name: 'No picture' })
+    // Inside role="img" the words would be hidden from screen readers.
+    expect(placeholder).not.toContainElement(screen.getByText('Purchased'))
   })
 
   it('links to the store in a new tab without leaking the opener', () => {

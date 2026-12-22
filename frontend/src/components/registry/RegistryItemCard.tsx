@@ -7,12 +7,12 @@ import { formatPrice, type RegistryItem } from '@/lib/registry'
 // One gift on the public registry. Lilac wash, per the style guide's registry card.
 export function RegistryItemCard({ item }: { item: RegistryItem }) {
   const [imageFailed, setImageFailed] = useState(false)
-  const purchased = item.claimed >= item.desired
+  const left = Math.max(0, item.desired - item.claimed)
   const showImage = item.image_url !== null && !imageFailed
 
   return (
     <Card tone="lilac" size="sm" className="gap-0 py-0">
-      <div className="aspect-[4/3] w-full">
+      <div className="relative aspect-[4/3] w-full">
         {showImage ? (
           // Decorative: the name is right beside it.
           <img
@@ -32,6 +32,12 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
             No picture
           </div>
         )}
+        {left === 0 && (
+          <p className="absolute bottom-0 left-0 inline-flex items-center gap-2 bg-sage-wash px-3 py-2 text-xs font-medium tracking-caps text-ink uppercase">
+            <Check aria-hidden="true" className="size-4" />
+            Purchased
+          </p>
+        )}
       </div>
       <div className="flex flex-1 flex-col gap-3 p-(--card-spacing)">
         <h2 className="font-display text-2xl leading-snug">{item.name}</h2>
@@ -41,16 +47,11 @@ export function RegistryItemCard({ item }: { item: RegistryItem }) {
             {formatPrice(item.price_cents)}
           </p>
         ) : null}
-        {purchased ? (
-          <p className="flex items-center gap-2 text-ink">
-            <Check aria-hidden="true" className="size-4" />
-            Purchased
-          </p>
-        ) : item.desired > 1 ? (
+        {item.desired > 1 && left > 0 && (
           <p className="text-ink-muted">
-            {item.claimed} of {item.desired} claimed
+            {left} of {item.desired} still needed
           </p>
-        ) : null}
+        )}
         {/* #81: the claim action goes here. Purchased items will need a disabled control. */}
         {/^https?:\/\//.test(item.store_url) ? (
           <a
