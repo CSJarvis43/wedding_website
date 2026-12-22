@@ -286,6 +286,7 @@ export function RegistryPage() {
               item={dialog.subject.item}
               claim={dialog.subject.claim}
               mine={dialog.subject.mine}
+              adminHidden={claims.data?.hidden_for_admin ?? false}
               onClose={closeDialog}
             />
           ) : null}

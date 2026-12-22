@@ -287,3 +287,26 @@ describe('undoing a claim', () => {
     expect(undo(dialog)).toBeInTheDocument()
   })
 })
+
+describe('an admin session that starts while the undo dialog is open', () => {
+  it('replaces the question, quantities and all, with the admin message', async () => {
+    const server = twoClaims()
+    const queryClient = renderRegistry()
+    const { dialog } = await openUndo()
+    expect(dialog.getByText(LATEST)).toBeInTheDocument()
+
+    server.state.hidden = true
+    await act(() => queryClient.refetchQueries({ queryKey: ['household'] }))
+
+    expect(
+      await dialog.findByText(
+        "You're signed in to the admin dashboard. Use Mark covered there instead.",
+      ),
+    ).toBeInTheDocument()
+    expect(dialog.queryByText(/claim of|yours/)).not.toBeInTheDocument()
+    expect(
+      dialog.queryByRole('button', { name: 'Undo' }),
+    ).not.toBeInTheDocument()
+    expect(server.sent()).toEqual([])
+  })
+})

@@ -24,11 +24,14 @@ export function UndoDialog({
   item,
   claim,
   mine,
+  adminHidden,
   onClose,
 }: {
   item: RegistryItem
   claim: Claim
   mine: number
+  // An admin session has appeared, so nothing about the claim may show.
+  adminHidden: boolean
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -73,15 +76,14 @@ export function UndoDialog({
 
   const error = (undo.status === 'idle' ? earlier : undo)?.error ?? null
   const signedOut = isUnauthorized(error)
-  if (signedOut || hasStatus(error, 403)) {
+  if (signedOut || adminHidden || hasStatus(error, 403)) {
     return (
       <>
         <StepTitle key="refused">{`Undo ${item.name}?`}</StepTitle>
         <ErrorNote role="alert">
           {signedOut
             ? "You're no longer signed in, so nothing was undone."
-            : ((error as ApiError).detail ??
-              'Something went wrong. Try again.')}
+            : "You're signed in to the admin dashboard. Use Mark covered there instead."}
         </ErrorNote>
         <TextButton className="self-start" onClick={onClose}>
           Back to the registry
