@@ -12,6 +12,21 @@ afterEach(() => {
 })
 
 describe('HouseholdsPage', () => {
+  it('links to both imports', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () => Response.json([]),
+    })
+    renderRoute('/admin')
+
+    expect(
+      await screen.findByRole('link', { name: 'Import Postable addresses' }),
+    ).toHaveAttribute('href', '/admin/import/postable')
+    expect(
+      screen.getByRole('link', { name: 'Import guest list' }),
+    ).toHaveAttribute('href', '/admin/import')
+  })
+
   it('lists each household with its guest count and address status', async () => {
     stubFetch({
       '/api/admin/me': me,

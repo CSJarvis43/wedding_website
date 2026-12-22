@@ -10,6 +10,7 @@ import { WelcomePage } from './pages/WelcomePage'
 import { HouseholdPage } from './pages/admin/HouseholdPage'
 import { HouseholdsPage } from './pages/admin/HouseholdsPage'
 import { ImportGuestsPage } from './pages/admin/ImportGuestsPage'
+import { ImportPostablePage } from './pages/admin/ImportPostablePage'
 import { LoginPage } from './pages/admin/LoginPage'
 import { RequireAdmin } from './pages/admin/RequireAdmin'
 
@@ -54,6 +55,14 @@ export const routes: RouteObject[] = [
     element: (
       <RequireAdmin>
         <ImportGuestsPage />
+      </RequireAdmin>
+    ),
+  },
+  {
+    path: '/admin/import/postable',
+    element: (
+      <RequireAdmin>
+        <ImportPostablePage />
       </RequireAdmin>
     ),
   },
