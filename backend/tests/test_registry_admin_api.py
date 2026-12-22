@@ -1,0 +1,577 @@
+"""The admin registry API: serializers, list, create, edit, remove and reorder."""
+
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlmodel import Session, select
+
+from wedding import registry
+from wedding.auth import hash_password, login_limiter
+from wedding.main import app
+from wedding.models import AdminUser, AuditLog, RegistryClaim, RegistryItem
+from wedding.registry_api import MAX_DESIRED, admin_item, get_now, public_item
+
+EMAIL = "admin@example.com"
+PASSWORD = "correct horse battery"
+ITEMS = "/api/admin/registry/items"
+
+CONTRACT_KEYS = {
+    "id",
+    "name",
+    "note",
+    "price_cents",
+    "store_url",
+    "image_url",
+    "desired",
+    "claimed",
+}
+
+
+@pytest.fixture
+def engine(migrated_database):
+    engine = create_engine(migrated_database)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def admin(engine) -> AdminUser:
+    with Session(engine) as session:
+        admin = AdminUser(email=EMAIL, password_hash=hash_password(PASSWORD))
+        session.add(admin)
+        session.commit()
+        session.refresh(admin)
+        return admin
+
+
+@pytest.fixture(autouse=True)
+def reset_state():
+    login_limiter.reset()
+    app.dependency_overrides.pop(get_now, None)
+    yield
+    login_limiter.reset()
+    app.dependency_overrides.pop(get_now, None)
+
+
+@pytest.fixture
+def client(migrated_database):
+    # https, so the client sends back the Secure session cookie.
+    with TestClient(app, base_url="https://testserver") as client:
+        yield client
+
+
+@pytest.fixture
+def signed_in(client, admin):
+    response = client.post("/api/admin/login", json={"email": EMAIL, "password": PASSWORD})
+    assert response.status_code == 204
+    return client
+
+
+def add_item(engine, name="Dutch oven", position=0, desired=4, **fields) -> int:
+    with Session(engine) as session:
+        item = RegistryItem(
+            name=name,
+            position=position,
+            quantity_desired=desired,
+            store_url=f"https://store.example.com/{name.lower().replace(' ', '-')}",
+            **fields,
+        )
+        session.add(item)
+        session.commit()
+        return item.id
+
+
+def add_claim(engine, item_id, household_id=None, quantity=1) -> None:
+    with Session(engine) as session:
+        registry.claim(session, item_id, household_id, quantity)
+        session.commit()
+
+
+def make_item() -> RegistryItem:
+    return RegistryItem(
+        id=3,
+        name="Dutch oven",
+        quantity_desired=4,
+        store_url="https://store.example.com/dutch-oven",
+    )
+
+
+# Serializers
+
+
+def test_public_item_has_the_contract_keys_and_clamps_claimed():
+    shown = public_item(make_item(), 6)
+
+    assert set(shown) == CONTRACT_KEYS
+    assert (shown["claimed"], shown["desired"]) == (4, 4)
+
+
+def test_admin_item_reports_the_real_claimed_count_and_over_claiming():
+    item = make_item()
+    item.position = 2
+
+    over = admin_item(item, 6, [])
+    exact = admin_item(item, 4, [])
+
+    assert (over["claimed"], over["over_claimed"], over["position"]) == (6, True, 2)
+    assert over["admin_marks"] == []
+    assert exact["over_claimed"] is False
+    assert "claimers" not in over
+
+
+def test_admin_item_lists_admin_marks():
+    created = datetime(2027, 1, 1, tzinfo=UTC)
+    mark = RegistryClaim(id=9, item_id=3, household_id=None, quantity=1, created_at=created)
+
+    shown = admin_item(make_item(), 1, [mark])
+
+    assert shown["admin_marks"] == [{"id": 9, "quantity": 1, "created_at": created}]
+
+
+# List
+
+
+def test_list_requires_login(client):
+    assert client.get(ITEMS).status_code == 401
+
+
+def test_list_of_an_empty_registry(signed_in):
+    body = signed_in.get(ITEMS).json()
+
+    assert body["revealed"] is False
+    assert datetime.fromisoformat(body["reveal_at"]) == datetime(2099, 1, 1, tzinfo=UTC)
+    assert body["items"] == []
+
+
+def test_list_has_active_items_in_position_then_id_order(signed_in, engine):
+    third = add_item(engine, "Third", position=2)
+    first = add_item(engine, "First", position=0)
+    second = add_item(engine, "Second", position=1)
+    with Session(engine) as session:
+        gone = RegistryItem(
+            name="Gone",
+            quantity_desired=1,
+            store_url="https://store.example.com/gone",
+            deleted_at=datetime.now(UTC),
+        )
+        session.add(gone)
+        session.commit()
+
+    items = signed_in.get(ITEMS).json()["items"]
+
+    assert [item["id"] for item in items] == [first, second, third]
+
+
+def test_list_counts_household_claims_and_admin_marks(signed_in, engine):
+    from pg_helpers import add_household
+
+    item_id = add_item(engine, desired=4)
+    with engine.begin() as conn:
+        household_id = add_household(conn)
+    add_claim(engine, item_id, household_id, 2)
+    add_claim(engine, item_id, None, 1)
+
+    [item] = signed_in.get(ITEMS).json()["items"]
+
+    assert (item["claimed"], item["desired"], item["over_claimed"]) == (3, 4, False)
+    assert [mark["quantity"] for mark in item["admin_marks"]] == [1]
+    assert "household_id" not in item["admin_marks"][0]
+
+
+def test_list_shows_the_real_count_when_an_item_is_over_claimed(signed_in, engine):
+    item_id = add_item(engine, desired=1)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "insert into registry_claim (item_id, quantity) values (%s, 3)", (item_id,)
+        )
+
+    [item] = signed_in.get(ITEMS).json()["items"]
+
+    assert (item["claimed"], item["over_claimed"]) == (3, True)
+
+
+def test_list_has_no_claimers_even_after_the_reveal(signed_in, engine):
+    add_item(engine)
+    app.dependency_overrides[get_now] = lambda: datetime(2100, 1, 1, tzinfo=UTC)
+
+    body = signed_in.get(ITEMS).json()
+
+    assert body["revealed"] is True
+    assert "claimers" not in body["items"][0]
+
+
+# Create
+
+VALID = {"name": "Dutch oven", "store_url": "https://store.example.com/dutch-oven", "desired": 4}
+
+
+def stored_items(engine) -> list[RegistryItem]:
+    with Session(engine) as session:
+        return list(session.exec(select(RegistryItem).order_by(RegistryItem.id)))
+
+
+def audit_rows(engine, table, action=None) -> list[AuditLog]:
+    with Session(engine) as session:
+        query = select(AuditLog).where(AuditLog.table_name == table).order_by(AuditLog.id)
+        if action:
+            query = query.where(AuditLog.action == action)
+        return list(session.exec(query))
+
+
+def test_create_requires_login(client, engine):
+    assert client.post(ITEMS, json=VALID).status_code == 401
+    assert stored_items(engine) == []
+
+
+def test_create_returns_the_new_item(signed_in):
+    response = signed_in.post(ITEMS, json=VALID)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["name"] == "Dutch oven"
+    assert (body["desired"], body["claimed"], body["over_claimed"], body["position"]) == (
+        4,
+        0,
+        False,
+        0,
+    )
+    assert body["admin_marks"] == []
+    assert [item["id"] for item in signed_in.get(ITEMS).json()["items"]] == [body["id"]]
+
+
+def test_each_new_item_goes_after_the_last(signed_in, engine):
+    first = signed_in.post(ITEMS, json=VALID).json()
+    second = signed_in.post(ITEMS, json=VALID).json()
+    assert (first["position"], second["position"]) == (0, 1)
+
+    with Session(engine) as session:
+        session.get(RegistryItem, second["id"]).deleted_at = datetime.now(UTC)
+        session.commit()
+    third = signed_in.post(ITEMS, json=VALID).json()
+
+    assert third["position"] == 1
+
+
+def test_create_strips_the_name_and_turns_a_blank_note_into_null(signed_in, engine):
+    signed_in.post(ITEMS, json=VALID | {"name": "  Dutch oven ", "note": "  "})
+
+    [item] = stored_items(engine)
+    assert (item.name, item.note) == ("Dutch oven", None)
+
+
+def test_create_keeps_the_optional_fields(signed_in, engine):
+    body = VALID | {
+        "note": "Any colour",
+        "price_cents": 35000,
+        "image_url": "https://img.example.com/oven.jpg",
+    }
+    signed_in.post(ITEMS, json=body)
+
+    [item] = stored_items(engine)
+    assert (item.note, item.price_cents, item.image_url) == (
+        "Any colour",
+        35000,
+        "https://img.example.com/oven.jpg",
+    )
+
+
+def test_create_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    signed_in.post(ITEMS, json=VALID)
+
+    [row] = audit_rows(engine, "registry_item", "insert")
+    assert row.actor == f"admin:{admin.id}"
+
+
+BAD_ITEMS = [
+    {"name": ""},
+    {"name": "   "},
+    {"name": "x" * 201},
+    {"name": "bad\x00name"},
+    {"note": "x" * 1001},
+    {"note": "bad\x00note"},
+    {"store_url": "ftp://x"},
+    {"store_url": "javascript:alert(1)"},
+    {"store_url": "https://store.example.com/" + "x" * 2000},
+    {"store_url": "https://store.example.com/\x00"},
+    {"store_url": None},
+    {"image_url": "javascript:alert(1)"},
+    {"image_url": "https://img.example.com/\x00"},
+    {"desired": 0},
+    {"desired": -1},
+    {"desired": MAX_DESIRED + 1},
+    {"desired": 1.5},
+    {"desired": True},
+    {"desired": "2"},
+    {"price_cents": -1},
+    {"price_cents": 2**31},
+    {"price_cents": "350"},
+    {"store_url": "https://store.example.com/a b"},
+    {"store_url": "https://"},
+    {"image_url": "https://img.example.com/" + "x" * 2000},
+]
+
+
+@pytest.mark.parametrize("change", BAD_ITEMS, ids=lambda change: str(change)[:40])
+def test_create_rejects_bad_values_without_echoing_them(signed_in, engine, change):
+    response = signed_in.post(ITEMS, json=VALID | change)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert stored_items(engine) == []
+
+
+def test_create_needs_a_store_url(signed_in):
+    body = {key: value for key, value in VALID.items() if key != "store_url"}
+
+    assert signed_in.post(ITEMS, json=body).status_code == 422
+
+
+# Edit
+
+
+def item_url(item_id) -> str:
+    return f"{ITEMS}/{item_id}"
+
+
+def stored(engine, item_id) -> RegistryItem:
+    with Session(engine) as session:
+        return session.get(RegistryItem, item_id)
+
+
+def test_edit_changes_only_the_fields_sent(signed_in, engine):
+    item_id = add_item(engine, note="Any colour", price_cents=100)
+
+    response = signed_in.patch(item_url(item_id), json={"name": "  Big oven "})
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Big oven"
+    item = stored(engine, item_id)
+    assert (item.name, item.note, item.price_cents, item.quantity_desired) == (
+        "Big oven",
+        "Any colour",
+        100,
+        4,
+    )
+
+
+def test_edit_changes_several_fields_at_once(signed_in, engine):
+    item_id = add_item(engine)
+
+    body = signed_in.patch(item_url(item_id), json={"price_cents": 1200, "desired": 2}).json()
+
+    assert (body["price_cents"], body["desired"]) == (1200, 2)
+
+
+def test_edit_can_clear_the_note_price_and_image(signed_in, engine):
+    item_id = add_item(
+        engine, note="Any colour", price_cents=100, image_url="https://img.example.com/a.jpg"
+    )
+
+    response = signed_in.patch(
+        item_url(item_id), json={"note": None, "price_cents": None, "image_url": None}
+    )
+
+    assert response.status_code == 200
+    item = stored(engine, item_id)
+    assert (item.note, item.price_cents, item.image_url) == (None, None, None)
+
+
+def test_an_empty_edit_changes_nothing(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    assert signed_in.patch(item_url(item_id), json={}).status_code == 200
+
+    assert stored(engine, item_id).name == "Dutch oven"
+    assert audit_rows(engine, "registry_item", "update") == []
+
+
+def test_lowering_desired_below_claimed_keeps_the_claims(signed_in, engine):
+    item_id = add_item(engine, desired=4)
+    add_claim(engine, item_id, None, 3)
+
+    body = signed_in.patch(item_url(item_id), json={"desired": 2}).json()
+
+    assert (body["claimed"], body["over_claimed"]) == (3, True)
+    with Session(engine) as session:
+        assert session.exec(select(RegistryClaim)).all()[0].quantity == 3
+
+
+def test_edit_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.patch(item_url(item_id), json={"name": "Big oven"})
+
+    [row] = audit_rows(engine, "registry_item", "update")
+    assert row.actor == f"admin:{admin.id}"
+
+
+def test_edit_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.patch(item_url(item_id), json={"name": "x"}).status_code == 401
+    assert stored(engine, item_id).name == "Dutch oven"
+
+
+@pytest.mark.parametrize("field", ["name", "store_url", "desired"])
+def test_edit_cannot_clear_a_required_field(signed_in, engine, field):
+    item_id = add_item(engine)
+
+    assert signed_in.patch(item_url(item_id), json={field: None}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": "   "},
+        {"note": "x" * 1001},
+        {"store_url": "ftp://x"},
+        {"image_url": "javascript:alert(1)"},
+        {"desired": 0},
+        {"desired": MAX_DESIRED + 1},
+        {"price_cents": -1},
+        {"price_cents": 2**31},
+        {"name": "bad\x00name"},
+        {"store_url": "https://store.example.com/\x00"},
+        {"image_url": "https://img.example.com/" + "x" * 2000},
+        {"desired": True},
+    ],
+    ids=lambda change: str(change)[:40],
+)
+def test_edit_rejects_bad_values(signed_in, engine, change):
+    item_id = add_item(engine)
+
+    response = signed_in.patch(item_url(item_id), json=change)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert stored(engine, item_id).name == "Dutch oven"
+
+
+def test_edit_of_a_missing_or_removed_item_is_404(signed_in, engine):
+    removed = add_item(engine, "Removed")
+    with Session(engine) as session:
+        session.get(RegistryItem, removed).deleted_at = datetime.now(UTC)
+        session.commit()
+
+    for item_id in (9999, removed, 2**31, 0):
+        response = signed_in.patch(item_url(item_id), json={"name": "x"})
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+# Remove
+
+
+def test_remove_hides_the_item_but_keeps_the_row_and_its_claims(signed_in, engine):
+    item_id = add_item(engine)
+    keep = add_item(engine, "Stand mixer", position=1)
+    add_claim(engine, item_id, None, 2)
+
+    response = signed_in.delete(item_url(item_id))
+
+    assert response.status_code == 204
+    assert [item["id"] for item in signed_in.get(ITEMS).json()["items"]] == [keep]
+    assert stored(engine, item_id).deleted_at is not None
+    with Session(engine) as session:
+        assert [c.quantity for c in session.exec(select(RegistryClaim))] == [2]
+
+
+def test_removed_items_cannot_be_claimed(signed_in, engine):
+    item_id = add_item(engine)
+    signed_in.delete(item_url(item_id))
+
+    with Session(engine) as session, pytest.raises(registry.ItemNotFound):
+        registry.claim(session, item_id, None, 1)
+
+
+def test_remove_is_audited_as_an_update_by_the_admin(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.delete(item_url(item_id))
+
+    [row] = audit_rows(engine, "registry_item", "update")
+    assert row.actor == f"admin:{admin.id}"
+    assert "deleted_at" in row.changes
+
+
+def test_removing_twice_or_a_missing_item_is_404(signed_in, engine):
+    item_id = add_item(engine)
+    assert signed_in.delete(item_url(item_id)).status_code == 204
+
+    for target in (item_id, 9999, 2**31):
+        response = signed_in.delete(item_url(target))
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+def test_remove_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.delete(item_url(item_id)).status_code == 401
+    assert stored(engine, item_id).deleted_at is None
+
+
+# Reorder
+
+ORDER = "/api/admin/registry/order"
+
+
+def listed_ids(client) -> list[int]:
+    return [item["id"] for item in client.get(ITEMS).json()["items"]]
+
+
+def test_reorder_sets_the_order(signed_in, engine, admin):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+    c = add_item(engine, "C", position=2)
+
+    response = signed_in.put(ORDER, json={"ids": [c, a, b]})
+
+    assert response.status_code == 204
+    assert listed_ids(signed_in) == [c, a, b]
+    assert {row.actor for row in audit_rows(engine, "registry_item", "update")} == {
+        f"admin:{admin.id}"
+    }
+
+
+def test_reorder_of_no_items_is_fine(signed_in):
+    assert signed_in.put(ORDER, json={"ids": []}).status_code == 204
+
+
+def test_reorder_requires_login(client, engine):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+
+    assert client.put(ORDER, json={"ids": [b, a]}).status_code == 401
+
+
+def test_reorder_must_list_every_active_item_once(signed_in, engine):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+    gone = add_item(engine, "Gone", position=2)
+    with Session(engine) as session:
+        session.get(RegistryItem, gone).deleted_at = datetime.now(UTC)
+        session.commit()
+
+    for ids in ([b], [b, a, 99999], [b, a, a], [b, a, gone], []):
+        response = signed_in.put(ORDER, json={"ids": ids})
+        assert response.status_code == 422, ids
+        assert response.json() == {"detail": "The order must list every item exactly once."}
+
+    assert listed_ids(signed_in) == [a, b]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"ids": ["3"]}, {"ids": [1.5]}, {"ids": "1,2"}, {}, {"ids": list(range(1, 1002))}],
+    ids=["string-id", "float-id", "not-a-list", "missing", "too-long"],
+)
+def test_reorder_rejects_a_malformed_body(signed_in, engine, body):
+    a = add_item(engine, "A", position=0)
+    b = add_item(engine, "B", position=1)
+
+    response = signed_in.put(ORDER, json=body)
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert listed_ids(signed_in) == [a, b]
