@@ -1,9 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError, apiPost } from '@/lib/api'
@@ -64,14 +64,9 @@ export function LoginPage() {
             />
           </div>
           {login.isError && (
-            <p
-              id="login-error"
-              role="alert"
-              className="flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-            >
-              <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+            <ErrorNote id="login-error" role="alert">
               {errorMessage(login.error)}
-            </p>
+            </ErrorNote>
           )}
           <Button type="submit" disabled={login.isPending}>
             {login.isPending ? 'Logging in…' : 'Log in'}

@@ -56,12 +56,13 @@ describe('AddressPage', () => {
     stubFetch({ [ME]: () => me() })
     renderRoute('/address')
 
-    expect(await screen.findByText('Hi, The Doe Family')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', {
-        level: 1,
-        name: 'Where should we send your invitation?',
-      }),
+      await screen.findByText(
+        'Hi, The Doe Family. Where should we send your invitation?',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Your address' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('group', { name: 'Mailing address' }),
@@ -105,13 +106,13 @@ describe('AddressPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows the "We have your address" note only when one is on file', async () => {
+  it('shows the address-on-file note only when one is on file', async () => {
     stubFetch({ [ME]: () => me(true) })
     renderRoute('/address')
 
     expect(
       await screen.findByText(
-        'We have your address. Send it again to update it.',
+        'We already have an address for you. Send a new one only if it has changed.',
       ),
     ).toBeInTheDocument()
   })
@@ -121,7 +122,9 @@ describe('AddressPage', () => {
     renderRoute('/address')
 
     await screen.findByLabelText('Street address')
-    expect(screen.queryByText(/We have your address/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/already have an address/),
+    ).not.toBeInTheDocument()
     expect(screen.getByLabelText('Street address')).toHaveValue('')
   })
 
@@ -361,7 +364,7 @@ describe('AddressPage', () => {
     expect(screen.getByLabelText('City')).toHaveValue('')
     expect(
       await screen.findByText(
-        'We have your address. Send it again to update it.',
+        'We already have an address for you. Send a new one only if it has changed.',
       ),
     ).toBeInTheDocument()
   })

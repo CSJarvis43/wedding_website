@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
-import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
+import { TextLink } from '@/components/ui/text-link'
 import { ApiError, apiGet } from '@/lib/api'
 
 type HouseholdMe = { display_name: string }
@@ -29,13 +29,9 @@ export function WelcomePage() {
   if (me.isError) {
     return (
       <div className="flex flex-col items-start gap-6">
-        <p
-          role="alert"
-          className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-        >
-          <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
+        <ErrorNote role="alert">
           Couldn&apos;t load your invitation. Try again.
-        </p>
+        </ErrorNote>
         <Button onClick={() => void me.refetch()}>Try again</Button>
       </div>
     )
@@ -45,12 +41,7 @@ export function WelcomePage() {
     <div className="flex flex-col gap-6">
       <SectionHeading level={1}>Welcome, {me.data.display_name}</SectionHeading>
       <p>
-        <Link
-          to="/address"
-          className="inline-flex min-h-11 items-center text-terracotta underline underline-offset-4 hover:text-terracotta-deep"
-        >
-          Send us your address
-        </Link>
+        <TextLink to="/address">Send us your address</TextLink>
       </p>
     </div>
   )

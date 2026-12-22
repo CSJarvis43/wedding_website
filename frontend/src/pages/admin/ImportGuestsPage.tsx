@@ -1,16 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TextLink, textLinkClass } from '@/components/ui/text-link'
 import { apiPost, apiUpload } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { BackLink } from './BackLink'
 import {
   cell,
   errorMessage,
@@ -18,7 +18,6 @@ import {
   isUnauthorized,
   plural,
   rowClass,
-  textLink,
 } from './importHelpers'
 import { Alert } from './importParts'
 
@@ -236,7 +235,7 @@ function Preview({
 
       <div className="mt-10">
         <Button
-          className="h-11 min-h-11"
+          className="h-auto min-h-11 py-2 whitespace-normal"
           disabled={nothingToAdd || confirming}
           onClick={onConfirm}
         >
@@ -268,21 +267,11 @@ export function ImportGuestsPage() {
   useLoginRedirect(preview.error ?? confirm.error)
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Link
-          to="/admin"
-          className="inline-flex min-h-11 items-center gap-2 text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          Households
-        </Link>
-      }
-    >
+    <AdminLayout nav>
+      <BackLink />
       <SectionHeading
         level={1}
-        className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
+        className="mt-2 [&_h1]:text-[34px] md:[&_h1]:text-5xl"
       >
         Import guest list
       </SectionHeading>
@@ -291,11 +280,11 @@ export function ImportGuestsPage() {
         Fill in a template with one row per guest. Guests with the same
         household name become one household. Uploading the same file again only
         adds what&apos;s new. Download the{' '}
-        <a href={`${TEMPLATE_BASE}.csv`} download className={textLink}>
+        <a href={`${TEMPLATE_BASE}.csv`} download className={textLinkClass}>
           CSV template
         </a>{' '}
         or the{' '}
-        <a href={`${TEMPLATE_BASE}.xlsx`} download className={textLink}>
+        <a href={`${TEMPLATE_BASE}.xlsx`} download className={textLinkClass}>
           Excel template
         </a>
         .
@@ -352,9 +341,7 @@ export function ImportGuestsPage() {
             and {plural(confirm.data.guests_created, 'guest', 'guests')}.
           </p>
           <p className="mt-2">
-            <Link to="/admin" className={textLink}>
-              Back to households
-            </Link>
+            <TextLink to="/admin">Back to households</TextLink>
           </p>
         </div>
       )}

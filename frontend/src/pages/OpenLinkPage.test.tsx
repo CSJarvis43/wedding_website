@@ -72,7 +72,7 @@ describe('OpenLinkPage', () => {
     expect(router.state.historyAction).toBe('REPLACE')
     expect(
       await screen.findByRole('heading', {
-        name: 'Where should we send your invitation?',
+        name: 'Your address',
       }),
     ).toBeInTheDocument()
   })

@@ -22,6 +22,17 @@ describe('RequireAdmin', () => {
     expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument()
   })
 
+  it('says so, with an icon, when the server cannot be reached', async () => {
+    stubFetch({
+      '/api/admin/me': () => Response.json({ detail: 'x' }, { status: 500 }),
+    })
+    renderRoute('/admin')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't reach the server. Try again.")
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('shows the admin page to a logged-in admin', async () => {
     stubFetch({
       '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),

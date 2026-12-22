@@ -207,21 +207,16 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 - A text button (Cancel, Undo, Edit) looks like a text link. Underline offset is 4px; disabled is 50% opacity.
 - `<a>` navigates, `<button>` acts. The shared components are `TextLink` and `TextButton`.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared components; links in a hovered household row stay terracotta; the gift card's store link is lilac-deep; the "Page not found" and "Back to households" links are under 44px).
-
 ### Error note
 - Text in `--color-ink`, a 2px `--color-fig` left marker with 12px of padding, and a lucide `CircleAlert` icon. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
 - A field's error sits under the field and is linked with `aria-describedby`. An error that appears after an action or a failed load has `role="alert"`.
 - The shared component is `ErrorNote`.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page).
 Known gap, not planned: the address page's load error has no `role="alert"`.
 
 ### Note panel
 - `--color-sage-wash` fill, ink text, 16px by 12px padding, an optional leading icon. Links in it are terracotta-deep.
 - For something worth knowing that isn't an error. At most one per page. The shared component is `Note`.
-
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Dialog
 - For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
@@ -251,7 +246,6 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 - A tag sits at the picture's bottom left, 12px tracked capitals in ink with a check icon: "Yours (N)" on lilac when the household has claimed it (always with the count), otherwise "Purchased" on sage-wash once all are claimed.
 - Actions, along the bottom: a small lilac button, "I'll get this" or "Get another", only while some are left; an "Undo" text button on your own claim; "View at store", a terracotta text link that opens a new tab.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the card is a lilac wash, pictures are cropped with `object-cover` and square ones stretch the box, it says "N of M claimed", "Purchased" is a line in the text, the price is Bodoni and the store link lilac-deep).
 Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (the claim and undo actions and the "Yours (N)" tag).
 
 ### Quantity picker and claim steps
@@ -277,8 +271,6 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 - When an address is on file, a note panel says so and asks for a new one only if it changed. It never shows the address.
 - City, state and ZIP share one row from 640px. Below that, city has its own row and state and ZIP share one.
 - The fieldset keeps its `<legend>`, visually hidden.
-
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the question is the title, the note is plain text, city has its own row at every width, state and ZIP stack on phones, and the legend is visible).
 
 ### Photo collage
 - Each desktop guest page has a collage of the couple's photos in both side panes (`PhotoCollage`): full-width tiles alternating with pairs of stacked columns of matched height, so there are no gaps. 12px gaps, square tiles.
@@ -315,38 +307,26 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 - Title and its marigold rule on the left, the page's actions on the right as small buttons, wrapping under the title when narrow.
 - On the households list the actions are the two imports, as secondary buttons.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
-
 ### Summary strip
 - Counts between two 1px `--color-line` hairlines, under the title: households, guests, and households waiting for an address.
 - The number is Jost 500 ink, its label ink-muted. Counts cover the whole list, whatever the search or filter shows.
-
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Search and filter
 - A 44px search field labelled "Find a household", and joined radio segments "All", "Waiting", "On file" (44px, 12px, legend "Address").
 - Search ignores case and combines with the filter. No matches shows "No households match." in the table.
 - The search text stays in the browser and out of the URL, since it can hold names.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
-
 ### Status
 - Always an icon and text. "Waiting" (clock icon, ink, Jost 500) stands out; "On file" (check icon, ink-muted) recedes.
-
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Tables
 - Below 480px the Guests column is hidden and the count ("2 guests", ink-muted) sits under the household name.
 - Row links turn terracotta-deep when the row is hovered (`group/row` on the row, `group-hover/row:text-terracotta-deep` on the link).
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
-
 ### Household page and back link
 - Back link: a text link with an arrow and the page's name ("Households"), above the title. The household page and both import pages use the same one.
 - From 768px, two columns at 3:2: guests on the left, address and personal link on the right. One column below.
 - The "Guests", "Address" and "Personal link" headings are Bodoni Moda 24px at all widths.
-
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
 
 ### Registry list
 - White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, CircleAlert } from 'lucide-react'
+import { ChevronDownIcon } from 'lucide-react'
 import {
   type FormEvent,
   type ReactNode,
@@ -10,8 +10,10 @@ import {
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Note } from '@/components/ui/note'
 import { ApiError, apiPut } from '@/lib/api'
 import {
   ADDRESS_FIELDS,
@@ -57,18 +59,6 @@ function focusFirstInvalid(errors: AddressErrors) {
   if (first) document.getElementById(INPUT_ID[first])?.focus()
 }
 
-function ErrorMessage({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <p
-      id={id}
-      className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
-
 function Field({
   field,
   label,
@@ -83,12 +73,10 @@ function Field({
   className?: string
 }) {
   return (
-    <div className={`flex flex-col gap-2 ${className ?? ''}`}>
+    <div className={`flex min-w-0 flex-col gap-2 ${className ?? ''}`}>
       <Label htmlFor={INPUT_ID[field]}>{label}</Label>
       {children}
-      {error && (
-        <ErrorMessage id={`${INPUT_ID[field]}-error`}>{error}</ErrorMessage>
-      )}
+      {error && <ErrorNote id={`${INPUT_ID[field]}-error`}>{error}</ErrorNote>}
     </div>
   )
 }
@@ -257,7 +245,7 @@ export function AddressPage() {
   if (me.isError) {
     return (
       <div className="flex flex-col items-start gap-6">
-        <ErrorMessage>Couldn&apos;t load this page. Try again.</ErrorMessage>
+        <ErrorNote>Couldn&apos;t load this page. Try again.</ErrorNote>
         <Button onClick={() => void me.refetch()}>Try again</Button>
       </div>
     )
@@ -268,19 +256,18 @@ export function AddressPage() {
 
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
-      <p className="text-ink-muted">Hi, {me.data.display_name}</p>
-      <SectionHeading level={1}>
-        Where should we send your invitation?
-      </SectionHeading>
+      <SectionHeading level={1}>Your address</SectionHeading>
+      <p>Hi, {me.data.display_name}. Where should we send your invitation?</p>
       {me.data.has_address && (
-        <p>We have your address. Send it again to update it.</p>
+        <Note>
+          We already have an address for you. Send a new one only if it has
+          changed.
+        </Note>
       )}
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
         <fieldset className="flex flex-col gap-5">
-          <legend className="mb-3 text-xs font-medium tracking-caps text-sage-deep uppercase">
-            Mailing address
-          </legend>
+          <legend className="sr-only">Mailing address</legend>
           <Field field="line1" label="Street address" error={errors.line1}>
             <Input
               id={INPUT_ID.line1}
@@ -308,19 +295,26 @@ export function AddressPage() {
               aria-describedby={describedBy('line2')}
             />
           </Field>
-          <Field field="city" label="City" error={errors.city}>
-            <Input
-              id={INPUT_ID.city}
-              name="city"
-              autoComplete="address-level2"
-              required
-              value={values.city}
-              onChange={(e) => change('city', e.target.value)}
-              aria-invalid={errors.city ? true : undefined}
-              aria-describedby={describedBy('city')}
-            />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
+          {/* City has its own row on phones; all three share one from 640px. `items-start`
+              keeps an error under one field from stretching its neighbours. */}
+          <div className="grid grid-cols-2 items-start gap-5 sm:grid-cols-3">
+            <Field
+              field="city"
+              label="City"
+              error={errors.city}
+              className="col-span-2 sm:col-span-1"
+            >
+              <Input
+                id={INPUT_ID.city}
+                name="city"
+                autoComplete="address-level2"
+                required
+                value={values.city}
+                onChange={(e) => change('city', e.target.value)}
+                aria-invalid={errors.city ? true : undefined}
+                aria-describedby={describedBy('city')}
+              />
+            </Field>
             <Field field="state" label="State" error={errors.state}>
               <StateSelect
                 value={values.state}
@@ -346,13 +340,7 @@ export function AddressPage() {
         </fieldset>
 
         {general && (
-          <p
-            role="alert"
-            className="flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-          >
-            <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-            Something went wrong. Try again.
-          </p>
+          <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
         )}
         <div>
           <Button type="submit" disabled={save.isPending}>

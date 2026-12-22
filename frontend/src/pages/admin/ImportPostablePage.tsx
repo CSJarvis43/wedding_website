@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, CircleAlert } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TextLink } from '@/components/ui/text-link'
 import { apiGet, apiPost, apiUpload } from '@/lib/api'
 import {
   duplicateHouseholds,
@@ -31,7 +32,8 @@ import {
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
-import { errorMessage, isUnauthorized, plural, textLink } from './importHelpers'
+import { BackLink } from './BackLink'
+import { errorMessage, isUnauthorized, plural } from './importHelpers'
 import { Alert } from './importParts'
 
 type HouseholdSummary = {
@@ -65,19 +67,16 @@ const labelClass = 'text-xs font-medium tracking-caps text-sage-deep uppercase'
 
 function Errors({ errors, wont }: { errors: FieldError[]; wont: string }) {
   return (
-    <div className="mt-1 flex items-start gap-2 border-l-2 border-fig pl-3 text-ink">
-      <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      <div>
-        <ul>
-          {errors.map((error, i) => (
-            <li key={i}>
-              {FIELD_LABELS[error.field] ?? 'Value'} {error.message}
-            </li>
-          ))}
-        </ul>
-        <p>{wont}</p>
-      </div>
-    </div>
+    <ErrorNote className="mt-1">
+      <ul>
+        {errors.map((error, i) => (
+          <li key={i}>
+            {FIELD_LABELS[error.field] ?? 'Value'} {error.message}
+          </li>
+        ))}
+      </ul>
+      <p>{wont}</p>
+    </ErrorNote>
   )
 }
 
@@ -115,7 +114,7 @@ function ContactValue({
     view.existing !== null &&
     !view.same
   return (
-    <div>
+    <div className="min-w-0">
       <dt className={labelClass}>{label}</dt>
       <dd className="break-words">
         {view.errors.length > 0 ? (
@@ -309,15 +308,17 @@ function RowPanel({
         </p>
       )}
       {flags.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-1 border-l-2 border-fig pl-3 text-ink">
-          {flags.map((flag) => (
-            <li key={flag}>{flag}</li>
-          ))}
-        </ul>
+        <ErrorNote className="mt-3">
+          <ul className="flex flex-col gap-1">
+            {flags.map((flag) => (
+              <li key={flag}>{flag}</li>
+            ))}
+          </ul>
+        </ErrorNote>
       )}
 
       <div className="mt-4 grid gap-6 border-t border-line pt-4 md:grid-cols-2">
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <div>
             <Label htmlFor={selectId}>Household</Label>
             <HouseholdSelect
@@ -328,19 +329,12 @@ function RowPanel({
               onChoose={(id) => resolve.mutate(id)}
             />
             {resolve.isError && !isUnauthorized(resolve.error) && (
-              <p
-                role="alert"
-                className="mt-2 flex items-start gap-2 border-l-2 border-fig pl-3 text-ink"
-              >
-                <CircleAlert
-                  aria-hidden="true"
-                  className="mt-1 size-4 shrink-0"
-                />
+              <ErrorNote role="alert" className="mt-2">
                 {errorMessage(
                   resolve.error,
                   "Couldn't change the household. Try again.",
                 )}
-              </p>
+              </ErrorNote>
             )}
           </div>
           {plan.household && plan.display_name.differs && (
@@ -419,7 +413,7 @@ function RowPanel({
             )}
           </div>
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <h3 className={labelClass}>Guests</h3>
           {plan.people.length === 0 && (
             <p className="text-ink-muted">No guest in Postable</p>
@@ -546,21 +540,11 @@ export function ImportPostablePage() {
           : null
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Link
-          to="/admin"
-          className="inline-flex min-h-11 items-center gap-2 text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          Households
-        </Link>
-      }
-    >
+    <AdminLayout nav>
+      <BackLink />
       <SectionHeading
         level={1}
-        className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
+        className="mt-2 [&_h1]:text-[34px] md:[&_h1]:text-5xl"
       >
         Import Postable addresses
       </SectionHeading>
@@ -622,9 +606,7 @@ export function ImportPostablePage() {
         <div className="mt-10 border-y border-line py-4" role="status">
           <p className="text-ink">{resultText(confirm.data)}</p>
           <p className="mt-2">
-            <Link to="/admin" className={textLink}>
-              Back to households
-            </Link>
+            <TextLink to="/admin">Back to households</TextLink>
           </p>
         </div>
       )}
