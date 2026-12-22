@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
 from wedding.auth import SESSION_COOKIE, create_session
+from wedding.lookup import match_households
 from wedding.main import app
 from wedding.models import AdminUser, AuditLog, Guest, Household
 
@@ -189,3 +190,117 @@ def test_a_removed_households_name_can_be_used_again(client, engine):
     add_household(engine, deleted_at="2027-01-01T00:00:00+00:00")
 
     assert add(client).status_code == 201
+
+
+# Add and edit guests
+
+
+def guest_body(first="Jane", last="Doe", **fields):
+    return {"first_name": first, "last_name": last, "nickname": None, "email": None,
+            "phone": None, **fields}  # fmt: skip
+
+
+def guests(engine, household_id) -> list[Guest]:
+    with Session(engine) as session:
+        statement = select(Guest).where(Guest.household_id == household_id).order_by(Guest.id)
+        return list(session.exec(statement))
+
+
+def add_guest(client, household_id, **fields):
+    return client.post(f"/api/admin/households/{household_id}/guests", json=guest_body(**fields))
+
+
+def edit_guest(client, household_id, guest_id, **fields):
+    url = f"/api/admin/households/{household_id}/guests/{guest_id}"
+    return client.patch(url, json=guest_body(**fields))
+
+
+def test_guest_writes_require_an_admin(anonymous, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    assert add_guest(anonymous, household_id, first="John").status_code == 401
+    assert edit_guest(anonymous, household_id, guest_id, first="John").status_code == 401
+    assert [g.first_name for g in guests(engine, household_id)] == ["Jane"]
+
+
+def test_an_admin_adds_a_guest(client, engine, admin_id):
+    household_id = add_household(engine)
+
+    response = add_guest(
+        client, household_id, first=" John ", nickname=" Jack ",
+        email=" Guest@Example.com ", phone="(202) 555-0100",
+    )  # fmt: skip
+
+    assert response.status_code == 201
+    saved = guests(engine, household_id)[-1]
+    assert saved.id == response.json()["id"]
+    assert (saved.first_name, saved.last_name, saved.nickname) == ("John", "Doe", "Jack")
+    assert (saved.email, saved.phone) == ("guest@example.com", "+12025550100")
+    assert saved.added_by_household is False
+    assert audit_actors(engine, "guest", "insert")[-1] == f"admin:{admin_id}"
+
+
+def test_an_admin_edits_a_guest_and_clears_their_contacts(client, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+    edit_guest(client, household_id, guest_id, nickname="JJ", email="guest@example.com")
+
+    response = edit_guest(client, household_id, guest_id, first="Janet", nickname=" ", email="")
+
+    assert response.status_code == 204
+    saved = guests(engine, household_id)[0]
+    assert (saved.first_name, saved.nickname, saved.email) == ("Janet", None, None)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"first": " "}, {"last": "x" * 201}, {"nickname": "J\u200bJ"}, {"email": "not-an-email"},
+     {"phone": "123"}],
+)  # fmt: skip
+def test_bad_guest_details_are_rejected_without_echoing_them(client, engine, fields):
+    household_id = add_household(engine)
+
+    response = add_guest(client, household_id, **{"first": "John", **fields})
+
+    assert response.status_code == 422
+    assert all(set(error) == {"loc", "type"} for error in response.json()["detail"])
+    assert len(guests(engine, household_id)) == 1
+
+
+def test_a_name_already_in_the_household_is_refused(client, engine):
+    household_id = add_household(engine, guests=(("Jane", "Doe"), ("John", "Doe")))
+    john = guests(engine, household_id)[1].id
+
+    assert add_guest(client, household_id, first="jane").status_code == 409
+    assert edit_guest(client, household_id, john, first="JANE").status_code == 409
+    assert edit_guest(client, household_id, john, first="John", nickname="J").status_code == 204
+
+
+def test_a_guest_of_another_household_is_a_404(client, engine):
+    household_id = add_household(engine)
+    other = add_household(engine, "The Roe Family", (("Richard", "Roe"),))
+    richard = guests(engine, other)[0].id
+
+    assert edit_guest(client, household_id, richard).status_code == 404
+    assert edit_guest(client, household_id, 2**31).status_code == 404
+    assert add_guest(client, 999).status_code == 404
+
+
+def test_name_lookup_follows_a_changed_name(client, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    edit_guest(client, household_id, guest_id, first="Janet", last="Roe")
+
+    with Session(engine) as session:
+        assert match_households(session, "Jane", "Doe") == []
+        assert [h.id for h in match_households(session, "Janet", "Roe")] == [household_id]
+
+
+def test_the_household_detail_gives_each_guest_an_id(client, engine):
+    household_id = add_household(engine)
+
+    detail = client.get(f"/api/admin/households/{household_id}").json()
+
+    assert [g["id"] for g in detail["guests"]] == [guests(engine, household_id)[0].id]

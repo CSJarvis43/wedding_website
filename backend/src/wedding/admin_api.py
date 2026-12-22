@@ -141,6 +141,7 @@ MAX_ID = 2**31 - 1  # the household id column is a 32-bit integer
 
 
 class GuestDetail(BaseModel):
+    id: int
     first_name: str
     last_name: str
     nickname: str | None
@@ -211,6 +212,7 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
         plus_one_allowance=household.plus_one_allowance,
         guests=[
             GuestDetail(
+                id=g.id,
                 first_name=g.first_name,
                 last_name=g.last_name,
                 nickname=g.nickname,

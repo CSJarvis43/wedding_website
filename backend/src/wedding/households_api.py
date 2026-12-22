@@ -13,6 +13,7 @@ from pydantic import AfterValidator, BaseModel, Field, StrictInt
 from sqlmodel import Session, col, func, select
 
 from wedding.auth import require_admin
+from wedding.contacts import ContactIn, apply_contact
 from wedding.db import get_session
 from wedding.guest_import import lock_imports
 from wedding.models import AdminUser, Guest, Household
@@ -48,6 +49,23 @@ Name = Annotated[str, AfterValidator(_name)]
 class HouseholdIn(BaseModel):
     display_name: Annotated[Name, AfterValidator(_household_name)]
     plus_one_allowance: Annotated[StrictInt, Field(ge=0, le=MAX_PLUS_ONES)]
+
+
+def _nickname(value: str | None) -> str | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    if problem := name_problem(text):
+        raise ValueError(problem)
+    return text
+
+
+class GuestIn(ContactIn):
+    """A guest as the admin form sends one. Email and phone are checked as imports check them."""
+
+    first_name: Name
+    last_name: Name
+    nickname: Annotated[str | None, AfterValidator(_nickname)] = None
 
 
 def _conflict(message: str) -> HTTPException:
@@ -87,6 +105,46 @@ def _added_plus_ones(session: Session, household_id: int) -> int:
     ).one()
 
 
+def _guest(session: Session, household: Household, guest_id: int) -> Guest:
+    """An active guest of this household, or 404."""
+    guest = None
+    if 1 <= guest_id <= MAX_ID:
+        guest = session.exec(
+            select(Guest)
+            .where(
+                Guest.id == guest_id,
+                Guest.household_id == household.id,
+                col(Guest.deleted_at).is_(None),
+            )
+            .with_for_update()
+        ).first()
+    if guest is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Guest not found")
+    return guest
+
+
+def _guest_key(first_name: str, last_name: str) -> tuple[str, str]:
+    return clean_name(first_name), clean_name(last_name)
+
+
+def _check_guest_name_free(
+    session: Session, household: Household, first_name: str, last_name: str, guest_id: int | None
+) -> None:
+    key = _guest_key(first_name, last_name)
+    others = session.exec(
+        select(Guest).where(Guest.household_id == household.id, col(Guest.deleted_at).is_(None))
+    )
+    if any(g.id != guest_id and _guest_key(g.first_name, g.last_name) == key for g in others):
+        raise _conflict("Another guest in this household already has that name.")
+
+
+def _apply_guest(guest: Guest, body: GuestIn) -> None:
+    guest.first_name = body.first_name
+    guest.last_name = body.last_name
+    guest.nickname = body.nickname
+    apply_contact(guest, body)
+
+
 class Created(BaseModel):
     id: int
 
@@ -119,4 +177,31 @@ def edit_household(
         raise _conflict(f"This household has already added {added}.")
     household.display_name = body.display_name
     household.plus_one_allowance = body.plus_one_allowance
+    session.commit()
+
+
+@router.post("/{household_id}/guests", status_code=status.HTTP_201_CREATED)
+def add_guest(
+    household_id: int, body: GuestIn, _admin: CurrentAdmin, session: DbSession
+) -> Created:
+    lock_imports(session)
+    household = _household(session, household_id)
+    _check_guest_name_free(session, household, body.first_name, body.last_name, None)
+    guest = Guest(household_id=household.id, first_name="", last_name="")
+    _apply_guest(guest, body)
+    session.add(guest)
+    session.commit()
+    return Created(id=guest.id)
+
+
+@router.patch("/{household_id}/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)
+def edit_guest(
+    household_id: int, guest_id: int, body: GuestIn, _admin: CurrentAdmin, session: DbSession
+) -> None:
+    lock_imports(session)
+    household = _household(session, household_id)
+    guest = _guest(session, household, guest_id)
+    if _guest_key(body.first_name, body.last_name) != _guest_key(guest.first_name, guest.last_name):
+        _check_guest_name_free(session, household, body.first_name, body.last_name, guest.id)
+    _apply_guest(guest, body)
     session.commit()
