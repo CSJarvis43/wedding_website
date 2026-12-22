@@ -1,13 +1,16 @@
 """A household's history from the audit log (D15), under /api/admin. Admins only."""
 
+from datetime import datetime
+from enum import StrEnum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
 from wedding.auth import require_admin
 from wedding.db import get_session
-from wedding.models import AdminUser, Household
+from wedding.models import AdminUser, AuditAction, AuditLog, Household
 
 router = APIRouter(prefix="/api/admin/households", tags=["admin history"])
 
@@ -30,7 +33,47 @@ def _require_household(session: Session, household_id: int) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
 
 
+class Actor(StrEnum):
+    """Who made a change, by role. Which admin or household is never sent."""
+
+    admin = "admin"
+    household = "household"
+    system = "system"
+
+
+class Entry(BaseModel):
+    id: int
+    occurred_at: datetime
+    table: str
+    action: AuditAction
+    actor: Actor
+
+
+class History(BaseModel):
+    entries: list[Entry]
+    next_before: int | None
+
+
+def _entry(row: AuditLog) -> Entry:
+    return Entry(
+        id=row.id,
+        occurred_at=row.occurred_at,
+        table=row.table_name,
+        action=row.action,
+        actor=Actor(row.actor.partition(":")[0]),
+    )
+
+
 @router.get("/{household_id}/history")
-def household_history(household_id: int, _admin: CurrentAdmin, session: DbSession) -> dict:
+def household_history(household_id: int, _admin: CurrentAdmin, session: DbSession) -> History:
+    """The household's audit rows, newest first.
+
+    One save's rows share `occurred_at` (the transaction's time), so `id` breaks the tie.
+    """
     _require_household(session, household_id)
-    return {"entries": [], "next_before": None}
+    rows = session.exec(
+        select(AuditLog)
+        .where(AuditLog.household_id == household_id)
+        .order_by(col(AuditLog.occurred_at).desc(), col(AuditLog.id).desc())
+    ).all()
+    return History(entries=[_entry(row) for row in rows], next_before=None)

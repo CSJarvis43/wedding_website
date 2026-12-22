@@ -1,17 +1,22 @@
 """The admin household history endpoint (#37)."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session
 
+from wedding.audit import set_audit_actor
 from wedding.auth import hash_password, login_limiter
 from wedding.main import app
-from wedding.models import AdminUser, Household
+from wedding.models import AdminUser, AuditLog, Guest, Household
 from wedding.registry_api import get_now
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
+# After anything the tests write through the ORM, which is stamped with the real time.
+LATER = datetime(2090, 1, 1, 12, tzinfo=UTC)
 
 
 def history(household_id: int) -> str:
@@ -68,6 +73,36 @@ def add_household(
         return household.id
 
 
+def add_guest(engine, household_id, actor="system", first="Jane", last="Doe", **fields) -> int:
+    with Session(engine) as session:
+        set_audit_actor(session, actor)
+        guest = Guest(household_id=household_id, first_name=first, last_name=last, **fields)
+        session.add(guest)
+        session.commit()
+        return guest.id
+
+
+def add_log_row(engine, household_id, **fields) -> None:
+    """An audit row written directly, to choose its id and time."""
+    row = {
+        "occurred_at": LATER,
+        "table_name": "guest",
+        "row_pk": {"id": 1},
+        "action": "update",
+        "actor": "system",
+        "changes": {"nickname": [None, "Janie"]},
+    } | fields
+    with Session(engine) as session:
+        session.add(AuditLog(household_id=household_id, **row))
+        session.commit()
+
+
+def entries(client, household_id, **params) -> list[dict]:
+    response = client.get(history(household_id), params=params)
+    assert response.status_code == 200, response.text
+    return response.json()["entries"]
+
+
 # Access
 
 
@@ -102,3 +137,44 @@ def test_history_is_never_cached(signed_in, engine):
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
+
+
+# Rows and order
+
+
+def test_history_has_only_this_households_rows(signed_in, engine):
+    mine = add_household(engine)
+    theirs = add_household(engine, "John Roe", token="fake-link-token-000000002")
+    add_guest(engine, mine, actor="admin:1")
+    add_guest(engine, theirs, first="John", last="Roe")
+
+    found = entries(signed_in, mine)
+
+    assert [(e["table"], e["action"], e["actor"]) for e in found] == [
+        ("guest", "insert", "admin"),
+        ("household", "insert", "system"),
+    ]
+    assert datetime.fromisoformat(found[0]["occurred_at"]) >= datetime.fromisoformat(
+        found[1]["occurred_at"]
+    )
+
+
+def test_history_names_the_actor_by_role_only(signed_in, engine):
+    household_id = add_household(engine)
+    add_guest(engine, household_id, actor=f"household:{household_id}")
+
+    assert entries(signed_in, household_id)[0]["actor"] == "household"
+
+
+def test_history_is_newest_first_with_ties_broken_by_id(signed_in, engine):
+    household_id = add_household(engine)
+    # Inserted out of order, and the newest time has the lowest id.
+    add_log_row(engine, household_id, id=1001)
+    add_log_row(engine, household_id, id=1003)
+    add_log_row(engine, household_id, id=1002)
+    add_log_row(engine, household_id, id=900, occurred_at=LATER + timedelta(seconds=1))
+
+    found = entries(signed_in, household_id)
+
+    assert [e["id"] for e in found[:4]] == [900, 1003, 1002, 1001]
+    assert found[4]["table"] == "household"
