@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Note } from '@/components/ui/note'
 import { ApiError, apiPut } from '@/lib/api'
 import {
   ADDRESS_FIELDS,
@@ -255,12 +256,13 @@ export function AddressPage() {
 
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
-      <p className="text-ink-muted">Hi, {me.data.display_name}</p>
-      <SectionHeading level={1}>
-        Where should we send your invitation?
-      </SectionHeading>
+      <SectionHeading level={1}>Your address</SectionHeading>
+      <p>Hi, {me.data.display_name}. Where should we send your invitation?</p>
       {me.data.has_address && (
-        <p>We have your address. Send it again to update it.</p>
+        <Note>
+          We already have an address for you. Send a new one only if it has
+          changed.
+        </Note>
       )}
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
