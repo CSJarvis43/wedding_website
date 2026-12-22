@@ -11,7 +11,12 @@ afterEach(() => {
 })
 
 describe('admin navigation', () => {
-  it.each(['/admin', '/admin/households/7', '/admin/import'])(
+  it.each([
+    '/admin',
+    '/admin/households/7',
+    '/admin/import',
+    '/admin/import/postable',
+  ])(
     'links to each section and marks Households current on %s',
     async (path) => {
       stubFetch({
