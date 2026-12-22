@@ -73,7 +73,7 @@ function Field({
   className?: string
 }) {
   return (
-    <div className={`flex flex-col gap-2 ${className ?? ''}`}>
+    <div className={`flex min-w-0 flex-col gap-2 ${className ?? ''}`}>
       <Label htmlFor={INPUT_ID[field]}>{label}</Label>
       {children}
       {error && <ErrorNote id={`${INPUT_ID[field]}-error`}>{error}</ErrorNote>}
@@ -267,9 +267,7 @@ export function AddressPage() {
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
         <fieldset className="flex flex-col gap-5">
-          <legend className="mb-3 text-xs font-medium tracking-caps text-sage-deep uppercase">
-            Mailing address
-          </legend>
+          <legend className="sr-only">Mailing address</legend>
           <Field field="line1" label="Street address" error={errors.line1}>
             <Input
               id={INPUT_ID.line1}
@@ -297,19 +295,26 @@ export function AddressPage() {
               aria-describedby={describedBy('line2')}
             />
           </Field>
-          <Field field="city" label="City" error={errors.city}>
-            <Input
-              id={INPUT_ID.city}
-              name="city"
-              autoComplete="address-level2"
-              required
-              value={values.city}
-              onChange={(e) => change('city', e.target.value)}
-              aria-invalid={errors.city ? true : undefined}
-              aria-describedby={describedBy('city')}
-            />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
+          {/* City has its own row on phones; all three share one from 640px. `items-start`
+              keeps an error under one field from stretching its neighbours. */}
+          <div className="grid grid-cols-2 items-start gap-5 sm:grid-cols-3">
+            <Field
+              field="city"
+              label="City"
+              error={errors.city}
+              className="col-span-2 sm:col-span-1"
+            >
+              <Input
+                id={INPUT_ID.city}
+                name="city"
+                autoComplete="address-level2"
+                required
+                value={values.city}
+                onChange={(e) => change('city', e.target.value)}
+                aria-invalid={errors.city ? true : undefined}
+                aria-describedby={describedBy('city')}
+              />
+            </Field>
             <Field field="state" label="State" error={errors.state}>
               <StateSelect
                 value={values.state}
