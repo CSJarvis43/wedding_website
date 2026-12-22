@@ -169,8 +169,8 @@ class HouseholdDetail(BaseModel):
     links: dict[str, str]
 
 
-@router.get("/households/{household_id}")
-def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+def _active_household(session: Session, household_id: int) -> Household:
+    """The household with this id that hasn't been removed, or a 404."""
     if not 1 <= household_id <= MAX_ID:  # no row has one; Postgres would error on a bigger one
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
     household = session.exec(
@@ -178,6 +178,12 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
     ).first()
     if household is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
+    return household
+
+
+@router.get("/households/{household_id}")
+def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> HouseholdDetail:
+    household = _active_household(session, household_id)
     guests = session.exec(
         select(Guest)
         .where(Guest.household_id == household.id, col(Guest.deleted_at).is_(None))
@@ -212,3 +218,8 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
         address_submitted_at=household.address_submitted_at,
         links={page: household_link(household.link_token, page) for page in HOUSEHOLD_PAGES},
     )
+
+
+@router.put("/households/{household_id}/address", status_code=status.HTTP_204_NO_CONTENT)
+def save_household_address(household_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
+    _active_household(session, household_id)
