@@ -1,7 +1,7 @@
 import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
@@ -816,8 +816,81 @@ describe('AddressSection', () => {
       const answerWith = (response: Response) =>
         act(async () => answer.release(response))
       const path = () => router.state.location.pathname
-      return { ...server, actor, router, answerWith, path }
+      // The answer arrives right after `first`, with nothing redrawn in between. The router
+      // publishes its blocker in a transition, so the save's redraw comes first and sees the
+      // old one.
+      const answerJustAfter = (first: () => void, response: Response) =>
+        act(async () => {
+          first()
+          answer.release(response)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        })
+      return { ...server, actor, router, answerWith, answerJustAfter, path }
     }
+
+    // jsdom has no scrolling.
+    const scrollIntoView = vi.fn()
+    beforeEach(() => {
+      scrollIntoView.mockReset()
+      Element.prototype.scrollIntoView = scrollIntoView
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+
+    it('follows a link clicked just before the save lands', async () => {
+      const { answerJustAfter, path } = await startSave()
+
+      await answerJustAfter(() => backLink().click(), saved())
+
+      await waitFor(() => expect(path()).toBe('/admin'))
+    })
+
+    it('leaves once when "Leave without waiting" is clicked just before the save lands', async () => {
+      const { actor, answerJustAfter, path } = await startSave()
+      await actor.click(backLink())
+      // What a render throws is logged, and its error screen can be navigated away from
+      // before a test looks.
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await answerJustAfter(() => leaveButton().click(), saved())
+
+      await waitFor(() => expect(path()).toBe('/admin'))
+      expect(
+        await screen.findByRole('heading', { name: 'Households' }),
+      ).toBeInTheDocument()
+      expect(errors).not.toHaveBeenCalled()
+      errors.mockRestore()
+    })
+
+    it('drops a link clicked just before the save fails', async () => {
+      const { answerJustAfter, path } = await startSave()
+
+      await answerJustAfter(() => backLink().click(), failed())
+
+      await screen.findByRole('alert')
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument()
+      expect(path()).toBe('/admin/households/7')
+    })
+
+    it('scrolls the note into view for each held click, without moving focus', async () => {
+      const { actor } = await startSave()
+      expect(scrollIntoView).not.toHaveBeenCalled()
+
+      await actor.click(backLink())
+
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'instant',
+      })
+      expect(scrollIntoView.mock.contexts[0]).toHaveTextContent(NOTE)
+      expect(backLink()).toHaveFocus()
+
+      // Clicked again, perhaps having scrolled back up.
+      await actor.click(backLink())
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    })
 
     it('stays on a clicked link, says why, and leaves once saved', async () => {
       const { actor, answerWith, path } = await startSave()
