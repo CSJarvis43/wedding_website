@@ -272,13 +272,10 @@ describe('AddressSection', () => {
       expect(screen.getByText('Address saved')).toBeInTheDocument()
     })
 
-    it('closes without a request when nothing changed', async () => {
+    it('closes an untouched form without a request', async () => {
       const { puts } = fakeHousehold()
       renderRoute('/admin/households/7')
       const actor = await openForm()
-      // Spaces around a value don't count as a change.
-      await actor.type(fields().city, ' ')
-
       await actor.click(saveButton())
 
       expect(screen.queryByLabelText('City')).not.toBeInTheDocument()
@@ -607,6 +604,7 @@ describe('AddressSection', () => {
       const fetchMock = stubFetch({
         '/api/admin/me': me,
         [HOUSEHOLD]: () => read(),
+        [ADDRESS_URL]: saved,
         '/api/admin/households/8': () =>
           Response.json(household({ id: 8, display_name: 'John Doe' })),
       })
@@ -642,6 +640,21 @@ describe('AddressSection', () => {
       expect(
         fetchMock.mock.calls.filter(([, init]) => init?.method),
       ).toHaveLength(0)
+    })
+
+    it('sends an edit that was undone before the read lands', async () => {
+      const { actor, fetchMock } = await returnBeforeTheRead()
+      // The page still shows the cached address, and the server may hold another.
+      await actor.type(fields().line2, 'x')
+      await actor.clear(fields().line2)
+
+      await actor.click(saveButton())
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter(([url]) => url === ADDRESS_URL),
+        ).toHaveLength(1),
+      )
     })
 
     it('fills an untouched form with an address that arrives where there was none', async () => {
@@ -769,25 +782,5 @@ describe('AddressSection', () => {
         expect(gets()).toBe(1)
       },
     )
-
-    it('still closes an untouched form without a request after a 422', async () => {
-      const { puts } = fakeHousehold(household(), () =>
-        Response.json(
-          { detail: [{ loc: ['body', 'line2'], type: 'value_error' }] },
-          { status: 422 },
-        ),
-      )
-      renderRoute('/admin/households/7')
-      const actor = await openForm()
-      await actor.type(fields().line2, 'Apt 4')
-      await actor.click(saveButton())
-      await waitFor(() => expect(fields().line2).toHaveFocus())
-
-      await actor.clear(fields().line2)
-      await actor.click(saveButton())
-
-      expect(screen.queryByLabelText('City')).not.toBeInTheDocument()
-      expect(puts()).toHaveLength(1)
-    })
   })
 })

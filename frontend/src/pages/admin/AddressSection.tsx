@@ -12,7 +12,6 @@ import {
   serverFieldErrors,
 } from '@/lib/addressForm'
 import {
-  ADDRESS_FIELDS,
   type AddressErrors,
   type AddressField,
   type AddressFields,
@@ -43,9 +42,6 @@ const toFields = (address: Address): AddressFields => ({
   ...address,
   line2: address.line2 ?? '',
 })
-
-const sameAddress = (a: AddressFields, b: AddressFields) =>
-  ADDRESS_FIELDS.every((field) => a[field] === b[field])
 
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
@@ -79,8 +75,6 @@ function AddressForm({
   const [errors, setErrors] = useState<AddressErrors>({})
   // Two submits in one tick both come before `isPending` renders.
   const sending = useRef(false)
-  // A save from this form failed in a way that doesn't say whether it was stored.
-  const maybeSaved = useRef(false)
   const householdKey = ['admin', 'household', id]
   // Not only this household: the list says who has an address.
   const refresh = () =>
@@ -115,9 +109,6 @@ function AddressForm({
     onError: (error) => {
       // A lost answer may still have saved the change.
       if (!hasStatus(error, 401) && !hasStatus(error, 422)) void refresh()
-      if (!(error instanceof ApiError && error.status < 500)) {
-        maybeSaved.current = true
-      }
       const fieldErrors = serverFieldErrors(error)
       setErrors(fieldErrors)
       focusFirstInvalid(fieldErrors)
@@ -150,11 +141,11 @@ function AddressForm({
       focusFirstInvalid(found)
       return
     }
-    // Nothing to save, and sending it anyway would move the date. But the page can't be
-    // trusted on what is stored after a lost answer, or until a read it asked for succeeds.
+    // An untouched form has nothing to save, and sending it would move the date. Once it's
+    // edited or submitted, it's always sent: the page may not show what is stored. So is an
+    // untouched one after a lost answer, until a read succeeds.
     if (
-      sameAddress(address, current) &&
-      !maybeSaved.current &&
+      draft === null &&
       !queryClient.getQueryState(householdKey)?.isInvalidated
     ) {
       onClose()
