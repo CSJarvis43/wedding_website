@@ -227,12 +227,15 @@ export function RegistryAdminPage() {
   })
   // Waits out the saves that disable the buttons it might go to.
   const focusOn = useFocusRequest(reorder.isPending || update.isPending)
+  // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
-    registry.error ??
-      create.error ??
-      update.error ??
-      remove.error ??
+    [
+      registry.error,
+      create.error,
+      update.error,
+      remove.error,
       reorder.error,
+    ].find((error) => error instanceof ApiError && error.status === 401),
   )
 
   function edit(item: AdminItem | null) {

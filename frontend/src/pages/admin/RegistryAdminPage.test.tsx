@@ -907,3 +907,69 @@ describe('an edit while the list changes underneath', () => {
     expect(patches(fetchMock)).toEqual([])
   })
 })
+
+describe('a session that expires while changing an item', () => {
+  // Every write answers 401, except a POST, which is refused for another reason.
+  function stubExpiring() {
+    let loggedIn = true
+    const expired = () => {
+      loggedIn = false
+      return Response.json({ detail: 'Not logged in' }, { status: 401 })
+    }
+    stubFetch({
+      '/api/admin/me': () => (loggedIn ? me() : expired()),
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json({ detail: 'Registry is full.' }, { status: 409 })
+          : listOf([OVEN, item(4, 'Bath towels')]),
+      '/api/admin/registry/items/3': expired,
+      '/api/admin/registry/order': expired,
+    })
+    return renderRoute('/admin/registry')
+  }
+
+  const click = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }))
+
+  const atLogin = (router: ReturnType<typeof renderRoute>) =>
+    waitFor(() => expect(router.state.location.pathname).toBe('/admin/login'))
+
+  it('goes to the login page from an edit', async () => {
+    const router = stubExpiring()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    await atLogin(router)
+  })
+
+  it('goes to the login page from a remove', async () => {
+    const router = stubExpiring()
+
+    await click('Remove Dutch oven')
+    await click('Confirm')
+
+    await atLogin(router)
+  })
+
+  it('goes to the login page from a reorder', async () => {
+    const router = stubExpiring()
+
+    await click('Move Dutch oven down')
+
+    await atLogin(router)
+  })
+
+  it('goes there even when an earlier add had already failed', async () => {
+    const router = stubExpiring()
+    const form = await addItem(VALID)
+    expect(await form.findByRole('alert')).toHaveTextContent(
+      'Registry is full.',
+    )
+
+    await click('Move Dutch oven down')
+
+    await atLogin(router)
+  })
+})
