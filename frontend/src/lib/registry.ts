@@ -76,12 +76,33 @@ export function formatPrice(cents: number): string {
   return dollars.format(cents / 100)
 }
 
+// Colorado, where the wedding is, so a date reads the same from any browser.
+const longDate = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long',
+  timeZone: 'America/Denver',
+})
+
+export function formatDate(iso: string): string {
+  return longDate.format(new Date(iso))
+}
+
 // Admin management. Admins see the real claimed count, which can exceed `desired`.
+
+// One household's claim.
+export type Claimer = {
+  claim_id: number
+  household_id: number
+  display_name: string
+  quantity: number
+  created_at: string
+}
 
 export type AdminItem = RegistryItem & {
   position: number
   over_claimed: boolean
   admin_marks: { id: number; quantity: number; created_at: string }[]
+  // Left out until the reveal date.
+  claimers?: Claimer[]
 }
 
 export type AdminRegistry = {

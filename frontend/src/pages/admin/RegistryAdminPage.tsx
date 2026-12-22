@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
 import { useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
+import { Claimers } from '@/components/registry/AdminItemRow'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { Note } from '@/components/ui/note'
 import { ApiError } from '@/lib/api'
 import {
   type AdminItem,
   changesTo,
   createItem,
   deleteItem,
+  formatDate,
   formatPrice,
   getAdminItems,
   type ItemInput,
@@ -166,6 +169,9 @@ function ItemRow({
       )}
       {removeFailed && (
         <ErrorMessage>Couldn&apos;t remove the item. Try again.</ErrorMessage>
+      )}
+      {item.claimers && item.claimers.length > 0 && (
+        <Claimers itemId={item.id} claimers={item.claimers} />
       )}
     </li>
   )
@@ -346,6 +352,16 @@ export function RegistryAdminPage() {
           {(reorder.error instanceof ApiError && reorder.error.detail) ||
             "Couldn't save the new order. Try again."}
         </ErrorMessage>
+      )}
+
+      {registry.data && !registry.data.revealed && (
+        <Note className="mt-8 flex items-start gap-2">
+          <Lock aria-hidden="true" className="mt-1 size-4 shrink-0" />
+          <p>
+            Who claimed what appears on {formatDate(registry.data.reveal_at)}.
+            Until then, you only see how many are covered.
+          </p>
+        </Note>
       )}
 
       <section className="mt-8">

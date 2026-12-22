@@ -26,19 +26,21 @@ function item(id: number, name: string, changes: Partial<AdminItem> = {}) {
   }
 }
 
-function listOf(items: AdminItem[]) {
-  return Response.json({
-    revealed: false,
-    reveal_at: '2099-01-01T00:00:00Z',
-    items,
-  })
+function listOf(
+  items: AdminItem[],
+  gate = { revealed: false, reveal_at: '2099-01-01T00:00:00Z' },
+) {
+  return Response.json({ ...gate, items })
 }
 
 const list = () => listOf([])
 
 async function rows() {
   const items = await screen.findByRole('list', { name: 'Registry items' })
-  return within(items).getAllByRole('listitem')
+  // The gifts only: a row has its own list of claimers.
+  return within(items)
+    .getAllByRole('listitem')
+    .filter((row) => row.parentElement === items)
 }
 
 afterEach(() => {
@@ -202,6 +204,72 @@ describe('RegistryAdminPage', () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/login'),
     )
+  })
+})
+
+describe('who claimed what', () => {
+  // 8pm on November 19 in Colorado, already the 20th in UTC.
+  const REVEAL_AT = '2027-11-20T03:00:00Z'
+  const SECRET =
+    'Who claimed what appears on November 19, 2027. Until then, you only see how many are covered.'
+
+  const claimer = (
+    claim_id: number,
+    display_name: string,
+    quantity: number,
+    created_at: string,
+  ) => ({
+    claim_id,
+    household_id: claim_id,
+    display_name,
+    quantity,
+    created_at,
+  })
+
+  function show(revealed: boolean, items: AdminItem[]) {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf(items, { revealed, reveal_at: REVEAL_AT }),
+    })
+    renderRoute('/admin/registry')
+    return rows()
+  }
+
+  it('says when the names will appear, until then', async () => {
+    await show(false, [item(3, 'Dutch oven', { claimed: 2 })])
+
+    expect(screen.getByText(SECRET)).toBeInTheDocument()
+    expect(screen.queryByText('From')).toBeNull()
+  })
+
+  it('lists each claim under its gift from the reveal on', async () => {
+    const [oven] = await show(true, [
+      item(3, 'Dutch oven', {
+        claimed: 3,
+        claimers: [
+          claimer(1, 'The Doe Family', 2, '2027-03-01T18:00:00Z'),
+          // Still March 1 in Colorado.
+          claimer(2, 'Jane Doe', 1, '2027-03-02T05:00:00Z'),
+        ],
+      }),
+    ])
+
+    expect(screen.queryByText(/Who claimed what appears/)).toBeNull()
+    expect(within(oven).getByText('From')).toBeInTheDocument()
+    const claims = within(
+      within(oven).getByRole('list', { name: 'From' }),
+    ).getAllByRole('listitem')
+    expect(claims.map((claim) => claim.textContent)).toEqual([
+      'The Doe FamilyQuantity 2 · March 1, 2027',
+      'Jane DoeQuantity 1 · March 1, 2027',
+    ])
+  })
+
+  it('has no "From" for a gift nobody claimed', async () => {
+    const [oven] = await show(true, [item(3, 'Dutch oven', { claimers: [] })])
+
+    expect(within(oven).queryByText('From')).toBeNull()
   })
 })
 
