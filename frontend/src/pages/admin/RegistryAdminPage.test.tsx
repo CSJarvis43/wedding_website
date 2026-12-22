@@ -973,3 +973,69 @@ describe('a session that expires while changing an item', () => {
     await atLogin(router)
   })
 })
+
+describe('typing elsewhere while a change settles', () => {
+  // Saves that answer only when told to.
+  function stubHeld() {
+    let release = () => {}
+    let current = [OVEN, item(4, 'Bath towels')]
+    const held = (apply: () => Response) =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(apply())
+      })
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/items/3': () =>
+        held(() => {
+          current = [current[1]]
+          return new Response(null, { status: 204 })
+        }),
+      '/api/admin/registry/order': () =>
+        held(() => {
+          current = [current[1], current[0]]
+          return new Response(null, { status: 204 })
+        }),
+    })
+    renderRoute('/admin/registry')
+    return { user: userEvent.setup(), release: () => release() }
+  }
+
+  async function typeInAddForm(user: ReturnType<typeof userEvent.setup>) {
+    const name = (await addForm()).getByLabelText('Name')
+    await user.type(name, 'Cheese')
+    return name
+  }
+
+  it('keeps the focus there after a remove', async () => {
+    const { user, release } = stubHeld()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    const name = await typeInAddForm(user)
+    release()
+
+    await waitFor(() => expect(screen.queryByText('Dutch oven')).toBeNull())
+    // Let the list's refetch and the focus request finish.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(name).toHaveFocus()
+  })
+
+  it('keeps the focus there after a reorder', async () => {
+    const { user, release } = stubHeld()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Dutch oven down' }),
+    )
+    const name = await typeInAddForm(user)
+    release()
+
+    await waitFor(async () =>
+      expect((await rows())[0]).toHaveTextContent('Bath towels'),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(name).toHaveFocus()
+  })
+})
