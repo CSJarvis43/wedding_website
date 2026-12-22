@@ -350,3 +350,142 @@ describe('adding a registry item', () => {
     )
   })
 })
+
+const OVEN = item(3, 'Dutch oven', { note: 'Any color', price_cents: 35000 })
+
+async function startEditing() {
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Dutch oven' }),
+  )
+  const form = within(screen.getByRole('form', { name: 'Edit Dutch oven' }))
+  const save = () => user.click(form.getByRole('button', { name: 'Save' }))
+  return { user, form, save }
+}
+
+// The list holds `current`; a PATCH answers with `patched`, which may change it.
+function stubItem(patched: (current: AdminItem[]) => Response) {
+  const current = [OVEN]
+  return stubFetch({
+    '/api/admin/me': me,
+    '/api/admin/registry/items': () => listOf(current),
+    '/api/admin/registry/items/3': () => patched(current),
+  })
+}
+
+const saved = (changes: Partial<AdminItem>) => (current: AdminItem[]) => {
+  current[0] = { ...current[0], ...changes }
+  return Response.json(current[0])
+}
+
+describe('editing a registry item', () => {
+  it('swaps the row for a prefilled form', async () => {
+    stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { form } = await startEditing()
+
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+    expect(form.getByLabelText('Name')).toHaveFocus()
+    expect(form.getByLabelText('Note')).toHaveValue('Any color')
+    expect(form.getByLabelText('Price in dollars')).toHaveValue('350.00')
+    expect(form.getByLabelText('Store link')).toHaveValue(OVEN.store_url)
+    expect(form.getByLabelText('Picture link')).toHaveValue('')
+    expect(form.getByLabelText('How many')).toHaveValue('4')
+    expect(screen.queryByText('0 of 4 claimed')).toBeNull()
+  })
+
+  it('sends only what changed and shows the saved item', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubItem(saved({ name: 'Stand mixer' }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.clear(form.getByLabelText('Name'))
+    await user.type(form.getByLabelText('Name'), 'Stand mixer')
+    await save()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Stand mixer' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull()
+    expect(writes(fetchMock)).toEqual([
+      ['PATCH', '/api/admin/registry/items/3', { name: 'Stand mixer' }],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('sends null for a cleared price and note', async () => {
+    const fetchMock = stubItem(saved({ price_cents: null, note: null }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.clear(form.getByLabelText('Price in dollars'))
+    await user.clear(form.getByLabelText('Note'))
+    await save()
+
+    await waitFor(() =>
+      expect(writes(fetchMock)).toEqual([
+        [
+          'PATCH',
+          '/api/admin/registry/items/3',
+          { note: null, price_cents: null },
+        ],
+      ]),
+    )
+  })
+
+  it('sends nothing when nothing changed', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { save } = await startEditing()
+    await save()
+
+    expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('restores the row on Cancel without a request', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { user, form } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' changed')
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('shows the error and keeps the form open on a 404', async () => {
+    stubItem(() => Response.json({ detail: 'Item not found' }, { status: 404 }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    expect(await form.findByRole('alert')).toHaveTextContent('Item not found')
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven 2')
+  })
+
+  it('says so when the item turns out to be gone', async () => {
+    stubItem((current) => {
+      current.length = 0
+      return Response.json({ detail: 'Item not found' }, { status: 404 })
+    })
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+  })
+})

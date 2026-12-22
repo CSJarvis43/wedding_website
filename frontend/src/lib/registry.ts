@@ -88,6 +88,18 @@ export function saveOrder(ids: number[]): Promise<void> {
   return apiPut(`${ADMIN_PATH}/order`, { ids })
 }
 
+// The fields of `input` that differ from the item, for a PATCH.
+export function changesTo(
+  item: ItemInput,
+  input: ItemInput,
+): Partial<ItemInput> {
+  return Object.fromEntries(
+    Object.entries(input).filter(
+      ([field, value]) => value !== item[field as keyof ItemInput],
+    ),
+  )
+}
+
 // The API's limits (backend registry_api.py).
 export const MAX_DESIRED = 1000
 const MAX_PRICE_CENTS = 2_147_483_647

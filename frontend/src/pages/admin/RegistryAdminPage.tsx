@@ -5,13 +5,17 @@ import { useState } from 'react'
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api'
 import {
   type AdminItem,
+  changesTo,
   createItem,
   formatPrice,
   getAdminItems,
+  type ItemInput,
   REGISTRY_ADMIN_KEY,
   REGISTRY_ITEMS_KEY,
+  updateItem,
 } from '@/lib/registry'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
@@ -30,9 +34,14 @@ function ErrorMessage({ children }: { children: string }) {
   )
 }
 
-function ItemRow({ item }: { item: AdminItem }) {
+const isGone = (error: unknown) =>
+  error instanceof ApiError && error.status === 404
+
+const ROW = 'border-b border-line bg-surface px-4 py-3'
+
+function ItemRow({ item, onEdit }: { item: AdminItem; onEdit: () => void }) {
   return (
-    <li className="border-b border-line bg-surface px-4 py-3">
+    <li className={ROW}>
       <h2 className="text-2xl break-words">{item.name}</h2>
       {item.note && <p className="break-words text-ink-muted">{item.note}</p>}
       <p className="flex flex-wrap gap-x-4 text-ink">
@@ -43,6 +52,16 @@ function ItemRow({ item }: { item: AdminItem }) {
           {item.claimed} of {item.desired} claimed
         </span>
       </p>
+      <div className="mt-2 flex flex-wrap gap-3">
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Edit ${item.name}`}
+          onClick={onEdit}
+        >
+          Edit
+        </Button>
+      </div>
     </li>
   )
 }
@@ -73,9 +92,41 @@ export function RegistryAdminPage() {
       return refresh()
     },
   })
-  useLoginRedirect(registry.error ?? create.error)
+  // One item is edited at a time.
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const update = useMutation({
+    mutationFn: ({
+      id,
+      changes,
+    }: {
+      id: number
+      changes: Partial<ItemInput>
+    }) => updateItem(id, changes),
+    onSuccess: async (_, { id }) => {
+      await refresh()
+      setEditingId((current) => (current === id ? null : current))
+    },
+    // A 404 means the list on screen is out of date.
+    onError: (error) => (isGone(error) ? refresh() : undefined),
+  })
+  useLoginRedirect(registry.error ?? create.error ?? update.error)
+
+  function edit(id: number | null) {
+    update.reset()
+    setEditingId(id)
+  }
+
+  function save(item: AdminItem, input: ItemInput) {
+    const changes = changesTo(item, input)
+    if (Object.keys(changes).length === 0) edit(null)
+    else update.mutate({ id: item.id, changes })
+  }
   const logout = useLogout()
   const items = registry.data?.items
+  // Once the refetched list drops a missing item, its form can't show the answer.
+  const vanished =
+    isGone(update.error) &&
+    items?.every((item) => item.id !== update.variables?.id)
 
   return (
     <AdminLayout
@@ -103,6 +154,10 @@ export function RegistryAdminPage() {
         <ErrorMessage>Couldn&apos;t log out. Try again.</ErrorMessage>
       )}
 
+      {vanished && (
+        <ErrorMessage>That item is no longer on the registry.</ErrorMessage>
+      )}
+
       <div className="mt-8">
         {registry.isPending && <p className="text-ink-muted">Loading…</p>}
         {registry.isError && (
@@ -113,9 +168,34 @@ export function RegistryAdminPage() {
         {items?.length === 0 && <p className="text-ink-muted">No items yet.</p>}
         {items && items.length > 0 && (
           <ul aria-label="Registry items" className="border-t border-line">
-            {items.map((item) => (
-              <ItemRow key={item.id} item={item} />
-            ))}
+            {items.map((item) =>
+              item.id === editingId ? (
+                <li key={item.id} className={ROW}>
+                  <h2 id={`edit-item-${item.id}`} className="text-2xl">
+                    Edit {item.name}
+                  </h2>
+                  <div className="mt-4">
+                    <AdminItemForm
+                      labelledBy={`edit-item-${item.id}`}
+                      initial={item}
+                      submitLabel="Save"
+                      pending={update.isPending}
+                      error={
+                        update.variables?.id === item.id ? update.error : null
+                      }
+                      onSubmit={(input) => save(item, input)}
+                      onCancel={() => edit(null)}
+                    />
+                  </div>
+                </li>
+              ) : (
+                <ItemRow
+                  key={item.id}
+                  item={item}
+                  onEdit={() => edit(item.id)}
+                />
+              ),
+            )}
           </ul>
         )}
       </div>

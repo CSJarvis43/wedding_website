@@ -160,7 +160,12 @@ export function AdminItemForm({
       {field(
         'name',
         LABELS.name,
-        <Input {...control('name')} maxLength={200} />,
+        <Input
+          {...control('name')}
+          maxLength={200}
+          // Editing swaps a row for this form, which would otherwise drop the focus.
+          autoFocus={initial !== undefined}
+        />,
       )}
       {field(
         'note',
