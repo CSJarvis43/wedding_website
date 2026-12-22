@@ -124,3 +124,93 @@ def test_saving_to_a_removed_household_is_404_and_changes_nothing(
     assert response.status_code == 404
     assert response.json() == NOT_FOUND
     assert stored(engine, removed_household.id).address_line1 is None
+
+
+# What is stored
+
+
+def address_of(row: Household) -> dict:
+    return {
+        "line1": row.address_line1,
+        "line2": row.address_line2,
+        "city": row.city,
+        "state": row.state,
+        "zip": row.zip,
+    }
+
+
+def test_saving_stores_the_cleaned_address_and_when_it_was_saved(client, admin, household, engine):
+    login(client)
+    before = datetime.now(UTC)
+
+    response = put_address(
+        client,
+        household.id,
+        {
+            "line1": "  123 Example St ",
+            "line2": " Apt 4 ",
+            "city": " Anytown ",
+            "state": "ny",
+            "zip": " 80513 ",
+        },
+    )
+
+    after = datetime.now(UTC)
+    assert response.status_code == 204
+    assert response.content == b""
+    row = stored(engine, household.id)
+    assert address_of(row) == {**ADDRESS, "state": "NY"}
+    assert before <= row.address_submitted_at <= after
+
+
+def test_saving_again_replaces_every_field_and_clears_a_blank_line2(
+    client, admin, household, engine
+):
+    login(client)
+    put_address(client, household.id)
+    first = stored(engine, household.id).address_submitted_at
+
+    response = put_address(
+        client,
+        household.id,
+        {
+            "line1": "456 Example Ave",
+            "line2": "  ",
+            "city": "Otherville",
+            "state": "NY",
+            "zip": "12345-6789",
+        },
+    )
+
+    assert response.status_code == 204
+    row = stored(engine, household.id)
+    assert address_of(row) == {
+        "line1": "456 Example Ave",
+        "line2": None,
+        "city": "Otherville",
+        "state": "NY",
+        "zip": "12345-6789",
+    }
+    assert row.address_submitted_at > first
+
+
+def test_the_household_comes_from_the_path_not_the_body(client, admin, household, engine):
+    other = add_household(engine, "The Poe Family", "fake-token-000000000003")
+    login(client)
+
+    put_address(client, household.id, {**ADDRESS, "household_id": other.id, "id": other.id})
+
+    assert address_of(stored(engine, household.id)) == ADDRESS
+    untouched = stored(engine, other.id)
+    assert address_of(untouched) == dict.fromkeys(ADDRESS)
+    assert untouched.address_submitted_at is None
+
+
+def test_the_household_page_data_shows_the_saved_address(client, admin, household):
+    login(client)
+    put_address(client, household.id)
+
+    body = client.get(f"/api/admin/households/{household.id}").json()
+
+    assert body["address"] == ADDRESS
+    assert body["address_submitted_at"] is not None

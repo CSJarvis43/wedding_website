@@ -9,6 +9,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
+from wedding.addresses import AddressIn, apply_address
 from wedding.auth import (
     SESSION_COOKIE,
     SESSION_LIFETIME,
@@ -221,5 +222,14 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
 
 
 @router.put("/households/{household_id}/address", status_code=status.HTTP_204_NO_CONTENT)
-def save_household_address(household_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
-    _active_household(session, household_id)
+def save_household_address(
+    household_id: int, address: AddressIn, _admin: CurrentAdmin, session: DbSession
+) -> None:
+    """Save the household's mailing address, replacing any earlier one.
+
+    The household is the path's, never the body's.
+    """
+    household = _active_household(session, household_id)
+    apply_address(household, address)
+    session.add(household)
+    session.commit()
