@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -373,6 +373,67 @@ describe("a household's own claims", () => {
 
     expect(await screen.findByText('Yours (2)')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('loading more while the list refreshes', () => {
+  it.each([
+    ['the list scrolls into view', () => FakeObserver.trigger(true)],
+    [
+      'Show more is pressed',
+      () => fireEvent.click(screen.getByRole('button', { name: 'Show more' })),
+    ],
+  ])('keeps a claim’s refresh when %s', async (_name, loadMore) => {
+    let claimed = false
+    let release: (response: Response) => void = () => {}
+    const refreshed = () =>
+      Response.json({
+        items: [makeItem(1, { desired: 4, claimed: 1 })],
+        next_offset: 10,
+      })
+    const first = () =>
+      claimed
+        ? new Promise<Response>((resolve) => (release = resolve))
+        : Response.json({
+            items: [makeItem(1, { desired: 4 })],
+            next_offset: 10,
+          })
+    const fetchMock = stubFetch({
+      [ME]: signedIn,
+      [CLAIMS]: (init) => {
+        if (init?.method === 'POST') {
+          claimed = true
+          return Response.json({}, { status: 201 })
+        }
+        return claimsOf(claimed ? [claim(1, 1, 1)] : [])()
+      },
+      [PAGE_0]: first,
+      [PAGE_10]: ok(makePage(11, 1, null)),
+    })
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: "I'll get this" }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: "Yes, I'll get this" }),
+    )
+    await waitFor(() => expect(listCalls(fetchMock)).toBe(2))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    // The dialog can be closed while the refresh is out, which uncovers the button.
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    const live = FakeObserver.live().length
+
+    loadMore()
+    release(refreshed())
+
+    expect(await screen.findByText('3 of 4 still needed')).toBeInTheDocument()
+    expect(callsTo(fetchMock, PAGE_10)).toBe(0)
+    // Not watched while refreshing, and watched again afterwards.
+    expect(live).toBe(0)
+    await waitFor(() => expect(FakeObserver.live()).toHaveLength(1))
+    FakeObserver.trigger(true)
+    expect(await screen.findByText('Gift 11')).toBeInTheDocument()
   })
 })
 

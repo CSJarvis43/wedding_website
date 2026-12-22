@@ -51,6 +51,7 @@ export function RegistryPage() {
     isError,
     isFetchNextPageError,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     fetchNextPage,
     refetch,
@@ -161,8 +162,9 @@ export function RegistryPage() {
   }, [data])
 
   // Watch a marker after the list and load more when it scrolls into view. It isn't watched
-  // while a page is loading (a new watcher reports straight away, so a marker still in view
-  // keeps loading) or after a failure (so it doesn't retry in a loop; the button does).
+  // while the list is loading or refreshing: loading more then would cancel a refresh, such as
+  // the one after a claim. A new watcher reports straight away, so a marker still in view
+  // keeps loading. Nor is it watched after a failure (so it doesn't retry in a loop; the button does).
   const sentinel = useRef<HTMLDivElement>(null)
   const pageCount = data?.pages.length ?? 0
   useEffect(() => {
@@ -171,7 +173,7 @@ export function RegistryPage() {
       !marker ||
       typeof IntersectionObserver === 'undefined' ||
       !hasNextPage ||
-      isFetchingNextPage ||
+      isFetching ||
       isFetchNextPageError
     ) {
       return
@@ -181,13 +183,7 @@ export function RegistryPage() {
     })
     observer.observe(marker)
     return () => observer.disconnect()
-  }, [
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    pageCount,
-    fetchNextPage,
-  ])
+  }, [hasNextPage, isFetching, isFetchNextPageError, pageCount, fetchNextPage])
 
   let body
   if (isPending) {
@@ -248,7 +244,7 @@ export function RegistryPage() {
             ) : null}
             <Button
               variant="secondary"
-              disabled={isFetchingNextPage}
+              disabled={isFetching}
               onClick={() => void fetchNextPage()}
             >
               {isFetchingNextPage ? 'Loading…' : 'Show more'}
