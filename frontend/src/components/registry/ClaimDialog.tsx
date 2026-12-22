@@ -106,6 +106,8 @@ export function ClaimDialog({
   const earlier = useEarlierMutation(mutationKey)
   const claim = useMutation({
     mutationKey,
+    // Offline, fail at once rather than queue and send after the guest has moved on.
+    networkMode: 'always',
     mutationFn: (count: number) => claimItem(item.id, count),
     // Awaited, so the page is up to date before the thank-you appears.
     onSuccess: () => refreshClaims(queryClient),

@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -663,5 +664,30 @@ describe('what a claim does to the page', () => {
       Response.json({ items: server.state.items, next_offset: null }),
     )
     await dialog.findByRole('heading', { name: 'Thank you!' })
+  })
+})
+
+describe('while offline', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  it('fails at once, and nothing is sent later', async () => {
+    const server = fakeRegistry()
+    server.state.post = () => Promise.reject(new TypeError('Failed to fetch'))
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    onlineManager.setOnline(false)
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    )
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+    await act(async () => {
+      onlineManager.setOnline(true)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    expect(server.sent()).toHaveLength(1)
   })
 })

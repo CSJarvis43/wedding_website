@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -308,5 +309,30 @@ describe('an admin session that starts while the undo dialog is open', () => {
       dialog.queryByRole('button', { name: 'Undo' }),
     ).not.toBeInTheDocument()
     expect(server.sent()).toEqual([])
+  })
+})
+
+describe('while offline', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  it('fails at once, and nothing is sent later', async () => {
+    const server = twoClaims()
+    server.state.remove = () => Promise.reject(new TypeError('Failed to fetch'))
+    renderRegistry()
+    const { user, dialog } = await openUndo()
+    onlineManager.setOnline(false)
+
+    await user.click(undo(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Try again.',
+    )
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await dialogGone()
+    await act(async () => {
+      onlineManager.setOnline(true)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    expect(server.sent()).toHaveLength(1)
   })
 })

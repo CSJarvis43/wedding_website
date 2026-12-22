@@ -42,6 +42,8 @@ export function UndoDialog({
   const earlier = useEarlierMutation(mutationKey)
   const undo = useMutation({
     mutationKey,
+    // Offline, fail at once rather than queue and send after the guest has moved on.
+    networkMode: 'always',
     mutationFn: () => undoClaim(claim.id),
     onSuccess: () => refreshClaims(queryClient),
     onError: async (error) => {
