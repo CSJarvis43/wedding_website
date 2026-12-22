@@ -424,6 +424,19 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - The honor-system gap from R6 stays: anyone holding the link can claim as that household.
 - The admin cookie is `Path=/api`, so it reaches these routes. If that path changes, the admin tests stop proving the safeguard.
 
+### Claim on the page (#81)
+
+**Decision:** Guests claim and undo on `/registry`, in one dialog owned by the page, so a refetch that re-renders or drops a card can't close it. Recognition by name, for guests without their link, follows in the same dialog; until then a signed-out guest sees a note asking them to open their link, and no claim button.
+- **Who is signed in** comes from `['household', 'me']`. Its claims are `['household', 'claims']`, so sign-out clears both (`resetHousehold`). Nobody is signed in after a 401, also while `/me` is being asked again. Opening the dialog asks again, to catch a changed link or a new admin session, and the confirm step says "Claiming as" the household.
+- **The server decides what's left.** No optimistic updates. A claim or undo refreshes the claims and the public counts before the dialog moves on. So does any failure except a 401, since a lost answer may still have saved the change. A 409's "Only N left" lowers the picker.
+- **One request per click.** A ref guard covers two clicks before React re-renders, and the mutation keys `['claim', itemId]` and `['undo', itemId]` keep a reopened dialog disabled. The dialog can be closed while a request is out: the page still updates, and a late answer never reopens or closes a dialog.
+- **"Yours (N)"** sums the household's claims on that item. Undo deletes one claim, the newest, and says so when more stay.
+- **Admin browser.** The page says claims are hidden and shows no tags or Undo. The claim button stays, and its dialog says at once to use Mark covered.
+- **Focus** moves to each step's title, and on closing to the card's next action, its heading, or the page title.
+- **Reveal wording** is fixed ("…until the wedding day"): the public API doesn't send the reveal date, so `REGISTRY_REVEAL_AT` should be on or after the wedding.
+
+**Rejected:** A dialog per card (lost on refetch). Optimistic updates. Hiding the claim button from an admin browser. Sending the reveal date to guests (a backend change).
+
 ### Admin item management (#77)
 
 **Decision:** Admins add, edit, reorder and remove items through `/api/admin/registry` (`GET`/`POST /items`, `PATCH`/`DELETE /items/{id}`, `PUT /order`), all behind the admin session, so every change is audited as `admin:<id>` (D15).
