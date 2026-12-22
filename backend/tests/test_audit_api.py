@@ -4,21 +4,25 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlmodel import Session, SQLModel, select
 
 from wedding.audit import TRACKED, set_audit_actor
 from wedding.audit_api import FIELDS
 from wedding.auth import hash_password, login_limiter
+from wedding.db import get_engine
 from wedding.main import app
 from wedding.models import (
     AdminUser,
     AuditLog,
+    Event,
+    EventInvitee,
     Guest,
     Household,
     Photo,
     RegistryClaim,
     RegistryItem,
+    RsvpResponse,
 )
 from wedding.registry_api import get_now
 
@@ -484,6 +488,7 @@ def add_mixed_rows(engine, household_id) -> None:
             table_name=table,
             action=action,
             actor=actor,
+            row_pk={"id": 1} if table == "guest" else {"guest_id": 1, "event_id": 1},
             changes={},
         )
 
@@ -607,3 +612,128 @@ def test_the_widest_dates_are_accepted(signed_in, engine):
     )
 
     assert len(found) == 1
+
+
+# Subjects
+
+
+def add_event(engine, name="Wedding") -> int:
+    with Session(engine) as session:
+        gathering = Event(name=name, starts_at=LATER, rsvp_enabled=True)
+        session.add(gathering)
+        session.commit()
+        return gathering.id
+
+
+def invite_and_answer(engine, guest_id, event_id) -> None:
+    with Session(engine) as session:
+        session.add(EventInvitee(guest_id=guest_id, event_id=event_id))
+        session.add(RsvpResponse(guest_id=guest_id, event_id=event_id, status="yes"))
+        session.commit()
+
+
+def subjects(client, household_id) -> set[tuple[str, str | None]]:
+    return {(e["table"], e["subject"]) for e in entries(client, household_id, limit=100)}
+
+
+def test_each_entry_names_who_or_what_it_is_about(signed_in, engine):
+    household_id = add_household(engine)
+    guest_id = add_guest(engine, household_id)
+    invite_and_answer(engine, guest_id, add_event(engine))
+    claim_and_undo(engine, household_id, add_item(engine))
+    with Session(engine) as session:
+        photo = Photo(
+            household_id=household_id,
+            r2_key="fake/photo-1.jpg",
+            content_type="image/jpeg",
+            size_bytes=1234,
+        )
+        session.add(photo)
+        session.commit()
+        photo_id = photo.id
+        # An update stores no names, so this one is read from the guest.
+        session.get(Guest, guest_id).dietary_notes = "No nuts"
+        session.commit()
+    at(REVEAL_AT)
+
+    assert subjects(signed_in, household_id) == {
+        ("household", None),
+        ("guest", "Jane Doe"),
+        ("event_invitee", "Jane Doe \u00b7 Wedding"),
+        ("rsvp_response", "Jane Doe \u00b7 Wedding"),
+        ("registry_claim", "Dutch oven"),
+        ("photo", f"Photo #{photo_id}"),
+    }
+
+
+def test_removed_guests_events_and_gifts_keep_their_names(signed_in, engine):
+    household_id = add_household(engine)
+    guest_id = add_guest(engine, household_id)
+    event_id = add_event(engine)
+    item_id = add_item(engine)
+    invite_and_answer(engine, guest_id, event_id)
+    claim_and_undo(engine, household_id, item_id)
+    with Session(engine) as session:
+        for model, row_id in [(Guest, guest_id), (Event, event_id), (RegistryItem, item_id)]:
+            session.get(model, row_id).deleted_at = LATER
+        session.commit()
+    at(REVEAL_AT)
+
+    found = subjects(signed_in, household_id)
+
+    assert ("rsvp_response", "Jane Doe \u00b7 Wedding") in found
+    assert ("registry_claim", "Dutch oven") in found
+
+
+def test_permanently_deleted_rows_fall_back_to_the_log_or_a_number(signed_in, engine):
+    household_id = add_household(engine)
+    guest_id = add_guest(engine, household_id)
+    event_id = add_event(engine)
+    item_id = add_item(engine)
+    invite_and_answer(engine, guest_id, event_id)
+    claim_and_undo(engine, household_id, item_id)
+    with Session(engine) as session:
+        session.get(Guest, guest_id).nickname = "Janie"
+        session.commit()
+        for model, row_id in [(Guest, guest_id), (Event, event_id), (RegistryItem, item_id)]:
+            session.delete(session.get(model, row_id))
+            session.commit()
+    at(REVEAL_AT)
+
+    found = entries(signed_in, household_id, limit=100)
+
+    named = {(e["table"], e["action"], e["subject"]) for e in found}
+    # The insert and delete rows hold the whole guest, so their names survive. Others don't.
+    assert ("guest", "insert", "Jane Doe") in named
+    assert ("guest", "delete", "Jane Doe") in named
+    assert ("guest", "update", f"Guest #{guest_id}") in named
+    assert ("rsvp_response", "insert", f"Guest #{guest_id} \u00b7 Event #{event_id}") in named
+    assert ("registry_claim", "insert", f"Gift #{item_id}") in named
+
+
+def test_names_are_looked_up_in_batches(signed_in, engine):
+    def queries(household_id) -> int:
+        statements = []
+
+        def record(conn, cursor, statement, *args):
+            statements.append(statement)
+
+        event.listen(get_engine(), "before_cursor_execute", record)
+        try:
+            entries(signed_in, household_id, limit=100)
+        finally:
+            event.remove(get_engine(), "before_cursor_execute", record)
+        return len(statements)
+
+    def household_with(count, token) -> int:
+        household_id = add_household(engine, token=token)
+        for _ in range(count):
+            invite_and_answer(engine, add_guest(engine, household_id), add_event(engine))
+            claim_and_undo(engine, household_id, add_item(engine))
+        return household_id
+
+    at(REVEAL_AT)
+    one = household_with(1, "fake-link-token-000000001")
+    five = household_with(5, "fake-link-token-000000002")
+
+    assert queries(five) == queries(one)

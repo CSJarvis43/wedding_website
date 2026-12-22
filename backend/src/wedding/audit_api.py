@@ -13,7 +13,15 @@ from sqlmodel import Session, SQLModel, col, select
 from wedding import registry
 from wedding.auth import require_admin
 from wedding.db import get_session
-from wedding.models import AdminUser, AuditAction, AuditLog, Household
+from wedding.models import (
+    AdminUser,
+    AuditAction,
+    AuditLog,
+    Event,
+    Guest,
+    Household,
+    RegistryItem,
+)
 from wedding.registry_api import get_now
 from wedding.settings import get_settings
 
@@ -109,6 +117,8 @@ class Entry(BaseModel):
     table: str
     action: AuditAction
     actor: Actor
+    # Who or what the row is about. None for the household itself.
+    subject: str | None
     changes: list[Change]
 
 
@@ -149,13 +159,77 @@ def _changes(row: AuditLog) -> list[Change]:
     return changes
 
 
-def _entry(row: AuditLog) -> Entry:
+def _logged(row: AuditLog, field: str) -> Any:
+    """A column's value as the log row holds it: the new one for an update, or None."""
+    value = row.changes.get(field)
+    if row.action == AuditAction.update and value is not None:
+        return value[1]
+    return value
+
+
+def _guest_id(row: AuditLog) -> int | None:
+    return row.row_pk.get("id" if row.table_name == "guest" else "guest_id")
+
+
+def _subjects(session: Session, rows: list[AuditLog]) -> dict[int, str | None]:
+    """Each row's subject, by row id. One query per kind of name, however many rows there are.
+
+    Names are the current ones, removed rows included. Pass only rows the admin may see: a claim
+    row's subject is the gift's name.
+    """
+
+    def by_id(model: type[SQLModel], ids: set) -> dict:
+        ids.discard(None)
+        if not ids:
+            return {}
+        return {row.id: row for row in session.exec(select(model).where(col(model.id).in_(ids)))}
+
+    guests = by_id(Guest, {_guest_id(row) for row in rows})
+    events = by_id(Event, {row.row_pk.get("event_id") for row in rows})
+    items = by_id(
+        RegistryItem,
+        {_logged(row, "item_id") for row in rows if row.table_name == "registry_claim"},
+    )
+
+    def guest_name(row: AuditLog) -> str:
+        guest_id = _guest_id(row)
+        if guest := guests.get(guest_id):
+            return f"{guest.first_name} {guest.last_name}"
+        # Permanently deleted: an insert or delete row still holds the name.
+        logged = [_logged(row, field) for field in ("first_name", "last_name")]
+        return " ".join(filter(None, logged)) or f"Guest #{guest_id}"
+
+    def subject(row: AuditLog) -> str | None:
+        match row.table_name:
+            case "guest":
+                return guest_name(row)
+            case "rsvp_response" | "event_invitee":
+                event_id = row.row_pk["event_id"]
+                gathering = events.get(event_id)
+                name = gathering.name if gathering else f"Event #{event_id}"
+                return f"{guest_name(row)} · {name}"
+            case "photo":
+                return f"Photo #{row.row_pk['id']}"
+            case "registry_claim":
+                item_id = _logged(row, "item_id")
+                if item_id is None:
+                    return None
+                item = items.get(item_id)
+                return item.name if item else f"Gift #{item_id}"
+            case _:
+                return None
+
+    return {row.id: subject(row) for row in rows}
+
+
+def _entry(row: AuditLog, subject: str | None) -> Entry:
     return Entry(
         id=row.id,
         occurred_at=row.occurred_at,
         table=row.table_name,
         action=row.action,
         actor=Actor(row.actor.partition(":")[0]),
+        subject=subject,
         changes=_changes(row),
     )
 
@@ -231,8 +305,9 @@ def household_history(
         .limit(limit + 1)
     ).all()
     page = rows[:limit]
+    subjects = _subjects(session, page)
     return History(
-        entries=[_entry(row) for row in page],
+        entries=[_entry(row, subjects[row.id]) for row in page],
         next_before=page[-1].id if len(rows) > limit else None,
         claims_hidden_until=None if revealed else reveal_at,
     )
