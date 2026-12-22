@@ -659,6 +659,60 @@ def test_mark_answer_names_claimers_only_from_the_reveal(signed_in, engine):
     assert [claimer["display_name"] for claimer in body["claimers"]] == [FAMILY]
 
 
+# Remove a mark (#82)
+
+
+def mark_url(claim_id) -> str:
+    return f"/api/admin/registry/marks/{claim_id}"
+
+
+def claim_ids(engine) -> list[int]:
+    with Session(engine) as session:
+        return list(session.exec(select(RegistryClaim.id).order_by(RegistryClaim.id)))
+
+
+def test_remove_mark_requires_login(client, engine):
+    add_claim(engine, add_item(engine), None, 1)
+    [mark_id] = claim_ids(engine)
+
+    assert client.delete(mark_url(mark_id)).status_code == 401
+    assert claim_quantities(engine) == [(None, 1)]
+
+
+def test_remove_mark_restores_the_count_and_is_audited(signed_in, engine, admin):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, None, 2)
+    [mark_id] = claim_ids(engine)
+
+    response = signed_in.delete(mark_url(mark_id))
+
+    assert response.status_code == 204
+    [item] = signed_in.get(ITEMS).json()["items"]
+    assert (item["claimed"], item["admin_marks"]) == (0, [])
+    [row] = audit_rows(engine, "registry_claim", "delete")
+    assert row.actor == f"admin:{admin.id}"
+
+
+def test_remove_mark_never_touches_a_household_claim(signed_in, engine):
+    item_id = add_item(engine)
+    family = make_family(engine)
+    add_claim(engine, item_id, family, 1)
+    add_claim(engine, item_id, None, 1)
+    household_claim, mark = claim_ids(engine)
+    assert signed_in.delete(mark_url(mark)).status_code == 204
+
+    # The same answer for someone's claim as for no claim, so it can't be used to probe.
+    for claim_id in (household_claim, 9999, mark):
+        response = signed_in.delete(mark_url(claim_id))
+        assert (response.status_code, response.json()) == (404, {"detail": "Mark not found"})
+    assert claim_quantities(engine) == [(family, 1)]
+
+
+@pytest.mark.parametrize("claim_id", [0, 2**31])
+def test_remove_mark_rejects_an_impossible_id(signed_in, claim_id):
+    assert signed_in.delete(mark_url(claim_id)).status_code == 422
+
+
 # Reorder
 
 ORDER = "/api/admin/registry/order"

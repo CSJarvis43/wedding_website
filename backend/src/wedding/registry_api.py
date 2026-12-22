@@ -427,6 +427,26 @@ def mark_covered(
     return result
 
 
+@admin_router.delete("/marks/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_mark(
+    claim_id: Annotated[int, Path(ge=1, le=MAX_INT)], _admin: CurrentAdmin, session: DbSession
+) -> None:
+    """Take back an admin's mark.
+
+    A household's claim is a 404, the same as a missing id, so the answer never says that one
+    exists.
+    """
+    mark = session.exec(
+        select(RegistryClaim).where(
+            RegistryClaim.id == claim_id, col(RegistryClaim.household_id).is_(None)
+        )
+    ).one_or_none()
+    if mark is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Mark not found")
+    session.delete(mark)
+    session.commit()
+
+
 @admin_router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
 def set_order(body: Order, _admin: CurrentAdmin, session: DbSession) -> None:
     try:
