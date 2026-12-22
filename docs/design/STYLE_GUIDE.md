@@ -147,7 +147,7 @@ Two families, **self-hosted** with `@fontsource` (installed with pnpm, imported 
 | Small / help text | Jost | 400 | 14–15px | ink-muted |
 | Price | Jost | 500 | 16px | ink |
 | Nav links | Jost | 500 | 12px | UPPERCASE, letter-spacing 0.24em, ink |
-| Buttons | Jost | 600 | 13px | UPPERCASE, letter-spacing 0.24em |
+| Buttons | Jost | 600 | 13px (12px small) | UPPERCASE, letter-spacing 0.24em |
 
 In Tailwind these are `font-display` (Bodoni Moda) and `font-body` (Jost). Body text is `font-body` by default.
 
@@ -193,14 +193,41 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 | Final submit ("Send RSVP") | `--color-fig` | `--color-bg` | none |
 
 - Minimum height 52px (56px for the final submit), horizontal padding 28–48px.
+- Small (`size="sm"`), for cards, nav and admin rows: 44px tall, 12px text, 20px horizontal padding.
 - Hover: primary uses `--color-lilac-hover`; secondary fills with `--color-apricot-wash` and its text and border switch to `--color-terracotta-deep` (plain terracotta on the wash is 4.1, which fails); final submit changes to `--color-fig-hover`.
 - Use a real `<button>` for actions and `<a>` for navigation.
 
-### Links
+### Links, text links and text buttons
 - Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`.
 - On any wash, and in a hovered table row, links are terracotta-deep.
 
-Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (links in a hovered household row stay terracotta; the gift card's store link is lilac-deep).
+- A link or button that stands alone is at least 44px tall. Links inside a sentence aren't.
+- A text button (Cancel, Undo, Edit) looks like a text link. Underline offset is 4px; disabled is 50% opacity.
+- `<a>` navigates, `<button>` acts. The shared components are `TextLink` and `TextButton`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared components; links in a hovered household row stay terracotta; the gift card's store link is lilac-deep; the "Page not found" and "Back to households" links are under 44px).
+
+### Error note
+- Text in `--color-ink`, a 2px `--color-fig` left marker with 12px of padding, and a lucide `CircleAlert` icon. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
+- A field's error sits under the field and is linked with `aria-describedby`. An error that appears after an action or a failed load has `role="alert"`.
+- The shared component is `ErrorNote`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page).
+
+### Note panel
+- `--color-sage-wash` fill, ink text, 16px by 12px padding, an optional leading icon. Links in it are terracotta-deep.
+- For something worth knowing that isn't an error. At most one per page. The shared component is `Note`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Dialog
+- For confirm, claim and undo. Longer forms get a page.
+- `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
+- Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
+- The backdrop is pale: `--color-bg` at 85%. It fades in and out, with no other motion.
+- A dialog taller than the screen scrolls inside. Focus moves in on open, Escape closes, and focus returns to the trigger.
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
@@ -208,7 +235,7 @@ Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/
 - The invitation-code lookup sits in an apricot-wash panel with its label in terracotta-deep.
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
 - Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
-- Errors: text in `--color-ink` with a 2px `--color-fig` left marker and an icon, linked with `aria-describedby`. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
+- Errors use the error note below, linked with `aria-describedby`.
 
 ### Photos
 - Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption.
