@@ -215,6 +215,19 @@ describe('a lookup that does not sign in', () => {
     await act(async () => post.release(signedIn()))
   })
 
+  it('drops the message when a field is then left empty', async () => {
+    const { user } = setup(refused(500, 'nope'))
+    await typeName(user)
+    await user.click(findMe())
+    await screen.findByRole('alert')
+
+    await user.clear(firstName())
+    await user.click(findMe())
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(firstName()).toHaveAccessibleDescription('Enter your first name.')
+  })
+
   it('explains a refused choice and stays on the choices', async () => {
     const { user } = await getChoices([choices, refused(404, NOT_FOUND)])
     await user.click(radio('The Doe Family'))

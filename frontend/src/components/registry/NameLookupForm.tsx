@@ -107,6 +107,7 @@ export function NameLookupForm({
       else void send(chosen)
       return
     }
+    setFailure(null)
     const missing = FIELDS.filter(({ field }) => !values[field].trim())
     setErrors(
       Object.fromEntries(
