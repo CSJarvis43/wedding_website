@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
-import { Claimers } from '@/components/registry/AdminItemRow'
+import { Claimers, MarkStep } from '@/components/registry/AdminItemRow'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
+import { TextButton } from '@/components/ui/text-link'
 import { ApiError } from '@/lib/api'
 import {
   type AdminItem,
@@ -18,6 +19,7 @@ import {
   formatPrice,
   getAdminItems,
   type ItemInput,
+  markCovered,
   REGISTRY_ADMIN_KEY,
   REGISTRY_ITEMS_KEY,
   saveOrder,
@@ -44,8 +46,18 @@ function ErrorMessage({ children }: { children: string }) {
 const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404
 
+// `left` is what the step offered when it was sent.
+type MarkRequest = { id: number; quantity: number; left: number }
+
 // Which item a reorder moved, and which way, for giving the focus back.
 type Reorder = { ids: number[]; id: number; step: -1 | 1 }
+
+// The one inline question open on the page.
+type Step = { id: number; step: 'remove' | 'mark' }
+
+// How many more can be marked. Never below 0, even when over-claimed.
+const stillWanted = (item: AdminItem) =>
+  Math.max(item.desired - item.claimed, 0)
 
 const HEADING = 'items-heading'
 const ADD_FORM = 'add'
@@ -60,6 +72,10 @@ function ItemRow({
   moving,
   onMove,
   onEdit,
+  confirming,
+  markStep,
+  onAskMark,
+  onAskRemove,
   onRemove,
   onCancelRemove,
   removing,
@@ -72,6 +88,11 @@ function ItemRow({
   moving: boolean
   onMove: (step: -1 | 1) => void
   onEdit: () => void
+  // Which question is open in this row, if either.
+  confirming: boolean
+  markStep: ReactNode
+  onAskMark: () => void
+  onAskRemove: () => void
   onRemove: () => void
   onCancelRemove: () => void
   removing: boolean
@@ -79,7 +100,6 @@ function ItemRow({
   // Another item's edit is being saved.
   saving: boolean
 }) {
-  const [confirming, setConfirming] = useState(false)
   const questionId = `remove-question-${item.id}`
 
   return (
@@ -94,12 +114,25 @@ function ItemRow({
           {item.claimed} of {item.desired} claimed
         </span>
       </p>
+      {item.admin_marks.length > 0 && (
+        <ul aria-label={`Marks on ${item.name}`} className="mt-2">
+          {item.admin_marks.map((mark) => (
+            <li key={mark.id} className="text-ink">
+              {mark.quantity} marked by you
+            </li>
+          ))}
+        </ul>
+      )}
       {item.over_claimed && (
         <ErrorNote className="mt-2">
           {item.claimed - item.desired} more claimed than you asked for
         </ErrorNote>
       )}
-      {confirming ? (
+      {markStep ? (
+        <div key="mark" className="mt-2">
+          {markStep}
+        </div>
+      ) : confirming ? (
         // Keyed, so React doesn't reuse an action button as Cancel (no autoFocus then).
         <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">
           <p id={questionId} className="min-w-0 wrap-anywhere text-ink">
@@ -122,10 +155,7 @@ function ItemRow({
             aria-describedby={questionId}
             // The request can't be recalled, so don't offer to.
             disabled={removing}
-            onClick={() => {
-              setConfirming(false)
-              onCancelRemove()
-            }}
+            onClick={onCancelRemove}
           >
             Cancel
           </Button>
@@ -152,6 +182,15 @@ function ItemRow({
           >
             <ChevronDown aria-hidden="true" />
           </Button>
+          {stillWanted(item) > 0 && (
+            <TextButton
+              aria-label={`Mark covered: ${item.name}`}
+              data-focus={`mark-${item.id}`}
+              onClick={onAskMark}
+            >
+              Mark covered
+            </TextButton>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -167,7 +206,7 @@ function ItemRow({
             size="sm"
             aria-label={`Remove ${item.name}`}
             data-focus={`remove-${item.id}`}
-            onClick={() => setConfirming(true)}
+            onClick={onAskRemove}
           >
             Remove
           </Button>
@@ -267,6 +306,19 @@ export function RegistryAdminPage() {
       focusOn(`confirm-${id}`, HEADING)
     },
   })
+  const [step, setStep] = useState<Step | null>(null)
+  const mark = useMutation({
+    mutationFn: ({ id, quantity }: MarkRequest) => markCovered(id, quantity),
+    onSuccess: async (saved, { id }) => {
+      clearStale()
+      await refresh()
+      setStep((current) =>
+        current?.id === id && current.step === 'mark' ? null : current,
+      )
+      // With nothing left there is no button, so the new mark is the place to be.
+      focusOn(`mark-${id}`, `unmark-${saved.admin_marks.at(-1)?.id}`, HEADING)
+    },
+  })
   // A change that goes through makes an earlier failure old news.
   function clearStale() {
     if (reorder.isError) reorder.reset()
@@ -278,7 +330,8 @@ export function RegistryAdminPage() {
     create.isPending ||
       reorder.isPending ||
       update.isPending ||
-      remove.isPending,
+      remove.isPending ||
+      mark.isPending,
   )
   // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
@@ -306,6 +359,22 @@ export function RegistryAdminPage() {
     if (Object.keys(changes).length === 0) closeEdit(opened.id)
     else update.mutate({ id: opened.id, changes })
   }
+  function ask(next: Step) {
+    setStep(next)
+  }
+
+  function cancelStep(...focus: string[]) {
+    setStep(null)
+    focusOn(...focus)
+  }
+
+  // While a mark is being saved, its step holds still: the refetched list arrives first,
+  // and would call the gift covered by the very mark that is on its way.
+  const leftFor = (item: AdminItem) =>
+    mark.isPending && mark.variables.id === item.id
+      ? mark.variables.left
+      : stillWanted(item)
+
   const logout = useLogout()
   const items = registry.data?.items
 
@@ -419,10 +488,34 @@ export function RegistryAdminPage() {
                   onMove={(step) => move(index, step)}
                   onEdit={() => edit(item)}
                   saving={update.isPending}
+                  confirming={step?.id === item.id && step.step === 'remove'}
+                  markStep={
+                    step?.id === item.id &&
+                    step.step === 'mark' && (
+                      <MarkStep
+                        item={item}
+                        left={leftFor(item)}
+                        pending={mark.isPending}
+                        onMark={(quantity) =>
+                          mark.mutate({
+                            id: item.id,
+                            quantity,
+                            left: leftFor(item),
+                          })
+                        }
+                        onCancel={() =>
+                          cancelStep(`mark-${item.id}`, `edit-${item.id}`)
+                        }
+                        onControlGone={() => focusOn(`cancel-mark-${item.id}`)}
+                      />
+                    )
+                  }
+                  onAskMark={() => ask({ id: item.id, step: 'mark' })}
+                  onAskRemove={() => ask({ id: item.id, step: 'remove' })}
                   onRemove={() => remove.mutate(item.id)}
                   onCancelRemove={() => {
                     remove.reset()
-                    focusOn(`remove-${item.id}`)
+                    cancelStep(`remove-${item.id}`)
                   }}
                   removing={remove.isPending}
                   removeFailed={remove.isError && remove.variables === item.id}

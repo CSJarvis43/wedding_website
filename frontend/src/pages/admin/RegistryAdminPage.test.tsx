@@ -1,9 +1,13 @@
-import { QueryClient } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { focusManager, QueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { type AdminItem, REGISTRY_ITEMS_KEY } from '../../lib/registry'
+import {
+  type AdminItem,
+  REGISTRY_ADMIN_KEY,
+  REGISTRY_ITEMS_KEY,
+} from '../../lib/registry'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -1447,5 +1451,232 @@ describe('cleanup and pending state', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('button', { name: submit })[0]).toBeDisabled(),
     )
+  })
+})
+
+// A registry whose list a test can change, and where a mark saves like the real one: after a
+// tick, adding to the item's claimed count and its marks.
+function stubRegistry(
+  items: AdminItem[],
+  extra: Record<
+    string,
+    (init?: RequestInit) => Response | Promise<Response>
+  > = {},
+) {
+  const server = { items, nextMark: 100 }
+  const later = (response: Response) =>
+    new Promise<Response>((resolve) => setTimeout(resolve, 20, response))
+  const marks = Object.fromEntries(
+    items.map(({ id }) => [
+      `/api/admin/registry/items/${id}/marks`,
+      (init?: RequestInit) => {
+        const { quantity } = JSON.parse(init?.body as string) as {
+          quantity: number
+        }
+        const mark = {
+          id: server.nextMark++,
+          quantity,
+          created_at: '2027-03-01T18:00:00Z',
+        }
+        server.items = server.items.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                claimed: item.claimed + quantity,
+                admin_marks: [...item.admin_marks, mark],
+              }
+            : item,
+        )
+        return later(
+          Response.json(
+            server.items.find((item) => item.id === id),
+            { status: 201 },
+          ),
+        )
+      },
+    ]),
+  )
+  const fetchMock = stubFetch({
+    '/api/admin/me': me,
+    '/api/admin/registry/items': () => listOf(server.items),
+    ...marks,
+    ...extra,
+  })
+  renderRoute('/admin/registry')
+  return { server, fetchMock, user: userEvent.setup() }
+}
+
+// What a returning window does: the list is fetched again, with focus left where it was.
+function refetch() {
+  act(() => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+}
+
+const named = (name: string) => screen.getByRole('button', { name })
+const found = (name: string) => screen.findByRole('button', { name })
+const focused = (name: string) =>
+  waitFor(() => expect(named(name)).toHaveFocus())
+const picker = () => screen.queryByRole('group', { name: 'How many?' })
+
+describe('marking a gift covered', () => {
+  afterEach(() => focusManager.setFocused(undefined))
+
+  const oven = (changes: Partial<AdminItem> = {}) =>
+    item(3, 'Dutch oven', { desired: 3, ...changes })
+
+  async function open(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await found('Mark covered: Dutch oven'))
+  }
+
+  it('is offered only while some are left', async () => {
+    stubRegistry([
+      oven(),
+      item(1, 'Bath towels', { claimed: 4 }),
+      item(2, 'Cheese board', { claimed: 6, over_claimed: true }),
+    ])
+
+    expect(await found('Mark covered: Dutch oven')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Mark covered: Bath towels' }),
+    ).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Mark covered: Cheese board' }),
+    ).toBeNull()
+  })
+
+  it('asks how many, between one and the number left', async () => {
+    const { user, fetchMock } = stubRegistry([oven({ claimed: 1 })])
+
+    await open(user)
+
+    expect(named('Cancel')).toHaveFocus()
+    expect(picker()).toHaveTextContent('2 still needed')
+    expect(named('One fewer')).toHaveAttribute('aria-disabled', 'true')
+    await user.click(named('One more'))
+    expect(named('One more')).toHaveAttribute('aria-disabled', 'true')
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('just asks when only one is left', async () => {
+    const { user } = stubRegistry([oven({ claimed: 2 })])
+
+    await open(user)
+
+    expect(screen.getByText('Mark Dutch oven as covered?')).toBeInTheDocument()
+    expect(picker()).toBeNull()
+  })
+
+  it('keeps one step open on the page', async () => {
+    const { user } = stubRegistry([oven(), item(1, 'Bath towels')])
+
+    await open(user)
+    await user.click(named('Remove Bath towels'))
+
+    expect(screen.getByText('Remove Bath towels?')).toBeInTheDocument()
+    expect(picker()).toBeNull()
+
+    await user.click(named('Mark covered: Dutch oven'))
+
+    expect(screen.queryByText('Remove Bath towels?')).toBeNull()
+    expect(picker()).toBeInTheDocument()
+  })
+
+  it('sends nothing on Cancel, and goes back to the button', async () => {
+    const { user, fetchMock } = stubRegistry([oven()])
+
+    await open(user)
+    await user.click(named('Cancel'))
+
+    expect(picker()).toBeNull()
+    await focused('Mark covered: Dutch oven')
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('saves the mark, refetches both lists and shows it', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const { user, fetchMock } = stubRegistry([oven()])
+
+    await open(user)
+    await user.click(named('One more'))
+    await user.click(named('Mark covered'))
+
+    expect(await screen.findByText('2 marked by you')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 claimed')).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([
+      ['POST', '/api/admin/registry/items/3/marks', { quantity: 2 }],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ADMIN_KEY })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+    await focused('Mark covered: Dutch oven')
+    expect(picker()).toBeNull()
+  })
+
+  it('goes to the list heading once nothing is left', async () => {
+    const { user } = stubRegistry([oven({ claimed: 2 })])
+
+    await open(user)
+    await user.click(named('Mark covered'))
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+    expect(screen.queryByText(/already covered/)).toBeNull()
+  })
+
+  it('does not change what it shows while the mark is being saved', async () => {
+    const { server, user } = stubRegistry([oven()], {
+      '/api/admin/registry/items/3/marks': () => new Promise(() => {}),
+    })
+
+    await open(user)
+    await user.click(named('Mark covered'))
+    server.items = [oven({ claimed: 3 })]
+    refetch()
+
+    expect(await screen.findByText('3 of 3 claimed')).toBeInTheDocument()
+    expect(picker()).toHaveTextContent('3 still needed')
+    expect(screen.queryByText(/already covered/)).toBeNull()
+  })
+
+  it('follows what is left when the list changes under it', async () => {
+    const { server, user, fetchMock } = stubRegistry([oven()])
+
+    await open(user)
+    await user.click(named('One more'))
+    await user.click(named('One more'))
+    server.items = [oven({ claimed: 2 })]
+    refetch()
+
+    expect(
+      await screen.findByText('Mark Dutch oven as covered?'),
+    ).toBeInTheDocument()
+    expect(picker()).toBeNull()
+    // The picker went from under the focus.
+    await focused('Cancel')
+    await user.click(named('Mark covered'))
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([
+      ['POST', '/api/admin/registry/items/3/marks', { quantity: 1 }],
+    ])
+  })
+
+  it('leaves only Cancel when the list shows the gift covered', async () => {
+    const { server, user } = stubRegistry([oven()])
+
+    await open(user)
+    act(() => named('Mark covered').focus())
+    server.items = [oven({ claimed: 3 })]
+    refetch()
+
+    expect(
+      await screen.findByText('This gift is already covered.'),
+    ).toBeInTheDocument()
+    expect(picker()).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Mark covered/ })).toBeNull()
+    await focused('Cancel')
+    await user.click(named('Cancel'))
+    await focused('Edit Dutch oven')
   })
 })

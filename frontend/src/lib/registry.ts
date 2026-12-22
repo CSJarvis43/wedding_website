@@ -141,6 +141,11 @@ export function deleteItem(id: number): Promise<void> {
   return apiDelete(`${ADMIN_PATH}/items/${id}`)
 }
 
+// An admin's mark: a claim with no household.
+export function markCovered(id: number, quantity: number): Promise<AdminItem> {
+  return apiPost<AdminItem>(`${ADMIN_PATH}/items/${id}/marks`, { quantity })
+}
+
 export function saveOrder(ids: number[]): Promise<void> {
   return apiPut(`${ADMIN_PATH}/order`, { ids })
 }
