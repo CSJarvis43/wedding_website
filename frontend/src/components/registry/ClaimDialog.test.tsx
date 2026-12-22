@@ -981,6 +981,12 @@ const notMe = (dialog: ReturnType<typeof within>) =>
 
 const SIGN_OUT = ['POST', '/api/household/signout', undefined]
 
+// Off, but still focusable, so a keyboard user keeps their place.
+function expectOff(button: HTMLElement) {
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  expect(button).not.toHaveAttribute('disabled')
+}
+
 const signOuts = (server: ReturnType<typeof fakeRegistry>) =>
   server.sent().filter(([, url]) => url === '/api/household/signout')
 
@@ -1044,7 +1050,7 @@ describe('"Not you?" on the confirm step', () => {
 
     expect(server.sent()).toEqual([SIGN_OUT])
     await waitFor(() => expect(claim).toHaveAttribute('aria-disabled', 'true'))
-    expect(leave).toBeDisabled()
+    expectOff(leave)
     await act(async () => signout.release(answer(500)))
     expect(claim).not.toHaveAttribute('aria-disabled', 'true')
   })
@@ -1063,7 +1069,8 @@ describe('"Not you?" on the confirm step', () => {
       fireEvent.click(leave)
     })
 
-    await waitFor(() => expect(leave).toBeDisabled())
+    await waitFor(() => expectOff(leave))
+    fireEvent.click(leave)
     expect(signOuts(server)).toEqual([])
   })
 
@@ -1087,7 +1094,10 @@ describe('"Not you?" on the confirm step', () => {
 
     const second = await open(1)
 
-    expect(await notMe(second)).toBeDisabled()
+    const leave = await notMe(second)
+    expectOff(leave)
+    await user.click(leave)
+    expect(signOuts(server)).toEqual([])
   })
 
   it('drops what the last claim was refused for', async () => {

@@ -314,7 +314,11 @@ export function ClaimDialog({
         <p className="min-w-0 text-ink-muted">
           Claiming as {me.data.display_name}
         </p>
-        <TextButton disabled={claiming || leaving} onClick={signOut}>
+        {/* Not `disabled`, which would drop keyboard focus. */}
+        <TextButton
+          aria-disabled={claiming || leaving || undefined}
+          onClick={signOut}
+        >
           Not you?
         </TextButton>
       </div>
