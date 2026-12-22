@@ -19,7 +19,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | Token | Hex | Use |
 |---|---|---|
 | `--color-bg` | `#F7F3F2` | Page background (warm mist) |
-| `--color-surface` | `#FFFFFF` | Form fields |
+| `--color-surface` | `#FFFFFF` | Form fields, cards, table rows, picture backgrounds |
 | `--color-ink` | `#2E2A36` | Body text and headings ("plum ink"). Never pure black. |
 | `--color-ink-muted` | `#5F5A68` | Secondary text and help text |
 | `--color-ink-muted-warm` | `#4F4A57` | Secondary text on the apricot wash |
@@ -33,7 +33,7 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | `--color-lilac` | `#C3B1E1` | Primary button fill, selected states |
 | `--color-lilac-hover` | `#B39DD8` | Primary button hover |
 | `--color-lilac-deep` | `#6E5B8C` | The "&" between the names, focus ring |
-| `--color-lilac-wash` | `#ECE6F4` | Registry card |
+| `--color-lilac-wash` | `#ECE6F4` | The home page's Registry card, row and control hover. Not gift cards. |
 | `--color-lilac-light` | `#D9C9F0` | The "&" on the fig footer |
 | `--color-sage` | `#A3B8A0` | Hairline rules and dividers only. **Not for text.** |
 | `--color-sage-deep` | `#4F6B4C` | Eyebrow labels, form labels, event names |
@@ -44,11 +44,11 @@ Use tokens only. Never hard-code a hex value in a component. A lint rule enforce
 | Token | Hex | Use |
 |---|---|---|
 | `--color-terracotta` | `#A9573A` | Date line, text links, secondary buttons, RSVP deadline |
-| `--color-terracotta-deep` | `#7E3F28` | Terracotta text on the apricot wash (event times, labels) |
-| `--color-marigold` | `#D19A45` | Short title rules. **Not for text.** |
+| `--color-terracotta-deep` | `#7E3F28` | Terracotta text on a wash (event times, labels, links) |
+| `--color-marigold` | `#D19A45` | Short title rules, the current-page underline in the nav. **Not for text.** |
 | `--color-fig` | `#6B2D3E` | Footer background, final "Send RSVP" button, error marker |
 | `--color-fig-hover` | `#7D3A4C` | Final "Send RSVP" button hover |
-| `--color-apricot-wash` | `#F4E2D3` | Schedule band, invitation-code panel, Questions card |
+| `--color-apricot-wash` | `#F4E2D3` | Schedule band, name-lookup panel, Questions card |
 
 **Signature stripe:** a 6px band under the header in five equal segments, left to right: sage, lilac, marigold, terracotta, fig.
 
@@ -88,8 +88,9 @@ Safe text pairings:
 | lilac-deep on bg | 5.4 |
 | lilac-deep on surface | 5.9 |
 | terracotta on bg | 4.6 |
-| terracotta on surface (secondary buttons in admin rows) | 5.1 |
+| terracotta on surface (secondary buttons and links in rows and on cards) | 5.1 |
 | terracotta-deep on bg | 7.2 |
+| terracotta-deep on surface (hovered links on cards) | 8.0 |
 | ink on lilac (button) | 7.1 |
 | ink on lilac-hover (button hover) | 5.8 |
 | ink on apricot-wash | 11.1 |
@@ -98,6 +99,8 @@ Safe text pairings:
 | ink-muted on lilac-wash | 5.5 |
 | ink-muted on sage-wash | 5.4 |
 | terracotta-deep on apricot-wash | 6.3 |
+| terracotta-deep on lilac-wash (links in hovered rows) | 6.5 |
+| terracotta-deep on sage-wash (links in note panels) | 6.5 |
 | ink-muted-warm on apricot-wash | 6.8 |
 | sage-deep on apricot-wash | 4.7 |
 | sage-deep on sage-wash | 4.8 |
@@ -117,8 +120,9 @@ Control borders (3 or more):
 Rules that follow from this:
 
 - `--color-sage` (1.9) and `--color-marigold` (2.3) are **decorative only**: rules, borders, frames and the stripe, never text or meaningful icons.
+- One exception: the marigold underline under the current page in the guest and admin navs, 2.3 on bg (below the 3 that UI borders otherwise need). The link must also be weight 600 and carry `aria-current="page"`, so the line is never the only cue.
 - Text on a lilac button is always `--color-ink`, never white.
-- On the apricot wash, terracotta text must be `--color-terracotta-deep` (plain terracotta is 4.0, which fails).
+- On a wash, terracotta text must be `--color-terracotta-deep`. Plain terracotta fails on lilac-wash (4.2), apricot-wash (4.1) and sage-wash (4.2).
 - Field borders use `--color-field-border` (3.9 on white), not a light grey.
 - A new pairing that isn't in the table needs its ratio computed (4.5 or more for text, 3 or more for large text and UI borders) and added here in the same PR.
 
@@ -142,8 +146,9 @@ Two families, **self-hosted** with `@fontsource` (installed with pnpm, imported 
 | Eyebrow label | Jost | 500–600 | 12–13px | UPPERCASE, letter-spacing 0.24–0.3em, sage-deep |
 | Body | Jost | 400 | 16px | ink, line-height 1.6–1.7 |
 | Small / help text | Jost | 400 | 14–15px | ink-muted |
-| Nav links | Jost | 500 | 12px | UPPERCASE, letter-spacing 0.24em, ink |
-| Buttons | Jost | 600 | 13px | UPPERCASE, letter-spacing 0.24em |
+| Price | Jost | 500 | 16px | ink |
+| Nav links | Jost | 500 (600 for the current page) | 12px | UPPERCASE, letter-spacing 0.24em, ink |
+| Buttons | Jost | 600 | 13px (12px small) | UPPERCASE, letter-spacing 0.24em |
 
 In Tailwind these are `font-display` (Bodoni Moda) and `font-body` (Jost). Body text is `font-body` by default.
 
@@ -152,7 +157,7 @@ Signature details:
 - The ampersand between the names is **Bodoni Moda italic** in `--color-lilac-deep`: `Partner A <em class="amp">&amp;</em> Partner B`.
 - Dates are written `Saturday · 11.20.2027` in tracked Jost capitals, in terracotta.
 - The RSVP deadline ("October 23, 2027") is bold terracotta wherever it appears in body text.
-- Use sentence case for headings. Only eyebrows, nav, dates and buttons are uppercase.
+- Use sentence case for headings. Only eyebrows, nav, dates, buttons, form labels and tags are uppercase.
 - No other fonts. Never Inter, Roboto, Arial, Geist or a script font.
 
 ---
@@ -167,7 +172,7 @@ Signature details:
 - **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
 - **Hero:** one column with no photo: the date line, the couple's names, the reply-by line and the RSVP / Plan your trip buttons. The collage panes carry the photos (D19).
 - **Schedule:** full-width apricot band with three event columns. Each event's 2px top border rotates sage, marigold, lilac.
-- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile.
+- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile. Lilac-wash is this Registry card's color only: gift cards on the registry page are white (section 4).
 - **Mobile first:** everything must work at 360px wide with no horizontal scroll. The nav wraps (or collapses to a menu) and never overflows.
 
 ---
@@ -179,32 +184,101 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 ### Header and nav
 - Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
 - Links on the right in ink. RSVP is a small primary button in the nav.
+- The current page has `aria-current="page"`, weight 600 and a 2px marigold underline. Not in the code yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (it is weight 500).
 - The five-color signature stripe sits directly under the header on every page.
 
 ### Buttons
 | Variant | Fill | Text | Border |
 |---|---|---|---|
-| Primary (RSVP, Look up) | `--color-lilac` | `--color-ink` | none |
+| Primary (RSVP, Find me) | `--color-lilac` | `--color-ink` | none |
 | Secondary (Plan your trip, Travel) | transparent | `--color-terracotta` | 1px `--color-terracotta` |
 | Final submit ("Send RSVP") | `--color-fig` | `--color-bg` | none |
 
 - Minimum height 52px (56px for the final submit), horizontal padding 28–48px.
+- Small (`size="sm"`), for cards, nav and admin rows: 44px tall, 12px text, 20px horizontal padding.
 - Hover: primary uses `--color-lilac-hover`; secondary fills with `--color-apricot-wash` and its text and border switch to `--color-terracotta-deep` (plain terracotta on the wash is 4.1, which fails); final submit changes to `--color-fig-hover`.
 - Use a real `<button>` for actions and `<a>` for navigation.
 
-### Links
-- Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`. On the apricot wash use terracotta-deep.
+### Links, text links and text buttons
+- Inline text links are terracotta with an underline; hover darkens to `--color-terracotta-deep`.
+- On any wash, and in a hovered table row, links are terracotta-deep.
+
+- A link or button that stands alone is at least 44px tall. Links inside a sentence aren't.
+- A text button (Cancel, Undo, Edit) looks like a text link. Underline offset is 4px; disabled is 50% opacity.
+- `<a>` navigates, `<button>` acts. The shared components are `TextLink` and `TextButton`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared components; links in a hovered household row stay terracotta; the gift card's store link is lilac-deep; the "Page not found" and "Back to households" links are under 44px).
+
+### Error note
+- Text in `--color-ink`, a 2px `--color-fig` left marker with 12px of padding, and a lucide `CircleAlert` icon. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
+- A field's error sits under the field and is linked with `aria-describedby`. An error that appears after an action or a failed load has `role="alert"`.
+- The shared component is `ErrorNote`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (no shared component; no icon on the household list and household page load errors, `RequireAdmin`, or the flag list on the Postable import page).
+Known gap, not planned: the address page's load error has no `role="alert"`.
+
+### Note panel
+- `--color-sage-wash` fill, ink text, 16px by 12px padding, an optional leading icon. Links in it are terracotta-deep.
+- For something worth knowing that isn't an error. At most one per page. The shared component is `Note`.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Dialog
+- For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
+- `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
+- Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
+- The backdrop is pale: `--color-bg` at 85%. It fades in and out, with no other motion.
+- A dialog taller than the screen scrolls inside. Focus moves in on open, Escape closes, and focus returns to the trigger.
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
 - Field: white fill, 1px `--color-field-border`, square corners, 52px tall, 16px text (16px stops iOS from zooming).
-- The invitation-code lookup sits in an apricot-wash panel with its label in terracotta-deep.
+- The name lookup has its own panel (see "Name lookup" below).
 - Attending / Can't make it is a pair of radio buttons styled as joined segments. The selected one fills with `--color-lilac` and ink text. They stay real radios (Base UI `RadioGroup`) inside a `<fieldset>` with a `<legend>` naming the guest.
 - Checkbox (`ui/checkbox`): a native `<input type="checkbox">`, square 20px, 1px `--color-field-border` on white, filled `--color-lilac` with an `--color-ink` check when ticked. The label is the hit area and is at least 44px tall.
-- Errors: text in `--color-ink` with a 2px `--color-fig` left marker and an icon, linked with `aria-describedby`. Don't use bright red; it fights the palette. `--destructive` maps to `--color-fig`.
+- Errors use the error note above, linked with `aria-describedby`.
 
 ### Photos
-- Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption.
+- Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption. Registry gift pictures are the exception: they show whole (below).
+
+### Registry gift card
+- `--color-surface` with a 1px `--color-line` border.
+- Picture: the whole picture (`object-contain`) in a 4:3 box with a hairline below. With no picture, or one that fails to load: sage-wash with a gift icon and "No picture" in ink-muted.
+- Name in Bodoni Moda 24px at all widths. Price in Jost 500. Note in ink-muted.
+- "N of M still needed" (ink-muted) when more than one is wanted and some are left.
+- A tag sits at the picture's bottom left, 12px tracked capitals in ink with a check icon: "Yours (N)" on lilac when the household has claimed it (always with the count), otherwise "Purchased" on sage-wash once all are claimed.
+- Actions, along the bottom: a small lilac button, "I'll get this" or "Get another", only while some are left; an "Undo" text button on your own claim; "View at store", a terracotta text link that opens a new tab.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the card is a lilac wash, pictures are cropped with `object-cover` and square ones stretch the box, it says "N of M claimed", "Purchased" is a line in the text, the price is Bodoni and the store link lilac-deep).
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (the claim and undo actions and the "Yours (N)" tag).
+
+### Quantity picker and claim steps
+- Claiming and undoing happen in a dialog, one step at a time, with at most one lilac button per step.
+- Quantity picker, shown only when more than one is left: a "How many?" label, 44px minus and plus buttons (white, 1px field border, `aria-label` "One fewer" and "One more") around the number, and "N still needed". It stops at 1 and at the number left, where the button is at 50% opacity.
+- A guest who isn't signed in starts with the name lookup (below), under the title "First, who are you?", then goes on to confirm the same gift.
+- Confirm: titled with the gift's name. The picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left".
+- Done: titled "Thank you!". "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
+- Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button.
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+
+### Name lookup
+- The claim dialog's first step when the guest isn't signed in.
+- A line saying why the name is needed, then First name and Last name in an apricot-wash panel with terracotta-deep labels, and a lilac "Find me" button.
+- Errors are error notes below the panel. No match asks the guest to contact the couple; too many tries asks them to try later.
+- Several matches: "Which household are you in?" with stacked radios, joined, sentence case, 16px Jost 400, at least 52px tall each, then "Continue".
+
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+
+### Address form
+- Title "Your address", with the greeting and "Where should we send your invitation?" below it.
+- When an address is on file, a note panel says so and asks for a new one only if it changed. It never shows the address.
+- City, state and ZIP share one row from 640px. Below that, city has its own row and state and ZIP share one.
+- The fieldset keeps its `<legend>`, visually hidden.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95) (the question is the title, the note is plain text, city has its own row at every width, state and ZIP stack on phones, and the legend is visible).
 
 ### Photo collage
 - Each desktop guest page has a collage of the couple's photos in both side panes (`PhotoCollage`): full-width tiles alternating with pairs of stacked columns of matched height, so there are no gaps. 12px gaps, square tiles.
@@ -221,15 +295,76 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 
 ## 5. Admin pages
 
-The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and is data-heavy. It uses the **same tokens, fonts, square corners, no shadows and light page** as the guest site, so it never looks like a different product. It differs only in density:
+The admin dashboard (guest list, registry, RSVPs) is used by the couple, not guests, and is data-heavy. It uses the **same tokens, fonts, square corners, no shadows and light page** as the guest site, so it never looks like a different product. It differs only in density:
 
 - Body and table text 14–15px; table headers are Jost 12px uppercase tracked in `--color-sage-deep`.
 - Tighter spacing: use the lower end of the spacing scale (8–24px), and section padding of 32–48px.
-- Tables: white `--color-surface` rows with 1px `--color-line` row separators, no zebra shading. A selected or hovered row uses `--color-lilac-wash`.
+- Tables: white `--color-surface` rows with 1px `--color-line` row separators, no zebra shading. A selected or hovered row uses `--color-lilac-wash`, and its links turn terracotta-deep.
 - Controls (buttons, fields) keep their guest-site look and a 44px minimum touch target, but may drop to 44px tall from 52px.
 - Page titles use Bodoni Moda at the H2 size. Don't use the display or H1 sizes.
 - The signature stripe and the fig footer still appear. The five-color stripe sits under the header on every page, admin included.
 - All accessibility rules in section 6 apply unchanged.
+
+### Nav
+- Monogram and "Admin" on the left. "Households" and "Registry" (nav link type) and a small secondary "Log out" button on the right, wrapping at 360px.
+- The current section has `aria-current="page"`, weight 600 and a 2px marigold underline. Pages reached from the households list count as Households.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (the links sit on their own row under the monogram, the underline is lilac-deep, the current link is weight 500, and the household and import pages have no "Log out").
+
+### Page title with actions
+- Title and its marigold rule on the left, the page's actions on the right as small buttons, wrapping under the title when narrow.
+- On the households list the actions are the two imports, as secondary buttons.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Summary strip
+- Counts between two 1px `--color-line` hairlines, under the title: households, guests, and households waiting for an address.
+- The number is Jost 500 ink, its label ink-muted. Counts cover the whole list, whatever the search or filter shows.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Search and filter
+- A 44px search field labelled "Find a household", and joined radio segments "All", "Waiting", "On file" (44px, 12px, legend "Address").
+- Search ignores case and combines with the filter. No matches shows "No households match." in the table.
+- The search text stays in the browser and out of the URL, since it can hold names.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Status
+- Always an icon and text. "Waiting" (clock icon, ink, Jost 500) stands out; "On file" (check icon, ink-muted) recedes.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Tables
+- Below 480px the Guests column is hidden and the count ("2 guests", ink-muted) sits under the household name.
+- Row links turn terracotta-deep when the row is hovered (`group/row` on the row, `group-hover/row:text-terracotta-deep` on the link).
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Household page and back link
+- Back link: a text link with an arrow and the page's name ("Households"), above the title. The household page and both import pages use the same one.
+- From 768px, two columns at 3:2: guests on the left, address and personal link on the right. One column below.
+- The "Guests", "Address" and "Personal link" headings are Bodoni Moda 24px at all widths.
+
+Not in the code yet: [#95](https://github.com/CSJarvis43/wedding_website/issues/95).
+
+### Registry list
+- White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
+- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks how many; where that step appears is decided in [#82](https://github.com/CSJarvis43/wedding_website/issues/82).
+- A gift marked by an admin shows "N marked by you" and a "Remove mark" text button.
+- More claimed than wanted is an error note: "N more claimed than you asked for".
+- Before the reveal, a note panel with a lock icon above the list: "Who claimed what appears on [date]. Until then, you only see how many are covered."
+- After the reveal the banner goes, and each item lists its claimers under a hairline and a "From" eyebrow: name, quantity, date.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (no picture; the arrows, "Edit" and "Remove" are terracotta-bordered buttons; the name is 24px).
+Not built yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (mark covered and remove mark, over-claimed note, reveal banner, claimers).
+
+### Item form
+- At most 720px wide. Fields are 44px tall; price and quantity sit side by side from 640px. Optional fields say "(optional)" in the label.
+- Help text (ink-muted, 14px) and then any error note sit under their field, both linked with `aria-describedby`.
+- A small lilac submit button and a "Cancel" text button.
+
+Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (fields are 52px, no label says "(optional)", the picture link has no help text, and "Cancel" is a secondary button).
 
 ---
 
@@ -238,7 +373,7 @@ The admin dashboard (guest list, RSVPs) is used by the couple, not guests, and i
 - Every text pairing comes from the contrast table above.
 - Visible focus on everything interactive: `outline: 2px solid var(--color-lilac-deep); outline-offset: 2px`. On the fig footer, use `--color-lilac-light`.
 - Touch targets at least 44 × 44px.
-- Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">`, forms built from `<label>`, `<fieldset>` and `<legend>`.
+- Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">` (`"Admin"` on admin pages), forms built from `<label>`, `<fieldset>` and `<legend>`.
 - Icons are stroke icons in `currentColor`: inline SVG, or lucide (the project's icon library, `iconLibrary` in `components.json`, which draws stroke icons). Icon-only buttons have an `aria-label`. No emoji in the UI.
 - Respect `prefers-reduced-motion`. Animation is subtle fades only, with one exception: the photo collage's drift (D19). It has a visible pause toggle (WCAG 2.2.2), and under `prefers-reduced-motion` it stands still and the toggle isn't shown.
 
@@ -268,7 +403,7 @@ Copy into the PR description for any UI change (it is also in the PR template):
 - [ ] Square corners, no shadows, no gradients (the stripe's hard stops excepted)
 - [ ] Page background is light; the fig footer is the only dark band
 - [ ] Sage and marigold used only for lines and decoration, never text
-- [ ] Terracotta text on the apricot wash uses terracotta-deep
+- [ ] Terracotta text on a wash uses terracotta-deep
 - [ ] Every text/background pairing is in the contrast table
 - [ ] Works at 360px wide with no horizontal scroll
 - [ ] Visible focus states, 44px touch targets, labelled form fields

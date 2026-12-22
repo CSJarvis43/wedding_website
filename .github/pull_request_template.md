@@ -24,7 +24,7 @@ Closes #
 - [ ] Square corners, no shadows, no gradients (the stripe's hard stops excepted)
 - [ ] Page background is light; the fig footer is the only dark band
 - [ ] Sage and marigold used only for lines and decoration, never text
-- [ ] Terracotta text on the apricot wash uses terracotta-deep
+- [ ] Terracotta text on a wash uses terracotta-deep
 - [ ] Every text/background pairing is in the contrast table
 - [ ] Works at 360px wide with no horizontal scroll
 - [ ] Visible focus states, 44px touch targets, labelled form fields
