@@ -1,13 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
-import { apiGet, apiPost } from '@/lib/api'
+import { apiGet } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { useLogout } from './useLogout'
 
 type HouseholdSummary = {
   id: number
@@ -23,24 +24,16 @@ const headerCell =
   'px-4 py-3 text-left text-xs font-medium tracking-caps text-sage-deep uppercase'
 
 export function HouseholdsPage() {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const households = useQuery({
     queryKey: ['admin', 'households'],
     queryFn: () => apiGet<HouseholdSummary[]>('/api/admin/households'),
   })
   useLoginRedirect(households.error)
-  const logout = useMutation({
-    mutationFn: () => apiPost('/api/admin/logout'),
-    onSuccess: () => {
-      // Drop every cached admin answer so nothing shows to the next person at this screen.
-      queryClient.removeQueries({ queryKey: ['admin'] })
-      navigate('/admin/login')
-    },
-  })
+  const logout = useLogout()
 
   return (
     <AdminLayout
+      nav
       actions={
         <Button
           variant="secondary"

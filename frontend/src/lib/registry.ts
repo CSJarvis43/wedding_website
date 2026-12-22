@@ -1,4 +1,4 @@
-import { apiGet } from './api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
 
 // An item as guests see it. It never says who claimed anything.
 export type RegistryItem = {
@@ -38,4 +38,119 @@ const dollars = new Intl.NumberFormat('en-US', {
 
 export function formatPrice(cents: number): string {
   return dollars.format(cents / 100)
+}
+
+// Admin management. Admins see the real claimed count, which can exceed `desired`.
+
+export type AdminItem = RegistryItem & {
+  position: number
+  over_claimed: boolean
+  admin_marks: { id: number; quantity: number; created_at: string }[]
+}
+
+export type AdminRegistry = {
+  revealed: boolean
+  reveal_at: string
+  items: AdminItem[]
+}
+
+// What the admin API accepts when creating an item. A PATCH takes any subset.
+export type ItemInput = Pick<
+  RegistryItem,
+  'name' | 'note' | 'price_cents' | 'store_url' | 'image_url' | 'desired'
+>
+
+// Under 'admin', so logging out clears it.
+export const REGISTRY_ADMIN_KEY = ['admin', 'registry'] as const
+
+const ADMIN_PATH = '/api/admin/registry'
+
+export function getAdminItems(): Promise<AdminRegistry> {
+  return apiGet<AdminRegistry>(`${ADMIN_PATH}/items`)
+}
+
+export function createItem(input: ItemInput): Promise<AdminItem> {
+  return apiPost<AdminItem>(`${ADMIN_PATH}/items`, input)
+}
+
+export function updateItem(
+  id: number,
+  changes: Partial<ItemInput>,
+): Promise<AdminItem> {
+  return apiPatch<AdminItem>(`${ADMIN_PATH}/items/${id}`, changes)
+}
+
+export function deleteItem(id: number): Promise<void> {
+  return apiDelete(`${ADMIN_PATH}/items/${id}`)
+}
+
+export function saveOrder(ids: number[]): Promise<void> {
+  return apiPut(`${ADMIN_PATH}/order`, { ids })
+}
+
+// The fields of `input` that differ from the item, for a PATCH.
+export function changesTo(
+  item: ItemInput,
+  input: ItemInput,
+): Partial<ItemInput> {
+  return Object.fromEntries(
+    Object.entries(input).filter(
+      ([field, value]) => value !== item[field as keyof ItemInput],
+    ),
+  )
+}
+
+// The API's limits (backend registry_api.py).
+export const MAX_DESIRED = 1000
+const MAX_PRICE_CENTS = 2_147_483_647
+
+// A typed dollar amount as whole cents. Null means no price, undefined means unreadable.
+export function dollarsToCents(text: string): number | null | undefined {
+  const value = text.trim()
+  if (value === '') return null
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(value)) return undefined
+  const cents = Math.round(Number(value.replaceAll(',', '')) * 100)
+  return cents <= MAX_PRICE_CENTS ? cents : undefined
+}
+
+export function centsToDollars(cents: number | null): string {
+  return cents === null ? '' : (cents / 100).toFixed(2)
+}
+
+// The item form's fields, as typed.
+export type ItemFields = {
+  name: string
+  note: string
+  price: string
+  store_url: string
+  image_url: string
+  desired: string
+}
+
+export type ItemErrors = Partial<Record<keyof ItemFields, string>>
+
+const WEB_LINK = /^https?:\/\/\S+$/
+
+export function validateItem(fields: ItemFields): ItemErrors {
+  const errors: ItemErrors = {}
+  if (!fields.name.trim()) errors.name = 'Enter a name.'
+  if (dollarsToCents(fields.price) === undefined) {
+    errors.price = 'Enter a price in dollars, such as 350.00.'
+  }
+  if (!WEB_LINK.test(fields.store_url.trim())) {
+    errors.store_url = 'Enter a link starting with http:// or https://.'
+  }
+  const image = fields.image_url.trim()
+  if (image && !WEB_LINK.test(image)) {
+    errors.image_url = 'Use a link starting with http:// or https://.'
+  }
+  const desired = fields.desired.trim()
+  if (
+    !/^\d+$/.test(desired) ||
+    Number(desired) < 1 ||
+    Number(desired) > MAX_DESIRED
+  ) {
+    errors.desired = `Enter a whole number from 1 to ${MAX_DESIRED}.`
+  }
+  return errors
 }

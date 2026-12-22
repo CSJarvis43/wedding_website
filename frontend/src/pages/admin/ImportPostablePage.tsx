@@ -547,6 +547,7 @@ export function ImportPostablePage() {
 
   return (
     <AdminLayout
+      nav
       actions={
         <Link
           to="/admin"

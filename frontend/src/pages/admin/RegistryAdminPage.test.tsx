@@ -1,0 +1,1363 @@
+import { QueryClient } from '@tanstack/react-query'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { type AdminItem, REGISTRY_ITEMS_KEY } from '../../lib/registry'
+import { renderRoute } from '../../test/renderRoute'
+import { stubFetch } from '../../test/stubFetch'
+
+const me = () => Response.json({ email: 'admin@example.com' })
+
+function item(id: number, name: string, changes: Partial<AdminItem> = {}) {
+  return {
+    id,
+    name,
+    note: null,
+    price_cents: null,
+    store_url: `https://store.example.com/item-${id}`,
+    image_url: null,
+    desired: 4,
+    claimed: 0,
+    position: id - 1,
+    over_claimed: false,
+    admin_marks: [],
+    ...changes,
+  }
+}
+
+function listOf(items: AdminItem[]) {
+  return Response.json({
+    revealed: false,
+    reveal_at: '2099-01-01T00:00:00Z',
+    items,
+  })
+}
+
+const list = () => listOf([])
+
+async function rows() {
+  const items = await screen.findByRole('list', { name: 'Registry items' })
+  return within(items).getAllByRole('listitem')
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+type Fetch = ReturnType<typeof stubFetch>
+
+// The requests that change something, as [method, url, body].
+function writes(fetchMock: Fetch) {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method && init.method !== 'GET')
+    .map(([url, init]) => [
+      init?.method,
+      url,
+      init?.body ? JSON.parse(init.body as string) : undefined,
+    ])
+}
+
+async function addForm() {
+  return within(await screen.findByRole('form', { name: 'Add an item' }))
+}
+
+async function addItem(values: Record<string, string>) {
+  const user = userEvent.setup()
+  const form = await addForm()
+  for (const [label, value] of Object.entries(values)) {
+    const field = form.getByLabelText(label)
+    await user.clear(field)
+    if (value) await user.type(field, value)
+  }
+  await user.click(form.getByRole('button', { name: 'Add item' }))
+  return form
+}
+
+const VALID = {
+  Name: 'Dutch oven',
+  'Store link': 'https://store.example.com/dutch-oven',
+}
+
+describe('RegistryAdminPage', () => {
+  it('sends a visitor who is not logged in to the login page', async () => {
+    stubFetch({
+      '/api/admin/me': () =>
+        Response.json({ detail: 'Not logged in' }, { status: 401 }),
+    })
+    const router = renderRoute('/admin/registry')
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+
+  it('marks Registry current in the admin navigation', async () => {
+    stubFetch({ '/api/admin/me': me, '/api/admin/registry/items': list })
+    renderRoute('/admin/registry')
+
+    const nav = await screen.findByRole('navigation', { name: 'Admin' })
+    expect(within(nav).getByRole('link', { name: 'Registry' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(
+      within(nav).getByRole('link', { name: 'Households' }),
+    ).not.toHaveAttribute('aria-current')
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Registry' }),
+    ).toBeInTheDocument()
+  })
+
+  it('lists the items in the served order with their details', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([
+          item(3, 'Dutch oven', {
+            note: 'Any color',
+            price_cents: 35000,
+          }),
+          item(1, 'Bath towels', { desired: 2, claimed: 2 }),
+          item(2, 'Cheese board', {
+            claimed: 5,
+            over_claimed: true,
+          }),
+        ]),
+    })
+    renderRoute('/admin/registry')
+
+    const [oven, towels, board] = await rows()
+    expect(
+      within(oven).getByRole('heading', { name: 'Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(within(oven).getByText('Any color')).toBeInTheDocument()
+    expect(within(oven).getByText('$350.00')).toBeInTheDocument()
+    expect(within(oven).getByText('0 of 4 claimed')).toBeInTheDocument()
+    expect(within(towels).getByText('Bath towels')).toBeInTheDocument()
+    expect(within(towels).getByText('2 of 2 claimed')).toBeInTheDocument()
+    expect(within(towels).queryByText(/\$/)).toBeNull()
+    expect(within(board).getByText('5 of 4 claimed')).toBeInTheDocument()
+  })
+
+  it('says so when there are no items', async () => {
+    stubFetch({ '/api/admin/me': me, '/api/admin/registry/items': list })
+    renderRoute('/admin/registry')
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Registry items' })).toBeNull()
+  })
+
+  it('shows an alert when the list fails to load', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => new Response(null, { status: 500 }),
+    })
+    renderRoute('/admin/registry')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load the registry. Try again.",
+    )
+  })
+
+  it('goes to the login page when the session has expired', async () => {
+    let loggedIn = true
+    stubFetch({
+      '/api/admin/me': () =>
+        loggedIn
+          ? me()
+          : Response.json({ detail: 'Not logged in' }, { status: 401 }),
+      '/api/admin/registry/items': () => {
+        loggedIn = false
+        return Response.json({ detail: 'Not logged in' }, { status: 401 })
+      },
+    })
+    const router = renderRoute('/admin/registry')
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+
+  it('logs out from the registry page', async () => {
+    let loggedIn = true
+    stubFetch({
+      '/api/admin/me': () =>
+        loggedIn
+          ? me()
+          : Response.json({ detail: 'Not logged in' }, { status: 401 }),
+      '/api/admin/registry/items': list,
+      '/api/admin/logout': () => {
+        loggedIn = false
+        return new Response(null, { status: 204 })
+      },
+    })
+    const router = renderRoute('/admin/registry')
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Log out' }),
+    )
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+})
+
+describe('adding a registry item', () => {
+  it('asks for a name and sends nothing when submitted empty', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem({})
+
+    expect(form.getByText('Enter a name.')).toBeInTheDocument()
+    expect(form.getByLabelText('Name')).toHaveAccessibleDescription(
+      'Enter a name.',
+    )
+    expect(form.getByLabelText('Name')).toBeInvalid()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('checks the store link and the quantity', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem({
+      Name: 'Dutch oven',
+      'Store link': 'ftp://x',
+      'How many': '0',
+    })
+
+    expect(form.getByLabelText('Store link')).toHaveAccessibleDescription(
+      'Enter a link starting with http:// or https://.',
+    )
+    expect(form.getByLabelText('How many')).toHaveAccessibleDescription(
+      'Enter a whole number from 1 to 1000.',
+    )
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('posts the item, clears the form and refetches both lists', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    let items: AdminItem[] = []
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return listOf(items)
+        items = [item(1, 'Dutch oven')]
+        return Response.json(items[0], { status: 201 })
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem({ ...VALID, 'How many': '4', 'Price in dollars': '350' })
+
+    const [row] = await rows()
+    expect(within(row).getByText('Dutch oven')).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([
+      [
+        'POST',
+        '/api/admin/registry/items',
+        {
+          name: 'Dutch oven',
+          note: null,
+          price_cents: 35000,
+          store_url: 'https://store.example.com/dutch-oven',
+          image_url: null,
+          desired: 4,
+        },
+      ],
+    ])
+    expect((await addForm()).getByLabelText('Name')).toHaveValue('')
+    // The guests' list is stale too.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('names the fields the server refused and keeps what was typed', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json(
+              {
+                detail: [
+                  { loc: ['body', 'store_url'], type: 'string_pattern' },
+                  { loc: ['body', 'price_cents'], type: 'less_than_equal' },
+                ],
+              },
+              { status: 422 },
+            )
+          : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    const alert = await form.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Check these fields: Store link, Price in dollars.',
+    )
+    expect(form.getByLabelText('Store link')).toHaveAccessibleDescription(
+      'Check these fields: Store link, Price in dollars.',
+    )
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+  })
+
+  it("shows the server's message", async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json({ detail: 'Registry is full.' }, { status: 409 })
+          : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    expect(await form.findByRole('alert')).toHaveTextContent(
+      'Registry is full.',
+    )
+  })
+
+  it('goes to the login page when the session expired before saving', async () => {
+    let loggedIn = true
+    stubFetch({
+      '/api/admin/me': () =>
+        loggedIn
+          ? me()
+          : Response.json({ detail: 'Not logged in' }, { status: 401 }),
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return list()
+        loggedIn = false
+        return Response.json({ detail: 'Not logged in' }, { status: 401 })
+      },
+    })
+    const router = renderRoute('/admin/registry')
+
+    await addItem(VALID)
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+})
+
+const OVEN = item(3, 'Dutch oven', { note: 'Any color', price_cents: 35000 })
+
+async function startEditing() {
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Dutch oven' }),
+  )
+  const form = within(screen.getByRole('form', { name: 'Edit Dutch oven' }))
+  const save = () => user.click(form.getByRole('button', { name: 'Save' }))
+  return { user, form, save }
+}
+
+// The list holds `current`; a PATCH answers with `patched`, which may change it.
+function stubItem(patched: (current: AdminItem[]) => Response) {
+  const current = [OVEN]
+  return stubFetch({
+    '/api/admin/me': me,
+    '/api/admin/registry/items': () => listOf(current),
+    '/api/admin/registry/items/3': () => patched(current),
+  })
+}
+
+const saved = (changes: Partial<AdminItem>) => (current: AdminItem[]) => {
+  current[0] = { ...current[0], ...changes }
+  return Response.json(current[0])
+}
+
+describe('editing a registry item', () => {
+  it('swaps the row for a prefilled form', async () => {
+    stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { form } = await startEditing()
+
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+    expect(form.getByLabelText('Name')).toHaveFocus()
+    expect(form.getByLabelText('Note')).toHaveValue('Any color')
+    expect(form.getByLabelText('Price in dollars')).toHaveValue('350.00')
+    expect(form.getByLabelText('Store link')).toHaveValue(OVEN.store_url)
+    expect(form.getByLabelText('Picture link')).toHaveValue('')
+    expect(form.getByLabelText('How many')).toHaveValue('4')
+    expect(screen.queryByText('0 of 4 claimed')).toBeNull()
+  })
+
+  it('sends only what changed and shows the saved item', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubItem(saved({ name: 'Stand mixer' }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.clear(form.getByLabelText('Name'))
+    await user.type(form.getByLabelText('Name'), 'Stand mixer')
+    await save()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Stand mixer' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull()
+    expect(writes(fetchMock)).toEqual([
+      ['PATCH', '/api/admin/registry/items/3', { name: 'Stand mixer' }],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('sends null for a cleared price and note', async () => {
+    const fetchMock = stubItem(saved({ price_cents: null, note: null }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.clear(form.getByLabelText('Price in dollars'))
+    await user.clear(form.getByLabelText('Note'))
+    await save()
+
+    await waitFor(() =>
+      expect(writes(fetchMock)).toEqual([
+        [
+          'PATCH',
+          '/api/admin/registry/items/3',
+          { note: null, price_cents: null },
+        ],
+      ]),
+    )
+  })
+
+  it('sends nothing when nothing changed', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { save } = await startEditing()
+    await save()
+
+    expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('restores the row on Cancel without a request', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const { user, form } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' changed')
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('shows the error and keeps the form open on a 404', async () => {
+    stubItem(() => Response.json({ detail: 'Item not found' }, { status: 404 }))
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    expect(await form.findByRole('alert')).toHaveTextContent('Item not found')
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven 2')
+  })
+
+  it('says so when the item turns out to be gone', async () => {
+    stubItem((current) => {
+      current.length = 0
+      return Response.json({ detail: 'Item not found' }, { status: 404 })
+    })
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+  })
+})
+
+describe('removing a registry item', () => {
+  async function askToRemove() {
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    return user
+  }
+
+  it('asks first and sends nothing until confirmed', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    await askToRemove()
+
+    expect(screen.getByText('Remove Dutch oven?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('leaves the item alone on Cancel', async () => {
+    const fetchMock = stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByText('Remove Dutch oven?')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Remove Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it('deletes the item and refetches the list on Confirm', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubItem((current) => {
+      current.length = 0
+      return new Response(null, { status: 204 })
+    })
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toEqual([
+      ['DELETE', '/api/admin/registry/items/3', undefined],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('shows an alert and keeps the item when removing fails', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove the item. Try again.",
+    )
+    expect(
+      screen.getByRole('heading', { name: 'Dutch oven' }),
+    ).toBeInTheDocument()
+  })
+
+  it('says so when the item was already gone', async () => {
+    stubItem((current) => {
+      current.length = 0
+      return Response.json({ detail: 'Item not found' }, { status: 404 })
+    })
+    renderRoute('/admin/registry')
+
+    const user = await askToRemove()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(await screen.findByText('No items yet.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+  })
+})
+
+describe('reordering registry items', () => {
+  const THREE = [
+    item(1, 'Dutch oven'),
+    item(2, 'Bath towels'),
+    item(3, 'Cheese board'),
+  ]
+
+  // The list serves the items in the order last saved by `put`.
+  function stubOrder(put: (ids: number[]) => Response | Promise<Response>) {
+    let current = THREE
+    return stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': (init) => {
+        const { ids } = JSON.parse(init?.body as string) as { ids: number[] }
+        current = ids.map((id) => THREE.find((i) => i.id === id)!)
+        return put(ids)
+      },
+    })
+  }
+
+  const noContent = () => new Response(null, { status: 204 })
+
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  const names = async () =>
+    (await rows()).map((row) => within(row).getByRole('heading').textContent)
+
+  it('cannot move the first item up or the last one down', async () => {
+    stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    expect(await button('Move Dutch oven up')).toBeDisabled()
+    expect(await button('Move Dutch oven down')).toBeEnabled()
+    expect(await button('Move Cheese board up')).toBeEnabled()
+    expect(await button('Move Cheese board down')).toBeDisabled()
+  })
+
+  it('saves the new order and shows the refetched list', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const fetchMock = stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    await waitFor(async () =>
+      expect(await names()).toEqual([
+        'Dutch oven',
+        'Cheese board',
+        'Bath towels',
+      ]),
+    )
+    expect(writes(fetchMock)).toEqual([
+      ['PUT', '/api/admin/registry/order', { ids: [1, 3, 2] }],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('moves an item down', async () => {
+    const fetchMock = stubOrder(noContent)
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Dutch oven down'))
+
+    await waitFor(() =>
+      expect(writes(fetchMock)).toEqual([
+        ['PUT', '/api/admin/registry/order', { ids: [2, 1, 3] }],
+      ]),
+    )
+  })
+
+  it('disables every move button while saving', async () => {
+    stubOrder(() => new Promise<Response>(() => {}))
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    for (const move of screen.getAllByRole('button', { name: /^Move / })) {
+      expect(move).toBeDisabled()
+    }
+  })
+
+  it("shows the server's message and refetches when saving fails", async () => {
+    const fetchMock = stubOrder(() =>
+      Response.json(
+        { detail: 'The order must list every item exactly once.' },
+        { status: 422 },
+      ),
+    )
+    renderRoute('/admin/registry')
+
+    await userEvent.click(await button('Move Cheese board up'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The order must list every item exactly once.',
+    )
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === '/api/admin/registry/items',
+        ),
+      ).toHaveLength(2),
+    )
+  })
+})
+
+describe('while a change is being saved', () => {
+  const never = () => new Promise<Response>(() => {})
+
+  // Two items, and a PATCH or DELETE on the first that never answers.
+  function stubHanging() {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([OVEN, item(4, 'Bath towels')]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('cannot cancel a remove that is already on its way', async () => {
+    stubHanging()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    )
+  })
+
+  it('cannot cancel or leave an edit that is already on its way', async () => {
+    stubHanging()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    await waitFor(() =>
+      expect(form.getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    )
+    // Opening another item's form would look like cancelling too.
+    expect(
+      screen.getByRole('button', { name: 'Edit Bath towels' }),
+    ).toBeDisabled()
+  })
+})
+
+describe('keyboard focus', () => {
+  // A small server: the items it lists change as the page saves. Saves answer after a tick,
+  // so the buttons really are disabled in between.
+  function stubServer({ failOrder = false } = {}) {
+    let current = [
+      item(1, 'Dutch oven'),
+      item(2, 'Bath towels'),
+      item(3, 'Cheese board'),
+    ]
+    const later = (response: Response) =>
+      new Promise<Response>((resolve) => setTimeout(resolve, 20, response))
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': (init) => {
+        if (failOrder) return later(new Response(null, { status: 500 }))
+        const { ids } = JSON.parse(init?.body as string) as { ids: number[] }
+        current = ids.map((id) => current.find((i) => i.id === id)!)
+        return later(new Response(null, { status: 204 }))
+      },
+      '/api/admin/registry/items/2': (init) => {
+        if (init?.method === 'DELETE') {
+          current = current.filter((i) => i.id !== 2)
+          return later(new Response(null, { status: 204 }))
+        }
+        const changes = JSON.parse(init?.body as string) as Partial<AdminItem>
+        current = current.map((i) => (i.id === 2 ? { ...i, ...changes } : i))
+        return later(Response.json(current[1]))
+      },
+    })
+    renderRoute('/admin/registry')
+    return userEvent.setup()
+  }
+
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  // Browsers drop focus from a button that becomes disabled; jsdom leaves it there. Do
+  // what a browser would, or returning to the same button would pass without any code.
+  function dropFocus() {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    elsewhere.remove()
+    expect(document.body).toHaveFocus()
+  }
+
+  const expectFocus = (name: string) =>
+    waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+
+  it.each([
+    ['Move Cheese board up', 'Move Cheese board up'],
+    ['Move Dutch oven down', 'Move Dutch oven down'],
+    // At an end the used button is disabled, so the item's other one gets it.
+    ['Move Bath towels up', 'Move Bath towels down'],
+    ['Move Bath towels down', 'Move Bath towels up'],
+  ])('after "%s" goes to "%s"', async (used, focused) => {
+    const user = stubServer()
+
+    await user.click(await button(used))
+    dropFocus()
+
+    await expectFocus(focused)
+  })
+
+  it('returns to the move button when saving the order fails', async () => {
+    const user = stubServer({ failOrder: true })
+
+    await user.click(await button('Move Bath towels up'))
+    dropFocus()
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await expectFocus('Move Bath towels up')
+  })
+
+  it('returns to Edit after cancelling an edit', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.click(await button('Cancel'))
+
+    await expectFocus('Edit Bath towels')
+  })
+
+  it('returns to Remove after cancelling a remove', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Remove Bath towels'))
+    await user.click(await button('Cancel'))
+
+    await expectFocus('Remove Bath towels')
+  })
+
+  it('goes to the saved item’s Edit button after an edit', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.type(screen.getAllByLabelText('Name')[0], ' 2')
+    await user.click(await button('Save'))
+
+    await expectFocus('Edit Bath towels 2')
+  })
+
+  it('goes to Edit after saving with nothing changed', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Edit Bath towels'))
+    await user.click(await button('Save'))
+
+    await expectFocus('Edit Bath towels')
+  })
+
+  it('goes to the list heading after a remove', async () => {
+    const user = stubServer()
+
+    await user.click(await button('Remove Bath towels'))
+    await user.click(await button('Confirm'))
+
+    await waitFor(() =>
+      expect(screen.queryByText('Bath towels')).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+})
+
+describe('an edit while the list changes underneath', () => {
+  // Another admin changes the oven's price and quantity; reordering refetches the list.
+  async function editThenRefetch() {
+    let current = [OVEN, item(4, 'Bath towels')]
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/order': () => {
+        current = [
+          current[1],
+          { ...current[0], price_cents: 40000, desired: 6 },
+        ]
+        return new Response(null, { status: 204 })
+      },
+      '/api/admin/registry/items/3': () => Response.json(current[1]),
+    })
+    renderRoute('/admin/registry')
+    const editing = await startEditing()
+    await editing.user.click(
+      screen.getByRole('button', { name: 'Move Bath towels up' }),
+    )
+    await waitFor(async () =>
+      expect((await rows())[0]).toHaveTextContent('Bath towels'),
+    )
+    return { ...editing, fetchMock }
+  }
+
+  const patches = (fetchMock: Fetch) =>
+    writes(fetchMock).filter(([method]) => method === 'PATCH')
+
+  it("sends only what this admin changed, not the other's old values", async () => {
+    const { user, form, save, fetchMock } = await editThenRefetch()
+
+    await user.clear(form.getByLabelText('Name'))
+    await user.type(form.getByLabelText('Name'), 'Stand mixer')
+    await save()
+
+    await waitFor(() =>
+      expect(patches(fetchMock)).toEqual([
+        ['PATCH', '/api/admin/registry/items/3', { name: 'Stand mixer' }],
+      ]),
+    )
+  })
+
+  it('sends nothing when this admin changed nothing', async () => {
+    const { save, fetchMock } = await editThenRefetch()
+
+    await save()
+
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull(),
+    )
+    expect(patches(fetchMock)).toEqual([])
+  })
+})
+
+describe('a session that expires while changing an item', () => {
+  // Every write answers 401, except a POST, which is refused for another reason.
+  function stubExpiring() {
+    let loggedIn = true
+    const expired = () => {
+      loggedIn = false
+      return Response.json({ detail: 'Not logged in' }, { status: 401 })
+    }
+    stubFetch({
+      '/api/admin/me': () => (loggedIn ? me() : expired()),
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json({ detail: 'Registry is full.' }, { status: 409 })
+          : listOf([OVEN, item(4, 'Bath towels')]),
+      '/api/admin/registry/items/3': expired,
+      '/api/admin/registry/order': expired,
+    })
+    return renderRoute('/admin/registry')
+  }
+
+  const click = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }))
+
+  const atLogin = (router: ReturnType<typeof renderRoute>) =>
+    waitFor(() => expect(router.state.location.pathname).toBe('/admin/login'))
+
+  it('goes to the login page from an edit', async () => {
+    const router = stubExpiring()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    await atLogin(router)
+  })
+
+  it('goes to the login page from a remove', async () => {
+    const router = stubExpiring()
+
+    await click('Remove Dutch oven')
+    await click('Confirm')
+
+    await atLogin(router)
+  })
+
+  it('goes to the login page from a reorder', async () => {
+    const router = stubExpiring()
+
+    await click('Move Dutch oven down')
+
+    await atLogin(router)
+  })
+
+  it('goes there even when an earlier add had already failed', async () => {
+    const router = stubExpiring()
+    const form = await addItem(VALID)
+    expect(await form.findByRole('alert')).toHaveTextContent(
+      'Registry is full.',
+    )
+
+    await click('Move Dutch oven down')
+
+    await atLogin(router)
+  })
+})
+
+describe('typing elsewhere while a change settles', () => {
+  // Saves that answer only when told to.
+  function stubHeld() {
+    let release = () => {}
+    let current = [OVEN, item(4, 'Bath towels')]
+    const held = (apply: () => Response) =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(apply())
+      })
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf(current),
+      '/api/admin/registry/items/3': () =>
+        held(() => {
+          current = [current[1]]
+          return new Response(null, { status: 204 })
+        }),
+      '/api/admin/registry/order': () =>
+        held(() => {
+          current = [current[1], current[0]]
+          return new Response(null, { status: 204 })
+        }),
+    })
+    renderRoute('/admin/registry')
+    return { user: userEvent.setup(), release: () => release() }
+  }
+
+  async function typeInAddForm(user: ReturnType<typeof userEvent.setup>) {
+    const name = (await addForm()).getByLabelText('Name')
+    await user.type(name, 'Cheese')
+    return name
+  }
+
+  it('keeps the focus there after a remove', async () => {
+    const { user, release } = stubHeld()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    const name = await typeInAddForm(user)
+    release()
+
+    await waitFor(() => expect(screen.queryByText('Dutch oven')).toBeNull())
+    // Let the list's refetch and the focus request finish.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(name).toHaveFocus()
+  })
+
+  it('keeps the focus there after a reorder', async () => {
+    const { user, release } = stubHeld()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Dutch oven down' }),
+    )
+    const name = await typeInAddForm(user)
+    release()
+
+    await waitFor(async () =>
+      expect((await rows())[0]).toHaveTextContent('Bath towels'),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(name).toHaveFocus()
+  })
+})
+
+describe('focus after adding an item', () => {
+  function stubAdd() {
+    let release = () => {}
+    let current = [OVEN]
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) => {
+        if (init?.method !== 'POST') return listOf(current)
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            current = [OVEN, item(4, 'Cheese board')]
+            resolve(Response.json(current[1], { status: 201 }))
+          }
+        })
+      },
+    })
+    renderRoute('/admin/registry')
+    return () => release()
+  }
+
+  const added = () => screen.findByRole('heading', { name: 'Cheese board' })
+
+  it("goes to the empty form's name field", async () => {
+    const release = stubAdd()
+
+    await addItem(VALID)
+    release()
+
+    await added()
+    await waitFor(async () =>
+      expect((await addForm()).getByLabelText('Name')).toHaveFocus(),
+    )
+  })
+
+  it('stays in an edit form opened while the add was saving', async () => {
+    const release = stubAdd()
+
+    await addItem(VALID)
+    const { user, form } = await startEditing()
+    await user.click(form.getByLabelText('Note'))
+    release()
+
+    await added()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(form.getByLabelText('Note')).toHaveFocus()
+  })
+})
+
+describe('the form while it is saving', () => {
+  const never = () => new Promise<Response>(() => {})
+  const LABELS = [
+    'Name',
+    'Note',
+    'Store link',
+    'Picture link',
+    'Price in dollars',
+    'How many',
+  ]
+
+  it('takes no typing while an add is on its way', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : list(),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    for (const label of LABELS) {
+      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+    }
+  })
+
+  it('takes no typing while an edit is on its way', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([OVEN]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    for (const label of LABELS) {
+      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+    }
+  })
+})
+
+describe('after a change fails', () => {
+  const later = (response: Response) =>
+    new Promise<Response>((resolve) => setTimeout(resolve, 20, response))
+  const failed = () => later(new Response(null, { status: 500 }))
+
+  // What a browser does when the focused control is disabled (see 'keyboard focus').
+  function dropFocus() {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    elsewhere.remove()
+  }
+
+  const expectFocus = (name: string) =>
+    waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+
+  // Every write fails. With `gone`, item 3 has also left the list.
+  function stubFailing({ gone = false } = {}) {
+    let current = [OVEN, item(4, 'Bath towels')]
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? failed() : listOf(current),
+      '/api/admin/registry/items/3': () => {
+        if (!gone) return failed()
+        current = [current[1]]
+        return later(
+          Response.json({ detail: 'Item not found' }, { status: 404 }),
+        )
+      },
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('returns to Add item', async () => {
+    stubFailing()
+
+    await addItem(VALID)
+    dropFocus()
+
+    await expectFocus('Add item')
+  })
+
+  it('returns to Save', async () => {
+    stubFailing()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    dropFocus()
+
+    await expectFocus('Save')
+  })
+
+  it('returns to Confirm', async () => {
+    stubFailing()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    dropFocus()
+
+    await expectFocus('Confirm')
+  })
+
+  it('goes to the Items heading when the edited item is gone', async () => {
+    stubFailing({ gone: true })
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    dropFocus()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+})
+
+describe('the remove question', () => {
+  it('describes both of its buttons', async () => {
+    stubItem(saved({}))
+    renderRoute('/admin/registry')
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+
+    for (const name of ['Confirm', 'Cancel']) {
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(
+        'Remove Dutch oven?',
+      )
+    }
+  })
+})
+
+describe('an old error once another change succeeds', () => {
+  // Bath towels can be moved; the oven has vanished by the time it is saved.
+  function stubStale() {
+    let current = [OVEN, item(4, 'Bath towels'), item(5, 'Cheese board')]
+    let orderFails = true
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST'
+          ? Response.json(item(6, 'Stand mixer'), { status: 201 })
+          : listOf(current),
+      '/api/admin/registry/order': () => {
+        const response = new Response(null, {
+          status: orderFails ? 500 : 204,
+        })
+        orderFails = false
+        return response
+      },
+      '/api/admin/registry/items/3': () => {
+        current = current.filter((i) => i.id !== 3)
+        return Response.json({ detail: 'Item not found' }, { status: 404 })
+      },
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('drops a failed reorder', async () => {
+    stubStale()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Move Bath towels up' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save the new order.",
+    )
+
+    await addItem(VALID)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('drops "no longer on the registry"', async () => {
+    stubStale()
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+
+    await addItem(VALID)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
+describe('cleanup and pending state', () => {
+  const click = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }))
+
+  it('drops the cached admin answers on logout', async () => {
+    const remove = vi.spyOn(QueryClient.prototype, 'removeQueries')
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': list,
+      '/api/admin/logout': () => new Response(null, { status: 204 }),
+    })
+    const router = renderRoute('/admin/registry')
+
+    await click('Log out')
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+    expect(remove).toHaveBeenCalledWith({ queryKey: ['admin'] })
+  })
+
+  it('reopens an edit without the previous error', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+    expect(await form.findByRole('alert')).toBeInTheDocument()
+
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+    await click('Edit Dutch oven')
+
+    expect(
+      screen.getByRole('form', { name: 'Edit Dutch oven' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('clears a failed remove on Cancel', async () => {
+    stubItem(() => new Response(null, { status: 500 }))
+    renderRoute('/admin/registry')
+    await click('Remove Dutch oven')
+    await click('Confirm')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await click('Cancel')
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['an add', 'Add item'],
+    ['an edit', 'Save'],
+  ])('disables submit while %s is pending', async (_, submit) => {
+    const never = () => new Promise<Response>(() => {})
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : listOf([OVEN]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+
+    if (submit === 'Save') {
+      const { user, form, save } = await startEditing()
+      await user.type(form.getByLabelText('Name'), ' 2')
+      await save()
+    } else {
+      await addItem(VALID)
+    }
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: submit })[0]).toBeDisabled(),
+    )
+  })
+})

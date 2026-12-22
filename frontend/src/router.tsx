@@ -12,6 +12,7 @@ import { HouseholdsPage } from './pages/admin/HouseholdsPage'
 import { ImportGuestsPage } from './pages/admin/ImportGuestsPage'
 import { ImportPostablePage } from './pages/admin/ImportPostablePage'
 import { LoginPage } from './pages/admin/LoginPage'
+import { RegistryAdminPage } from './pages/admin/RegistryAdminPage'
 import { RequireAdmin } from './pages/admin/RequireAdmin'
 
 export const routes: RouteObject[] = [
@@ -47,6 +48,14 @@ export const routes: RouteObject[] = [
     element: (
       <RequireAdmin>
         <HouseholdPage />
+      </RequireAdmin>
+    ),
+  },
+  {
+    path: '/admin/registry',
+    element: (
+      <RequireAdmin>
+        <RegistryAdminPage />
       </RequireAdmin>
     ),
   },

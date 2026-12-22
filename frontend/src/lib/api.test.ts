@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, apiGet, apiPost, apiPut, apiUpload } from './api'
+import {
+  ApiError,
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPut,
+  apiUpload,
+} from './api'
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -148,5 +156,59 @@ describe('api', () => {
     const error = await apiPut('/api/x', {}).catch((e: unknown) => e)
 
     expect((error as ApiError).fieldErrors).toEqual([])
+  })
+
+  it('apiPatch sends a JSON body with PATCH and returns the parsed body', async () => {
+    const fetchMock = stubFetch(Response.json({ id: 3 }))
+
+    await expect(apiPatch('/x', { a: 1 })).resolves.toEqual({ id: 3 })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/x')
+    expect(init.method).toBe('PATCH')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(init.body)).toEqual({ a: 1 })
+    expect(init.credentials).toBe('same-origin')
+  })
+
+  it('apiDelete sends DELETE with no body and resolves on 204', async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }))
+
+    await expect(apiDelete('/x')).resolves.toBeUndefined()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/x')
+    expect(init.method).toBe('DELETE')
+    expect(init.body).toBeUndefined()
+    expect(init.credentials).toBe('same-origin')
+  })
+
+  it.each([
+    ['apiPatch', () => apiPatch('/x', {})],
+    ['apiDelete', () => apiDelete('/x')],
+  ])('%s throws an ApiError with the status and detail', async (_, call) => {
+    stubFetch(Response.json({ detail: 'Item not found' }, { status: 404 }))
+
+    const error = await call().catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(404)
+    expect((error as ApiError).detail).toBe('Item not found')
+  })
+
+  it.each([
+    ['apiPatch', () => apiPatch('/x', {})],
+    ['apiDelete', () => apiDelete('/x')],
+  ])('%s reads the fields of a 422 list', async (_, call) => {
+    stubFetch(
+      Response.json(
+        { detail: [{ loc: ['body', 'name'], type: 'missing' }] },
+        { status: 422 },
+      ),
+    )
+
+    const error = await call().catch((e: unknown) => e)
+
+    expect((error as ApiError).fieldErrors).toEqual([
+      { field: 'name', type: 'missing' },
+    ])
   })
 })
