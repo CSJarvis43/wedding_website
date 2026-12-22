@@ -7,6 +7,7 @@ import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { textLinkClass } from '@/components/ui/text-link'
 import { apiPost, apiUpload } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
@@ -18,7 +19,6 @@ import {
   isUnauthorized,
   plural,
   rowClass,
-  textLink,
 } from './importHelpers'
 import { Alert } from './importParts'
 
@@ -291,11 +291,11 @@ export function ImportGuestsPage() {
         Fill in a template with one row per guest. Guests with the same
         household name become one household. Uploading the same file again only
         adds what&apos;s new. Download the{' '}
-        <a href={`${TEMPLATE_BASE}.csv`} download className={textLink}>
+        <a href={`${TEMPLATE_BASE}.csv`} download className={textLinkClass}>
           CSV template
         </a>{' '}
         or the{' '}
-        <a href={`${TEMPLATE_BASE}.xlsx`} download className={textLink}>
+        <a href={`${TEMPLATE_BASE}.xlsx`} download className={textLinkClass}>
           Excel template
         </a>
         .
@@ -352,7 +352,7 @@ export function ImportGuestsPage() {
             and {plural(confirm.data.guests_created, 'guest', 'guests')}.
           </p>
           <p className="mt-2">
-            <Link to="/admin" className={textLink}>
+            <Link to="/admin" className={textLinkClass}>
               Back to households
             </Link>
           </p>

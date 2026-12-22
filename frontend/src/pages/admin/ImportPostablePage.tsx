@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { textLinkClass } from '@/components/ui/text-link'
 import { apiGet, apiPost, apiUpload } from '@/lib/api'
 import {
   duplicateHouseholds,
@@ -32,7 +33,7 @@ import {
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
-import { errorMessage, isUnauthorized, plural, textLink } from './importHelpers'
+import { errorMessage, isUnauthorized, plural } from './importHelpers'
 import { Alert } from './importParts'
 
 type HouseholdSummary = {
@@ -615,7 +616,7 @@ export function ImportPostablePage() {
         <div className="mt-10 border-y border-line py-4" role="status">
           <p className="text-ink">{resultText(confirm.data)}</p>
           <p className="mt-2">
-            <Link to="/admin" className={textLink}>
+            <Link to="/admin" className={textLinkClass}>
               Back to households
             </Link>
           </p>
