@@ -31,6 +31,42 @@ export function fetchRegistryPage(offset: number): Promise<RegistryPage> {
   )
 }
 
+// A claim as its own household sees it.
+export type Claim = {
+  id: number
+  item_id: number
+  quantity: number
+  created_at: string
+}
+
+export type MyClaims = {
+  claims: Claim[]
+  // An admin's browser gets no claims, so the couple can't see who claimed what.
+  hidden_for_admin: boolean
+}
+
+// Under 'household', so signing out clears it.
+export const HOUSEHOLD_CLAIMS_KEY = ['household', 'claims'] as const
+
+export const CLAIMS_PATH = '/api/household/registry/claims'
+
+export function fetchMyClaims(): Promise<MyClaims> {
+  return apiGet<MyClaims>(CLAIMS_PATH)
+}
+
+export function claimItem(itemId: number, quantity: number): Promise<unknown> {
+  return apiPost(CLAIMS_PATH, { item_id: itemId, quantity })
+}
+
+export function undoClaim(claimId: number): Promise<void> {
+  return apiDelete(`${CLAIMS_PATH}/${claimId}`)
+}
+
+// Only http(s) links are ever rendered.
+export function isWebLink(url: string): boolean {
+  return /^https?:\/\//.test(url)
+}
+
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',

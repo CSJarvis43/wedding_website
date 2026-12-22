@@ -222,10 +222,9 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - For claiming and undoing on the registry, including their confirm steps. Longer forms get a page. Removing an item on the admin registry is confirmed inline in its row, not in a dialog.
 - `--color-bg` fill, 1px `--color-field-border`, square, at most 480px wide. Padding is 24px, 32px from 480px up.
 - Title in Bodoni Moda, 24px (30px from 768px). A 44px close button in the top right corner, with an `aria-label`.
-- The backdrop is pale: `--color-bg` at 85%. It fades in and out, with no other motion.
-- A dialog taller than the screen scrolls inside. Focus moves in on open, Escape closes, and focus returns to the trigger.
-
-Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+- The backdrop is pale: `--color-bg` at 85%. It and the dialog fade in and out together, with no other motion.
+- A dialog taller than the screen scrolls inside, with the close button staying put. Focus moves in on open, Escape closes, and focus returns to the trigger.
+- Each step focuses its title. If the trigger is gone on close, focus goes to the card's other action, its heading, or the page title.
 
 ### Form fields
 - Label above the field: Jost 12px, uppercase, tracked, `--color-sage-deep`. Every field has a `<label>`.
@@ -245,18 +244,22 @@ Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
 - "N of M still needed" (ink-muted) when more than one is wanted and some are left.
 - A tag sits at the picture's bottom left, 12px tracked capitals in ink with a check icon: "Yours (N)" on lilac when the household has claimed it (always with the count), otherwise "Purchased" on sage-wash once all are claimed.
 - Actions, along the bottom: a small lilac button, "I'll get this" or "Get another", only while some are left; an "Undo" text button on your own claim; "View at store", a terracotta text link that opens a new tab.
-
-Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (the claim and undo actions and the "Yours (N)" tag).
+- A signed-out guest gets no claim or undo button, and one note above the gifts: "To claim a gift, open the personal link we sent you."
+- An admin browser gets no "Yours (N)" tag or Undo, and the note "You're signed in to the admin dashboard, so claims are hidden here."
+- If a household's claims don't load: an error note "Couldn't load your claims. Try again." with a secondary "Try again" button.
 
 ### Quantity picker and claim steps
 - Claiming and undoing happen in a dialog, one step at a time, with at most one lilac button per step.
 - Quantity picker, shown only when more than one is left: a "How many?" label, 44px minus and plus buttons (white, 1px field border, `aria-label` "One fewer" and "One more") around the number, and "N still needed". It stops at 1 and at the number left, where the button is at 50% opacity.
 - A guest who isn't signed in starts with the name lookup (below), under the title "First, who are you?", then goes on to confirm the same gift.
-- Confirm: titled with the gift's name. The picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left".
+- Confirm: titled with the gift's name. "Claiming as [household name]" (ink-muted), the picker, "The couple will see it's covered, but not who it's from, until the wedding day.", "Yes, I'll get this" (lilac) and a "Cancel" text button. If someone else got there first, an error note says "Only N left". With none left, the picker and lilac button go, and an error note says "Someone else got there first. This gift is covered." If the household's own claims are on the gift, it says "This gift is covered, and N of it is yours." instead.
+- While a request is out, its button reads "Saving…" and it, like the picker buttons, is `aria-disabled` at 50% opacity, so it keeps focus.
+- A dialog reopened while its request is still out follows it: a claim goes on to Done or shows why it failed, and an undo closes the dialog once it has worked.
+- Steps that can only be closed have a "Back to the registry" text button: the gift is gone ("This gift is no longer on the registry."), the sign-in ended ("Your sign-in ended, so nothing was claimed. Open your personal link to continue."), or the browser is an admin's ("You're signed in to the admin dashboard. Use Mark covered there instead."). Other failures say "Something went wrong. Try again." and stay on the step. All these messages have `role="alert"`.
 - Done: titled "Thank you!". "Go to store", a link styled as the lilac button that opens a new tab, and a "Back to the registry" text button.
-- Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button.
+- Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button. When the household has claimed more than the latest claim: "This undoes your latest claim of 2. 1 stays yours." ("stay" for more than one). If it's refused: "You're no longer signed in, so nothing was undone.", or the admin message, with "Back to the registry".
 
-Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81).
+Not built yet: [#81](https://github.com/CSJarvis43/wedding_website/issues/81) (the name lookup as the first step).
 
 ### Name lookup
 - The claim dialog's first step when the guest isn't signed in.

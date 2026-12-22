@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -7,6 +7,7 @@ import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError, apiPost } from '@/lib/api'
+import { resetHousehold } from '@/lib/household'
 
 import { AdminLayout } from './AdminLayout'
 
@@ -22,11 +23,16 @@ function errorMessage(error: unknown): string {
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useMutation({
     mutationFn: () => apiPost('/api/admin/login', { email, password }),
-    onSuccess: () => navigate('/admin'),
+    onSuccess: async () => {
+      // Claims cached from a household link in this browser must not flash on the registry.
+      await resetHousehold(queryClient)
+      navigate('/admin')
+    },
   })
 
   function onSubmit(event: FormEvent) {

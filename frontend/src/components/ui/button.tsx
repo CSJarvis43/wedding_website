@@ -4,7 +4,7 @@ import { cn } from 'cn'
 
 // Variants and sizes follow docs/design/STYLE_GUIDE.md, "Buttons".
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 border border-transparent text-[13px] font-semibold tracking-caps whitespace-nowrap uppercase transition-colors select-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 border border-transparent text-[13px] font-semibold tracking-caps whitespace-nowrap uppercase transition-colors select-none disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

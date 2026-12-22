@@ -1,9 +1,10 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
+import { stubMatchMedia } from '../../test/stubMatchMedia'
 
 const households = () => Response.json([])
 const me = () => Response.json({ email: 'admin@example.com' })
@@ -123,5 +124,63 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Logging in…' })).toBeDisabled()
     finish(Response.json({ detail: 'x' }, { status: 401 }))
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeEnabled()
+  })
+})
+
+describe('household data after an admin logs in', () => {
+  it('forgets the claims, so they never show on the registry', async () => {
+    let admin = false
+    const never = () => new Promise<Response>(() => {})
+    stubFetch({
+      '/api/household/me': () =>
+        admin
+          ? never()
+          : Response.json({
+              display_name: 'The Doe Family',
+              has_address: false,
+            }),
+      '/api/household/registry/claims': () =>
+        admin
+          ? never()
+          : Response.json({
+              claims: [{ id: 1, item_id: 1, quantity: 1, created_at: 'x' }],
+              hidden_for_admin: false,
+            }),
+      '/api/registry/items?offset=0&limit=10': () =>
+        Response.json({
+          items: [
+            {
+              id: 1,
+              name: 'Gift 1',
+              note: null,
+              price_cents: null,
+              store_url: 'https://store.example.com/gift',
+              image_url: null,
+              desired: 1,
+              claimed: 1,
+            },
+          ],
+          next_offset: null,
+        }),
+      '/api/admin/login': () => {
+        admin = true
+        return new Response(null, { status: 204 })
+      },
+      '/api/admin/me': me,
+      '/api/admin/households': households,
+    })
+    stubMatchMedia()
+    const router = renderRoute('/registry')
+    expect(await screen.findByText('Yours (1)')).toBeInTheDocument()
+
+    await act(() => router.navigate('/admin/login'))
+    await submit()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
+    await act(() => router.navigate('/registry'))
+
+    // The list is still cached, so the card is there at once.
+    expect(await screen.findByText('Gift 1')).toBeInTheDocument()
+    expect(screen.queryByText('Yours (1)')).not.toBeInTheDocument()
+    expect(screen.queryByText(/The Doe Family/)).not.toBeInTheDocument()
   })
 })

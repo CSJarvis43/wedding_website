@@ -8,16 +8,20 @@ export function SectionHeading({
   level = 2,
   className,
   children,
+  ...heading
 }: {
   level?: 1 | 2 | 3
   className?: string
   children: ReactNode
+  // For a title that takes focus from a script.
+  tabIndex?: number
+  'data-focus'?: string
 }) {
   const Heading = `h${level}` as const
 
   return (
     <div className={cn(className)}>
-      <Heading>{children}</Heading>
+      <Heading {...heading}>{children}</Heading>
       <div aria-hidden="true" className="mt-4 h-0.5 w-20 bg-marigold" />
     </div>
   )

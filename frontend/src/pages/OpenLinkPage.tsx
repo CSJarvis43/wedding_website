@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { ApiError, apiPost } from '@/lib/api'
 import { GUEST_PAGES } from '@/lib/guestPages'
+import { resetHousehold } from '@/lib/household'
 
 // The dev API sleeps when idle (D21), so a cold start can take a while. Give up after this
 // long and offer Try again, rather than showing "Opening…" forever.
@@ -47,10 +48,8 @@ export function OpenLinkPage() {
   const open = useMutation({
     mutationFn: () => openLink(token),
     onSuccess: async () => {
-      // A new link opened in the same browser must not show the previous household. Cancel and
-      // reset, not remove, so an in-flight or mounted household query can't keep the old one.
-      await queryClient.cancelQueries({ queryKey: ['household'] })
-      await queryClient.resetQueries({ queryKey: ['household'] })
+      // A new link opened in the same browser must not show the previous household.
+      await resetHousehold(queryClient)
       const target =
         page !== undefined && GUEST_PAGES.includes(page)
           ? `/${page}`

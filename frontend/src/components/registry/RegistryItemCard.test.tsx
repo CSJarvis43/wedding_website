@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { RegistryItem } from '@/lib/registry'
 
@@ -121,8 +121,45 @@ describe('RegistryItemCard', () => {
     expect(screen.getByRole('img', { name: 'No picture' })).toBeInTheDocument()
   })
 
-  it('has no button, since claiming comes later', () => {
+  it('has no button when nobody can claim', () => {
     renderCard()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [0, "I'll get this"],
+    [2, 'Get another'],
+  ])('with %i yours, offers "%s"', (mine, name) => {
+    const onClaim = vi.fn()
+    render(
+      <RegistryItemCard
+        item={{ ...item, desired: 4, claimed: mine }}
+        mine={mine}
+        onClaim={onClaim}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(onClaim).toHaveBeenCalledOnce()
+  })
+
+  it('offers no claim once none are left', () => {
+    render(
+      <RegistryItemCard item={{ ...item, claimed: 1 }} onClaim={() => {}} />,
+    )
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('offers Undo only on your own claim', () => {
+    const onUndo = vi.fn()
+    const { rerender } = render(
+      <RegistryItemCard item={item} mine={0} onUndo={onUndo} />,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Undo' }),
+    ).not.toBeInTheDocument()
+
+    rerender(<RegistryItemCard item={item} mine={1} onUndo={onUndo} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(onUndo).toHaveBeenCalledOnce()
   })
 })
