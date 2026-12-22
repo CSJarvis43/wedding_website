@@ -1,5 +1,5 @@
 import { focusManager, QueryClient } from '@tanstack/react-query'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -818,6 +818,16 @@ describe('while a change is being saved', () => {
   })
 })
 
+// Browsers drop focus from a button that becomes disabled; jsdom leaves it there. Do
+// what a browser would, or returning to the same button would pass without any code.
+function dropFocus() {
+  const elsewhere = document.createElement('input')
+  document.body.append(elsewhere)
+  elsewhere.focus()
+  elsewhere.remove()
+  expect(document.body).toHaveFocus()
+}
+
 describe('keyboard focus', () => {
   // A small server: the items it lists change as the page saves. Saves answer after a tick,
   // so the buttons really are disabled in between.
@@ -853,16 +863,6 @@ describe('keyboard focus', () => {
   }
 
   const button = (name: string) => screen.findByRole('button', { name })
-
-  // Browsers drop focus from a button that becomes disabled; jsdom leaves it there. Do
-  // what a browser would, or returning to the same button would pass without any code.
-  function dropFocus() {
-    const elsewhere = document.createElement('input')
-    document.body.append(elsewhere)
-    elsewhere.focus()
-    elsewhere.remove()
-    expect(document.body).toHaveFocus()
-  }
 
   const expectFocus = (name: string) =>
     waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
@@ -1502,8 +1502,8 @@ function stubRegistry(
     ...marks,
     ...extra,
   })
-  renderRoute('/admin/registry')
-  return { server, fetchMock, user: userEvent.setup() }
+  const router = renderRoute('/admin/registry')
+  return { server, fetchMock, router, user: userEvent.setup() }
 }
 
 // What a returning window does: the list is fetched again, with focus left where it was.
@@ -1678,5 +1678,228 @@ describe('marking a gift covered', () => {
     await focused('Cancel')
     await user.click(named('Cancel'))
     await focused('Edit Dutch oven')
+  })
+})
+
+describe('a mark that cannot be saved', () => {
+  afterEach(() => focusManager.setFocused(undefined))
+
+  const MARKS = '/api/admin/registry/items/3/marks'
+  const oven = (changes: Partial<AdminItem> = {}) =>
+    item(3, 'Dutch oven', { desired: 3, ...changes })
+  const towels = item(1, 'Bath towels')
+
+  const refused = (status: number, detail: string) =>
+    Response.json({ detail }, { status })
+
+  // As a server would, not before the click has finished.
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  // Marking the oven goes as `answer` says.
+  function stubFailing(
+    answer: (server: { items: AdminItem[] }) => Response | Promise<Response>,
+    items = [oven(), towels],
+  ) {
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry(items, {
+      [MARKS]: () => soon().then(() => answer(stub.server)),
+    })
+    return stub
+  }
+
+  async function markOven(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await found('Mark covered: Dutch oven'))
+    await user.click(named('Mark covered'))
+    dropFocus()
+  }
+
+  it('sends one mark for two clicks in one tick', async () => {
+    const { user, fetchMock } = stubRegistry([oven()])
+    await user.click(await found('Mark covered: Dutch oven'))
+
+    const confirm = named('Mark covered')
+    act(() => {
+      fireEvent.click(confirm)
+      fireEvent.click(confirm)
+    })
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+
+  it('can neither mark again nor cancel while one is on its way', async () => {
+    const { user } = stubFailing(() => new Promise<Response>(() => {}))
+
+    await markOven(user)
+
+    await waitFor(() => expect(named('Mark covered')).toBeDisabled())
+    expect(named('Cancel')).toBeDisabled()
+    expect(named('Mark covered: Bath towels')).toBeDisabled()
+  })
+
+  it('shows no old error after cancelling and reopening', async () => {
+    const { user } = stubFailing(() => new Response(null, { status: 500 }))
+
+    await markOven(user)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(named('Cancel'))
+    await user.click(named('Mark covered: Dutch oven'))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('offers what is left after "Only 1 left"', async () => {
+    let first = true
+    const sent: unknown[] = []
+    const stub = stubRegistry([oven()], {
+      [MARKS]: (init) => {
+        sent.push(JSON.parse(init?.body as string))
+        if (!first) return new Promise<Response>(() => {})
+        first = false
+        stub.server.items = [oven({ claimed: 2 })]
+        return soon().then(() => refused(409, 'Only 1 left'))
+      },
+    })
+    const { user } = stub
+    await user.click(await found('Mark covered: Dutch oven'))
+    await user.click(named('One more'))
+    await user.click(named('Mark covered'))
+    dropFocus()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only 1 left')
+    expect(picker()).toBeNull()
+    await focused('Mark covered')
+    await user.click(named('Mark covered'))
+    expect(sent).toEqual([{ quantity: 2 }, { quantity: 1 }])
+  })
+
+  it('goes by the refusal when the list cannot be fetched again', async () => {
+    let listFails = false
+    const stub = stubRegistry([oven()], {
+      '/api/admin/registry/items': () =>
+        listFails
+          ? new Response(null, { status: 500 })
+          : listOf(stub.server.items),
+      [MARKS]: () => {
+        listFails = true
+        return soon().then(() => refused(409, 'Only 1 left'))
+      },
+    })
+
+    await markOven(stub.user)
+
+    expect(await screen.findByText('Only 1 left')).toBeInTheDocument()
+    expect(picker()).toBeNull()
+  })
+
+  it('leaves only Cancel after a refusal with none left', async () => {
+    const { user } = stubFailing((server) => {
+      server.items = [oven({ claimed: 3 })]
+      return refused(409, 'Only 0 left')
+    })
+
+    await markOven(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This gift is already covered.',
+    )
+    expect(screen.queryByRole('button', { name: /^Mark covered/ })).toBeNull()
+    await focused('Cancel')
+    await user.click(named('Cancel'))
+    await focused('Edit Dutch oven')
+  })
+
+  it('says so when the gift has gone', async () => {
+    const { user } = stubFailing((server) => {
+      server.items = [towels]
+      return refused(404, 'Item not found')
+    })
+
+    await markOven(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That item is no longer on the registry.',
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+
+  it('drops that message once a later mark goes through', async () => {
+    const stub = stubFailing((server) => {
+      server.items = server.items.filter((i) => i.id !== 3)
+      return refused(404, 'Item not found')
+    })
+    await markOven(stub.user)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await stub.user.click(named('Mark covered: Bath towels'))
+    await stub.user.click(named('Mark covered'))
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['the server fails', () => new Response(null, { status: 500 })],
+    ['the network fails', () => Promise.reject(new TypeError('offline'))],
+  ])('refetches and returns to the button when %s', async (_, answer) => {
+    const { user, fetchMock } = stubFailing(answer)
+
+    await markOven(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't mark it covered. Try again.",
+    )
+    await focused('Mark covered')
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => url === '/api/admin/registry/items',
+      ),
+    ).toHaveLength(2)
+  })
+
+  it('keeps the error in its row when another step is opened meanwhile', async () => {
+    let answer: (response: Response) => void = () => {}
+    const reply = new Promise<Response>((resolve) => (answer = resolve))
+    const { user } = stubFailing(() => reply)
+    await markOven(user)
+    await user.click(named('Remove Bath towels'))
+
+    act(() => answer(new Response(null, { status: 500 })))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't mark it covered. Try again.",
+    )
+    expect(screen.getByText('Remove Bath towels?')).toBeInTheDocument()
+  })
+
+  it('leaves another open step alone when the mark is saved', async () => {
+    let answer: (response: Response) => void = () => {}
+    const reply = new Promise<Response>((resolve) => (answer = resolve))
+    const { user } = stubFailing(() => reply)
+    await markOven(user)
+    await user.click(named('Remove Bath towels'))
+
+    act(() => answer(Response.json(oven({ claimed: 1 }), { status: 201 })))
+
+    await waitFor(() => expect(named('Mark covered: Dutch oven')).toBeEnabled())
+    expect(screen.getByText('Remove Bath towels?')).toBeInTheDocument()
+    expect(named('Cancel')).toHaveFocus()
+  })
+
+  it('goes to the login page when the session has expired', async () => {
+    let loggedIn = true
+    const stub = stubRegistry([oven()], {
+      '/api/admin/me': () => (loggedIn ? me() : refused(401, 'Not logged in')),
+      [MARKS]: () => {
+        loggedIn = false
+        return refused(401, 'Not logged in')
+      },
+    })
+    await markOven(stub.user)
+
+    await waitFor(() =>
+      expect(stub.router.state.location.pathname).toBe('/admin/login'),
+    )
   })
 })

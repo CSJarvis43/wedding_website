@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import { Claimers, MarkStep } from '@/components/registry/AdminItemRow'
@@ -20,6 +20,7 @@ import {
   getAdminItems,
   type ItemInput,
   markCovered,
+  onlyLeft,
   REGISTRY_ADMIN_KEY,
   REGISTRY_ITEMS_KEY,
   saveOrder,
@@ -45,6 +46,8 @@ function ErrorMessage({ children }: { children: string }) {
 
 const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404
+const isUnauthorized = (error: unknown) =>
+  error instanceof ApiError && error.status === 401
 
 // `left` is what the step offered when it was sent.
 type MarkRequest = { id: number; quantity: number; left: number }
@@ -74,6 +77,8 @@ function ItemRow({
   onEdit,
   confirming,
   markStep,
+  marksBusy,
+  markError,
   onAskMark,
   onAskRemove,
   onRemove,
@@ -91,6 +96,10 @@ function ItemRow({
   // Which question is open in this row, if either.
   confirming: boolean
   markStep: ReactNode
+  // A mark is being saved somewhere on the page.
+  marksBusy: boolean
+  // What to say under the row about a mark that failed, if the open step isn't saying it.
+  markError: string | null
   onAskMark: () => void
   onAskRemove: () => void
   onRemove: () => void
@@ -186,6 +195,7 @@ function ItemRow({
             <TextButton
               aria-label={`Mark covered: ${item.name}`}
               data-focus={`mark-${item.id}`}
+              disabled={marksBusy}
               onClick={onAskMark}
             >
               Mark covered
@@ -214,6 +224,11 @@ function ItemRow({
       )}
       {removeFailed && (
         <ErrorMessage>Couldn&apos;t remove the item. Try again.</ErrorMessage>
+      )}
+      {markError && (
+        <ErrorNote role="alert" className="mt-2">
+          {markError}
+        </ErrorNote>
       )}
       {item.claimers && item.claimers.length > 0 && (
         <Claimers itemId={item.id} claimers={item.claimers} />
@@ -307,7 +322,11 @@ export function RegistryAdminPage() {
     },
   })
   const [step, setStep] = useState<Step | null>(null)
+  // Two clicks in one tick both see the mutation idle, and would mark twice.
+  const marking = useRef(false)
   const mark = useMutation({
+    // Offline, fail at once rather than queue and send after the admin has moved on.
+    networkMode: 'always',
     mutationFn: ({ id, quantity }: MarkRequest) => markCovered(id, quantity),
     onSuccess: async (saved, { id }) => {
       clearStale()
@@ -318,12 +337,22 @@ export function RegistryAdminPage() {
       // With nothing left there is no button, so the new mark is the place to be.
       focusOn(`mark-${id}`, `unmark-${saved.admin_marks.at(-1)?.id}`, HEADING)
     },
+    onError: async (error, { id }) => {
+      if (isUnauthorized(error)) return
+      // Any failure may still have saved the mark, if only the answer was lost.
+      await refresh()
+      focusOn(`confirm-mark-${id}`, `cancel-mark-${id}`, HEADING)
+    },
+    onSettled: () => {
+      marking.current = false
+    },
   })
   // A change that goes through makes an earlier failure old news.
   function clearStale() {
     if (reorder.isError) reorder.reset()
     if (isGone(update.error)) update.reset()
     if (isGone(remove.error)) remove.reset()
+    if (isGone(mark.error)) mark.reset()
   }
   // Waits out the saves that disable the buttons it might go to.
   const focusOn = useFocusRequest(
@@ -341,7 +370,8 @@ export function RegistryAdminPage() {
       update.error,
       remove.error,
       reorder.error,
-    ].find((error) => error instanceof ApiError && error.status === 401),
+      mark.error,
+    ].find(isUnauthorized),
   )
 
   function edit(item: AdminItem | null) {
@@ -359,21 +389,51 @@ export function RegistryAdminPage() {
     if (Object.keys(changes).length === 0) closeEdit(opened.id)
     else update.mutate({ id: opened.id, changes })
   }
-  function ask(next: Step) {
+  // Opening or closing a question leaves the last one's failure behind. A mark on its way
+  // is kept: resetting it would free the buttons while it may still save.
+  function changeStep(next: Step | null) {
+    if (!mark.isPending) mark.reset()
     setStep(next)
   }
 
+  function ask(next: Step) {
+    if (remove.isError && !isGone(remove.error)) remove.reset()
+    changeStep(next)
+  }
+
   function cancelStep(...focus: string[]) {
-    setStep(null)
+    changeStep(null)
     focusOn(...focus)
+  }
+
+  function sendMark(request: MarkRequest) {
+    if (marking.current) return
+    marking.current = true
+    mark.mutate(request)
   }
 
   // While a mark is being saved, its step holds still: the refetched list arrives first,
   // and would call the gift covered by the very mark that is on its way.
-  const leftFor = (item: AdminItem) =>
-    mark.isPending && mark.variables.id === item.id
-      ? mark.variables.left
-      : stillWanted(item)
+  const leftFor = (item: AdminItem) => {
+    if (mark.variables?.id !== item.id) return stillWanted(item)
+    if (mark.isPending) return mark.variables.left
+    // The list is normally fresh again after a refusal. If not, the refusal knows better.
+    const refused = registry.isRefetchError ? onlyLeft(mark.error) : null
+    return Math.min(stillWanted(item), refused ?? Infinity)
+  }
+
+  const markFailed = (item: AdminItem) =>
+    mark.isError && mark.variables.id === item.id
+  // A refusal is told in the open step; anything else, or with the step gone, in the row.
+  function markErrorFor(item: AdminItem) {
+    if (!markFailed(item)) return null
+    if (onlyLeft(mark.error) === null) {
+      return "Couldn't mark it covered. Try again."
+    }
+    if (step?.id === item.id && step.step === 'mark') return null
+    const left = leftFor(item)
+    return left > 0 ? `Only ${left} left` : 'This gift is already covered.'
+  }
 
   const logout = useLogout()
   const items = registry.data?.items
@@ -388,6 +448,7 @@ export function RegistryAdminPage() {
   const vanished = [
     { error: update.error, id: update.variables?.id },
     { error: remove.error, id: remove.variables },
+    { error: mark.error, id: mark.variables?.id },
   ].some(
     ({ error, id }) => isGone(error) && items?.every((item) => item.id !== id),
   )
@@ -496,8 +557,11 @@ export function RegistryAdminPage() {
                         item={item}
                         left={leftFor(item)}
                         pending={mark.isPending}
+                        refused={
+                          markFailed(item) && onlyLeft(mark.error) !== null
+                        }
                         onMark={(quantity) =>
-                          mark.mutate({
+                          sendMark({
                             id: item.id,
                             quantity,
                             left: leftFor(item),
@@ -510,6 +574,8 @@ export function RegistryAdminPage() {
                       />
                     )
                   }
+                  marksBusy={mark.isPending}
+                  markError={markErrorFor(item)}
                   onAskMark={() => ask({ id: item.id, step: 'mark' })}
                   onAskRemove={() => ask({ id: item.id, step: 'remove' })}
                   onRemove={() => remove.mutate(item.id)}

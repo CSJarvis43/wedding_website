@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
 
 // An item as guests see it. It never says who claimed anything.
 export type RegistryItem = {
@@ -60,6 +60,13 @@ export function claimItem(itemId: number, quantity: number): Promise<unknown> {
 
 export function undoClaim(claimId: number): Promise<void> {
   return apiDelete(`${CLAIMS_PATH}/${claimId}`)
+}
+
+// The number in a 409's "Only N left", or null for anything else.
+export function onlyLeft(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const found = /^Only (\d+) left$/.exec(error.detail ?? '')
+  return found ? Number(found[1]) : null
 }
 
 // Only http(s) links are ever rendered.

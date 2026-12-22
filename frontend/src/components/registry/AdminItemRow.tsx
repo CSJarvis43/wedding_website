@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
 import { type AdminItem, type Claimer, formatDate } from '@/lib/registry'
 
@@ -14,6 +15,7 @@ export function MarkStep({
   item,
   left,
   pending,
+  refused,
   onMark,
   onCancel,
   onControlGone,
@@ -21,6 +23,8 @@ export function MarkStep({
   item: AdminItem
   left: number
   pending: boolean
+  // The last try asked for more than was left.
+  refused: boolean
   onMark: (quantity: number) => void
   onCancel: () => void
   // A control was taken away, perhaps from under the focus.
@@ -29,12 +33,15 @@ export function MarkStep({
   const [picked, setPicked] = useState(1)
   const quantity = Math.min(picked, left)
   const asking = left > 1 ? 'how-many' : left === 1 ? 'one' : 'none'
-  const asked = useRef(asking)
+  const before = useRef({ asking, pending })
   useEffect(() => {
-    if (asked.current === asking) return
-    asked.current = asking
-    if (asking !== 'how-many') onControlGone()
-  }, [asking, onControlGone])
+    const was = before.current
+    before.current = { asking, pending }
+    // Not when a mark of ours has just ended: the page says where the focus goes then.
+    if (!was.pending && was.asking !== asking && asking !== 'how-many') {
+      onControlGone()
+    }
+  }, [asking, pending, onControlGone])
 
   return (
     <div
@@ -52,7 +59,12 @@ export function MarkStep({
       ) : asking === 'one' ? (
         <p className="wrap-anywhere text-ink">Mark {item.name} as covered?</p>
       ) : (
-        <p className="text-ink">This gift is already covered.</p>
+        <p role={refused ? 'alert' : undefined} className="text-ink">
+          This gift is already covered.
+        </p>
+      )}
+      {refused && left > 0 && (
+        <ErrorNote role="alert">Only {left} left</ErrorNote>
       )}
       <div className="flex flex-wrap items-center gap-3">
         {left > 0 && (
@@ -71,6 +83,8 @@ export function MarkStep({
           // The row's buttons are gone, so put the focus on the safe choice.
           autoFocus
           data-focus={`cancel-mark-${item.id}`}
+          // The request can't be recalled, so don't offer to.
+          disabled={pending}
           onClick={onCancel}
         >
           Cancel

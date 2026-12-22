@@ -15,7 +15,12 @@ import {
   resetHousehold,
   useMyClaims,
 } from '@/lib/household'
-import { claimItem, isWebLink, type RegistryItem } from '@/lib/registry'
+import {
+  claimItem,
+  isWebLink,
+  onlyLeft,
+  type RegistryItem,
+} from '@/lib/registry'
 import {
   HOUSEHOLD_ME_KEY,
   useHousehold,
@@ -31,13 +36,6 @@ const SIGN_OUT_KEY = ['signout']
 
 const hasStatus = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status
-
-// The number in a 409's "Only N left", or null for anything else.
-function onlyLeft(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null
-  const found = /^Only (\d+) left$/.exec(error.detail ?? '')
-  return found ? Number(found[1]) : null
-}
 
 // The content of the claim dialog, one step at a time. `item` is as it was when it opened.
 export function ClaimDialog({
