@@ -870,6 +870,26 @@ describe('a guest who is not signed in', () => {
     expect(dialog.getByRole('alert')).toHaveTextContent(BLOCKED)
   })
 
+  it('forgets that once signed in, so a later sign-out asks the name again', async () => {
+    const { server, user, dialog } = await openSignedOut()
+    server.state.lookup = () => new Response(null, { status: 204 })
+    await lookUp(user, dialog)
+    await dialog.findByText(BLOCKED)
+    // Signed in from another tab, then out again.
+    server.state.me = null
+    await refocus()
+    await confirm(dialog)
+    server.state.post = () => {
+      server.state.me = () => answer(401)
+      return answer(401)
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await lookupTitle(dialog)).toBeInTheDocument()
+    expect(dialog.queryByText(BLOCKED)).not.toBeInTheDocument()
+  })
+
   it('is sent to Mark covered when the browser is an admin’s', async () => {
     const { server, user, dialog } = await openSignedOut()
     server.state.hidden = true

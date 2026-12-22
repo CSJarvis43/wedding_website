@@ -147,6 +147,8 @@ export function ClaimDialog({
   if (!needsLookup && lookingUp && me.isSuccess) setLookingUp(false)
   // The name was accepted, but the browser didn't keep the cookie.
   const [blocked, setBlocked] = useState(false)
+  // Signed in after all, so a later sign-out asks for the name again.
+  if (blocked && me.isSuccess) setBlocked(false)
 
   const onRecognized = async () => {
     // Waits for /me to be asked again.
@@ -232,7 +234,7 @@ export function ClaimDialog({
     <ErrorNote role="alert">{message}</ErrorNote>
   )
 
-  if (blocked && !me.isSuccess) {
+  if (blocked) {
     return deadEnd(
       'blocked',
       problem(
