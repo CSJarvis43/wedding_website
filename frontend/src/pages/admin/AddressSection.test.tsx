@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -342,8 +342,11 @@ describe('AddressSection', () => {
       await actor.type(fields().line2, 'Apt 4')
       const button = saveButton()
 
-      fireEvent.click(button)
-      fireEvent.click(button)
+      // One `act`, so nothing redraws between the two and the button can't yet be held.
+      act(() => {
+        button.click()
+        button.click()
+      })
 
       await waitFor(() =>
         expect(saveButton()).toHaveAttribute('aria-disabled', 'true'),
