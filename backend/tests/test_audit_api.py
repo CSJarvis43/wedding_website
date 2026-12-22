@@ -10,13 +10,22 @@ from sqlmodel import Session
 from wedding.audit import set_audit_actor
 from wedding.auth import hash_password, login_limiter
 from wedding.main import app
-from wedding.models import AdminUser, AuditLog, Guest, Household
+from wedding.models import (
+    AdminUser,
+    AuditLog,
+    Guest,
+    Household,
+    RegistryClaim,
+    RegistryItem,
+)
 from wedding.registry_api import get_now
 
 EMAIL = "admin@example.com"
 PASSWORD = "correct horse battery"
 # After anything the tests write through the ORM, which is stamped with the real time.
 LATER = datetime(2090, 1, 1, 12, tzinfo=UTC)
+# REGISTRY_REVEAL_AT, as conftest sets it.
+REVEAL_AT = datetime(2099, 1, 1, tzinfo=UTC)
 
 
 def history(household_id: int) -> str:
@@ -103,6 +112,31 @@ def entries(client, household_id, **params) -> list[dict]:
     return response.json()["entries"]
 
 
+def add_item(engine, name="Dutch oven") -> int:
+    with Session(engine) as session:
+        item = RegistryItem(
+            name=name, store_url="https://store.example.com/gift", quantity_desired=4
+        )
+        session.add(item)
+        session.commit()
+        return item.id
+
+
+def claim_and_undo(engine, household_id, item_id) -> None:
+    """A household claims a gift and takes it back, as the guest routes do."""
+    with Session(engine) as session:
+        set_audit_actor(session, f"household:{household_id}")
+        claim = RegistryClaim(item_id=item_id, household_id=household_id, quantity=2)
+        session.add(claim)
+        session.commit()
+        session.delete(claim)
+        session.commit()
+
+
+def at(now: datetime) -> None:
+    app.dependency_overrides[get_now] = lambda: now
+
+
 # Access
 
 
@@ -178,3 +212,36 @@ def test_history_is_newest_first_with_ties_broken_by_id(signed_in, engine):
 
     assert [e["id"] for e in found[:4]] == [900, 1003, 1002, 1001]
     assert found[4]["table"] == "household"
+
+
+# Gift claims (D24)
+
+
+def test_nothing_shows_a_gift_claim_before_the_reveal(signed_in, engine):
+    household_id = add_household(engine)
+    item_id = add_item(engine)
+    at(REVEAL_AT - timedelta(microseconds=1))
+    before = signed_in.get(history(household_id))
+
+    claim_and_undo(engine, household_id, item_id)
+    after = signed_in.get(history(household_id))
+
+    # The whole body, byte for byte, so no count, cursor or name can give a claim away.
+    assert after.content == before.content
+    assert "registry_claim" not in after.text
+    assert "Dutch oven" not in after.text
+    assert datetime.fromisoformat(after.json()["claims_hidden_until"]) == REVEAL_AT
+
+
+def test_gift_claims_show_from_the_reveal(signed_in, engine):
+    household_id = add_household(engine)
+    claim_and_undo(engine, household_id, add_item(engine))
+    at(REVEAL_AT)
+
+    body = signed_in.get(history(household_id)).json()
+
+    assert [(e["table"], e["action"], e["actor"]) for e in body["entries"][:2]] == [
+        ("registry_claim", "delete", "household"),
+        ("registry_claim", "insert", "household"),
+    ]
+    assert body["claims_hidden_until"] is None
