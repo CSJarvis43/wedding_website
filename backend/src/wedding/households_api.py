@@ -6,6 +6,7 @@ the name checks below hold until it commits. Error messages never repeat what wa
 """
 
 import secrets
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -204,4 +205,25 @@ def edit_guest(
     if _guest_key(body.first_name, body.last_name) != _guest_key(guest.first_name, guest.last_name):
         _check_guest_name_free(session, household, body.first_name, body.last_name, guest.id)
     _apply_guest(guest, body)
+    session.commit()
+
+
+# Removing is a soft delete (D10): the row stays, and can be restored. A removed household's
+# gift claims are kept and still count.
+
+
+@router.delete("/{household_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
+    lock_imports(session)
+    _household(session, household_id).deleted_at = datetime.now(UTC)
+    session.commit()
+
+
+@router.delete("/{household_id}/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_guest(
+    household_id: int, guest_id: int, _admin: CurrentAdmin, session: DbSession
+) -> None:
+    lock_imports(session)
+    household = _household(session, household_id)
+    _guest(session, household, guest_id).deleted_at = datetime.now(UTC)
     session.commit()

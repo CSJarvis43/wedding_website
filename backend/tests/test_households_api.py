@@ -6,9 +6,11 @@ from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
 from wedding.auth import SESSION_COOKIE, create_session
+from wedding.guest_auth import household_for_token
 from wedding.lookup import match_households
 from wedding.main import app
-from wedding.models import AdminUser, AuditLog, Guest, Household
+from wedding.models import AdminUser, AuditLog, Guest, Household, RegistryItem
+from wedding.registry import claim, totals
 
 
 @pytest.fixture
@@ -304,3 +306,69 @@ def test_the_household_detail_gives_each_guest_an_id(client, engine):
     detail = client.get(f"/api/admin/households/{household_id}").json()
 
     assert [g["id"] for g in detail["guests"]] == [guests(engine, household_id)[0].id]
+
+
+# Remove
+
+
+def remove(client, household_id, guest_id=None):
+    url = f"/api/admin/households/{household_id}"
+    return client.delete(url if guest_id is None else f"{url}/guests/{guest_id}")
+
+
+def test_removing_requires_an_admin(anonymous, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    assert remove(anonymous, household_id).status_code == 401
+    assert remove(anonymous, household_id, guest_id).status_code == 401
+    assert household(engine, household_id).deleted_at is None
+
+
+def test_removing_a_household_hides_it_and_ends_its_access(client, engine, admin_id):
+    household_id = add_household(engine)
+    token = household(engine, household_id).link_token
+
+    assert remove(client, household_id).status_code == 204
+
+    assert household(engine, household_id).deleted_at is not None
+    assert audit_actors(engine, "household", "update") == [f"admin:{admin_id}"]
+    assert client.get("/api/admin/households").json() == []
+    assert client.get(f"/api/admin/households/{household_id}").status_code == 404
+    assert remove(client, household_id).status_code == 404
+    with Session(engine) as session:
+        assert household_for_token(session, token) is None
+        assert match_households(session, "Jane", "Doe") == []
+
+
+def test_removing_a_guest_hides_only_them(client, engine):
+    household_id = add_household(engine, guests=(("Jane", "Doe"), ("John", "Roe")))
+    jane = guests(engine, household_id)[0].id
+
+    assert remove(client, household_id, jane).status_code == 204
+
+    assert guests(engine, household_id)[0].deleted_at is not None
+    detail = client.get(f"/api/admin/households/{household_id}").json()
+    assert [g["first_name"] for g in detail["guests"]] == ["John"]
+    assert client.get("/api/admin/households").json()[0]["guest_count"] == 1
+    assert remove(client, household_id, jane).status_code == 404
+    with Session(engine) as session:
+        assert match_households(session, "Jane", "Doe") == []
+
+
+def test_removing_a_household_keeps_its_gift_claims(client, engine):
+    household_id = add_household(engine)
+    with Session(engine) as session:
+        item = RegistryItem(
+            name="Dutch oven", store_url="https://example.com/oven", quantity_desired=1, position=0
+        )
+        session.add(item)
+        session.flush()
+        claim(session, item.id, household_id, 1)
+        session.commit()
+        item_id = item.id
+
+    remove(client, household_id)
+
+    with Session(engine) as session:
+        assert totals(session, [item_id]) == {item_id: 1}
