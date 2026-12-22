@@ -17,11 +17,17 @@ const jane = {
   phone: '+12025550100',
 }
 
+// Widened, so a test can use a guest without contacts.
+type Guest = Omit<typeof jane, 'email' | 'phone'> & {
+  email: string | null
+  phone: string | null
+}
+
 const household = {
   id: 7,
   display_name: 'The Doe Family',
   plus_one_allowance: 1,
-  guests: [jane],
+  guests: [jane] as Guest[],
   address: null,
   address_submitted_at: null,
   links: { address: 'https://example.com/h/fake-token-000000000011/address' },
@@ -156,6 +162,122 @@ describe('editing a household', () => {
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+})
+
+describe('adding and editing guests', () => {
+  const GUEST = `${BASE}/guests/1`
+
+  it('adds a guest, sending blank optional fields as null', async () => {
+    const current = { ...household }
+    const john = {
+      ...jane,
+      id: 2,
+      first_name: 'John',
+      email: null,
+      phone: null,
+    }
+    const fetchMock = stub(
+      {
+        [`${BASE}/guests`]: () => {
+          current.guests = [jane, john]
+          return Response.json({ id: 2 }, { status: 201 })
+        },
+      },
+      current,
+    )
+    const { user, dialog } = await open('Add guest')
+
+    await user.type(dialog.getByLabelText('First name'), 'John')
+    await user.type(dialog.getByLabelText('Last name'), 'Doe')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('John Doe')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent(fetchMock, 'POST')).toEqual([
+      [
+        `${BASE}/guests`,
+        {
+          first_name: 'John',
+          last_name: 'Doe',
+          nickname: null,
+          email: null,
+          phone: null,
+        },
+      ],
+    ])
+  })
+
+  it("edits a guest from what's stored, and clears a contact", async () => {
+    const fetchMock = stub({ [GUEST]: noContent })
+    const { user, dialog } = await open('Edit Jane Doe')
+
+    expect(dialog.getByLabelText('First name')).toHaveValue('Jane')
+    expect(dialog.getByLabelText('Phone (optional)')).toHaveValue(
+      '+12025550100',
+    )
+    await user.clear(dialog.getByLabelText('Email (optional)'))
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent(fetchMock, 'PATCH')).toEqual([
+      [
+        GUEST,
+        {
+          first_name: 'Jane',
+          last_name: 'Doe',
+          nickname: null,
+          email: null,
+          phone: '+12025550100',
+        },
+      ],
+    ])
+  })
+
+  it('asks for both names without sending', async () => {
+    const fetchMock = stub()
+    const { user, dialog } = await open('Add guest')
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(dialog.getByLabelText('First name')).toHaveAccessibleDescription(
+      'Enter a first name.',
+    )
+    expect(dialog.getByLabelText('Last name')).toHaveAccessibleDescription(
+      'Enter a last name.',
+    )
+    expect(dialog.getByLabelText('First name')).toHaveFocus()
+    expect(sent(fetchMock, 'POST')).toEqual([])
+  })
+
+  it('marks a contact the server rejects', async () => {
+    stub({ [GUEST]: invalid('phone') })
+    const { user, dialog } = await open('Edit Jane Doe')
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(
+        dialog.getByLabelText('Phone (optional)'),
+      ).toHaveAccessibleDescription('Check the phone number.'),
+    )
+  })
+
+  it('shows that a name is already in the household', async () => {
+    stub({
+      [`${BASE}/guests`]: conflict(
+        'Another guest in this household already has that name.',
+      ),
+    })
+    const { user, dialog } = await open('Add guest')
+
+    await user.type(dialog.getByLabelText('First name'), 'Jane')
+    await user.type(dialog.getByLabelText('Last name'), 'Doe')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'already has that name',
     )
   })
 })

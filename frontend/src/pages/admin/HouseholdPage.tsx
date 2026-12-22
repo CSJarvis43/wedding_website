@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { TextLink } from '@/components/ui/text-link'
-import { ApiError, apiGet, apiPatch } from '@/lib/api'
+import { TextButton, TextLink } from '@/components/ui/text-link'
+import { ApiError, apiGet, apiPatch, apiPost } from '@/lib/api'
 import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 import { BackLink } from './BackLink'
+import { GuestForm } from './GuestForm'
 import { HouseholdForm } from './HouseholdForm'
 
 type HouseholdDetail = {
@@ -21,6 +22,7 @@ type HouseholdDetail = {
   display_name: string
   plus_one_allowance: number
   guests: {
+    id: number
     first_name: string
     last_name: string
     nickname: string | null
@@ -38,6 +40,11 @@ type HouseholdDetail = {
   address_submitted_at: string | null
   links: Record<string, string>
 }
+
+type Dialog =
+  | { kind: 'household' }
+  | { kind: 'add-guest' }
+  | { kind: 'guest'; guest: HouseholdDetail['guests'][number] }
 
 const COPY_FAILED = "Couldn't copy. Select the link and copy it."
 
@@ -124,7 +131,8 @@ export function HouseholdPage() {
     (household.error instanceof ApiError && household.error.status === 404)
   const data = household.data
   // Which dialog is open.
-  const [editing, setEditing] = useState(false)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const close = () => setDialog(null)
 
   return (
     <AdminLayout nav>
@@ -152,12 +160,12 @@ export function HouseholdPage() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setEditing(true)}
+              onClick={() => setDialog({ kind: 'household' })}
             >
               Edit household
             </Button>
           </div>
-          {editing && (
+          {dialog?.kind === 'household' && (
             <HouseholdForm
               title="Edit household"
               initial={data}
@@ -167,8 +175,32 @@ export function HouseholdPage() {
                   plus_one_allowance,
                 })
               }
-              onDone={() => setEditing(false)}
-              onClose={() => setEditing(false)}
+              onDone={close}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'add-guest' && (
+            <GuestForm
+              title="Add guest"
+              save={(input) =>
+                apiPost(`/api/admin/households/${data.id}/guests`, input)
+              }
+              onDone={close}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'guest' && (
+            <GuestForm
+              title="Edit guest"
+              initial={dialog.guest}
+              save={(input) =>
+                apiPatch(
+                  `/api/admin/households/${data.id}/guests/${dialog.guest.id}`,
+                  input,
+                )
+              }
+              onDone={close}
+              onClose={close}
             />
           )}
 
@@ -178,8 +210,8 @@ export function HouseholdPage() {
                 Guests
               </h2>
               <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
-                {data.guests.map((guest, index) => (
-                  <li key={index} className="px-4 py-3 break-words text-ink">
+                {data.guests.map((guest) => (
+                  <li key={guest.id} className="px-4 py-3 break-words text-ink">
                     <span>
                       {guest.first_name} {guest.last_name}
                     </span>
@@ -214,12 +246,28 @@ export function HouseholdPage() {
                         )}
                       </div>
                     )}
+                    <div className="flex flex-wrap gap-x-5">
+                      <TextButton
+                        aria-label={`Edit ${guest.first_name} ${guest.last_name}`}
+                        onClick={() => setDialog({ kind: 'guest', guest })}
+                      >
+                        Edit
+                      </TextButton>
+                    </div>
                   </li>
                 ))}
               </ul>
               <p className="mt-3 text-ink">
                 Plus-ones allowed: {data.plus_one_allowance}
               </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => setDialog({ kind: 'add-guest' })}
+              >
+                Add guest
+              </Button>
             </section>
 
             <div className="flex min-w-0 flex-col gap-8">
