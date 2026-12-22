@@ -214,3 +214,79 @@ def test_the_household_page_data_shows_the_saved_address(client, admin, househol
 
     assert body["address"] == ADDRESS
     assert body["address_submitted_at"] is not None
+
+
+# The guest form's endpoint and this one apply the same rules
+
+# Each entry is what changes from ADDRESS.
+ACCEPTED = {
+    "lower-case state": {"state": "ny"},
+    "blank line 2": {"line2": "   "},
+    "ZIP+4": {"zip": "80513-1234"},
+    "territory": {"state": "PR"},
+    "military code": {"state": "AE"},
+    "values at the length limits": {"line1": "a" * 100, "line2": "b" * 100, "city": "c" * 60},
+}
+# Each entry is what changes from ADDRESS, and the field that should be reported.
+REJECTED = {
+    **{
+        f"{label} {field}": ({field: value}, field)
+        for field in ("line1", "city", "state", "zip")
+        for label, value in (("blank", ""), ("whitespace-only", "   "))
+    },
+    "unknown state": ({"state": "XX"}, "state"),
+    "four-digit ZIP": ({"zip": "8051"}, "zip"),
+    "short ZIP+4": ({"zip": "80513-12"}, "zip"),
+    "long line 1": ({"line1": "a" * 101}, "line1"),
+    "long line 2": ({"line2": "a" * 101}, "line2"),
+    "long city": ({"city": "a" * 61}, "city"),
+    "zero-width character": ({"line1": "123\u200b Example St"}, "line1"),
+}
+EARLIER_ADDRESS = {
+    "address_line1": "789 Example Rd",
+    "city": "Oldtown",
+    "state": "NY",
+    "zip": "12345",
+    "address_submitted_at": datetime(2027, 1, 1, tzinfo=UTC),
+}
+
+
+def send_to_both(client, engine, body) -> list[tuple]:
+    """PUT `body` as a guest, then as an admin, each to a household that already has an address.
+
+    Returns (response, stored row) for each.
+    """
+    guest_token = "fake-token-000000000004"
+    guests = add_household(engine, "The Doe Family", guest_token, **EARLIER_ADDRESS)
+    admins = add_household(engine, "The Roe Family", "fake-token-000000000005", **EARLIER_ADDRESS)
+    assert client.post("/api/household/session", json={"token": guest_token}).status_code == 204
+    login(client)
+    from_guest = client.put("/api/household/address", json=body)
+    from_admin = put_address(client, admins.id, body)
+    return [(from_guest, stored(engine, guests.id)), (from_admin, stored(engine, admins.id))]
+
+
+@pytest.mark.parametrize("changes", ACCEPTED.values(), ids=ACCEPTED.keys())
+def test_guest_and_admin_accept_the_same_addresses(client, admin, engine, changes):
+    (guest, guest_row), (mine, admin_row) = send_to_both(client, engine, {**ADDRESS, **changes})
+
+    assert guest.status_code == mine.status_code == 204
+    assert address_of(guest_row) == address_of(admin_row)
+    assert address_of(admin_row)["line1"] != EARLIER_ADDRESS["address_line1"]
+
+
+@pytest.mark.parametrize(("changes", "field"), REJECTED.values(), ids=REJECTED.keys())
+def test_guest_and_admin_reject_the_same_addresses(client, admin, engine, changes, field):
+    results = send_to_both(client, engine, {**ADDRESS, **changes})
+
+    for response, row in results:
+        assert response.status_code == 422
+        assert {error["loc"][-1] for error in response.json()["detail"]} == {field}
+        assert address_of(row) == {
+            "line1": "789 Example Rd",
+            "line2": None,
+            "city": "Oldtown",
+            "state": "NY",
+            "zip": "12345",
+        }
+        assert row.address_submitted_at == EARLIER_ADDRESS["address_submitted_at"]
