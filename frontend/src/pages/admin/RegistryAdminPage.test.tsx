@@ -1613,15 +1613,13 @@ describe('marking a gift covered', () => {
     expect(picker()).toBeNull()
   })
 
-  it('goes to the list heading once nothing is left', async () => {
+  it('goes to the new mark once nothing is left', async () => {
     const { user } = stubRegistry([oven({ claimed: 2 })])
 
     await open(user)
     await user.click(named('Mark covered'))
 
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
-    )
+    await focused('Remove mark: 1 on Dutch oven')
     expect(screen.queryByText(/already covered/)).toBeNull()
   })
 
@@ -1897,6 +1895,201 @@ describe('a mark that cannot be saved', () => {
       },
     })
     await markOven(stub.user)
+
+    await waitFor(() =>
+      expect(stub.router.state.location.pathname).toBe('/admin/login'),
+    )
+  })
+})
+
+describe('removing a covered mark', () => {
+  const mark = (id: number, quantity: number) => ({
+    id,
+    quantity,
+    created_at: '2027-03-01T18:00:00Z',
+  })
+  const oven = (marks: ReturnType<typeof mark>[], desired = 4) =>
+    item(3, 'Dutch oven', {
+      desired,
+      claimed: marks.reduce((total, m) => total + m.quantity, 0),
+      over_claimed: marks.reduce((t, m) => t + m.quantity, 0) > desired,
+      admin_marks: marks,
+    })
+  const towels = item(1, 'Bath towels', {
+    claimed: 1,
+    admin_marks: [mark(9, 1)],
+  })
+
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  // DELETE on the oven's marks goes as `answer` says; `removes` takes the mark away first.
+  function stubUnmark(
+    items: AdminItem[],
+    answer: () => Response | Promise<Response> = () =>
+      new Response(null, { status: 204 }),
+    removes = true,
+  ) {
+    const remove = (id: number) => () => {
+      if (removes) {
+        stub.server.items = stub.server.items.map((i) => {
+          const left = i.admin_marks.filter((m) => m.id !== id)
+          return left.length === i.admin_marks.length
+            ? i
+            : { ...i, claimed: i.claimed - 1, admin_marks: left }
+        })
+      }
+      return soon().then(answer)
+    }
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry(items, {
+      '/api/admin/registry/marks/7': remove(7),
+      '/api/admin/registry/marks/8': remove(8),
+      '/api/admin/registry/marks/9': remove(9),
+    })
+    return stub
+  }
+
+  async function removeMark(name: string) {
+    const user = userEvent.setup()
+    await user.click(await found(name))
+    dropFocus()
+  }
+
+  const lists = (fetchMock: Fetch) =>
+    fetchMock.mock.calls.filter(([url]) => url === '/api/admin/registry/items')
+
+  it('tells two marks of the same size apart', async () => {
+    stubUnmark([oven([mark(7, 1), mark(8, 1)])])
+
+    expect(
+      await screen.findByText('1 marked by you (mark 1 of 2)'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('1 marked by you (mark 2 of 2)'),
+    ).toBeInTheDocument()
+    expect(named('Remove mark 1 of 2: 1 on Dutch oven')).toHaveTextContent(
+      'Remove mark',
+    )
+    expect(named('Remove mark 2 of 2: 1 on Dutch oven')).toBeInTheDocument()
+  })
+
+  it('deletes that mark only, and goes to the one left', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const { fetchMock } = stubUnmark([oven([mark(7, 1), mark(8, 1)])])
+
+    await removeMark('Remove mark 1 of 2: 1 on Dutch oven')
+
+    await focused('Remove mark: 1 on Dutch oven')
+    expect(screen.getByText('1 marked by you')).toBeInTheDocument()
+    expect(writes(fetchMock)).toEqual([
+      ['DELETE', '/api/admin/registry/marks/7', undefined],
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ADMIN_KEY })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: REGISTRY_ITEMS_KEY })
+  })
+
+  it('goes to Mark covered after the last mark', async () => {
+    stubUnmark([oven([mark(7, 1)])])
+
+    await removeMark('Remove mark: 1 on Dutch oven')
+
+    await focused('Mark covered: Dutch oven')
+    expect(screen.queryByText(/marked by you/)).toBeNull()
+  })
+
+  it('goes to the heading when the gift is still covered', async () => {
+    stubUnmark([{ ...oven([mark(7, 1)], 1), claimed: 2, over_claimed: true }])
+
+    await removeMark('Remove mark: 1 on Dutch oven')
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Items' })).toHaveFocus(),
+    )
+  })
+
+  it('sends one DELETE for two clicks in one tick', async () => {
+    const { fetchMock } = stubUnmark([oven([mark(7, 1)])])
+    const button = await found('Remove mark: 1 on Dutch oven')
+
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+
+    await focused('Mark covered: Dutch oven')
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+
+  it('holds every mark button while one is being removed', async () => {
+    const { user } = stubUnmark(
+      [oven([mark(7, 1)]), towels],
+      () => new Promise<Response>(() => {}),
+      false,
+    )
+    await user.click(await found('Mark covered: Bath towels'))
+
+    await user.click(named('Remove mark: 1 on Dutch oven'))
+
+    await waitFor(() => expect(named('Mark covered')).toBeDisabled())
+    expect(named('Mark covered: Dutch oven')).toBeDisabled()
+    expect(named('Remove mark: 1 on Dutch oven')).toBeDisabled()
+    expect(named('Remove mark: 1 on Bath towels')).toBeDisabled()
+  })
+
+  it('holds "Remove mark" while a mark is being saved', async () => {
+    const { user } = stubRegistry([oven([mark(7, 1)])], {
+      '/api/admin/registry/items/3/marks': () =>
+        new Promise<Response>(() => {}),
+    })
+    await user.click(await found('Mark covered: Dutch oven'))
+
+    await user.click(named('Mark covered'))
+
+    await waitFor(() =>
+      expect(named('Remove mark: 1 on Dutch oven')).toBeDisabled(),
+    )
+  })
+
+  it('says nothing when the mark was already gone', async () => {
+    const { fetchMock } = stubUnmark([oven([mark(7, 1)])], () =>
+      Response.json({ detail: 'Mark not found' }, { status: 404 }),
+    )
+
+    await removeMark('Remove mark: 1 on Dutch oven')
+
+    await focused('Mark covered: Dutch oven')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(lists(fetchMock)).toHaveLength(2)
+  })
+
+  it('says so and returns to the button when removing fails', async () => {
+    const { fetchMock } = stubUnmark(
+      [oven([mark(7, 1)])],
+      () => new Response(null, { status: 500 }),
+      false,
+    )
+
+    await removeMark('Remove mark: 1 on Dutch oven')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove the mark. Try again.",
+    )
+    await focused('Remove mark: 1 on Dutch oven')
+    expect(lists(fetchMock)).toHaveLength(2)
+  })
+
+  it('goes to the login page when the session has expired', async () => {
+    let loggedIn = true
+    const refused = () =>
+      Response.json({ detail: 'Not logged in' }, { status: 401 })
+    const stub = stubRegistry([oven([mark(7, 1)])], {
+      '/api/admin/me': () => (loggedIn ? me() : refused()),
+      '/api/admin/registry/marks/7': () => {
+        loggedIn = false
+        return refused()
+      },
+    })
+
+    await removeMark('Remove mark: 1 on Dutch oven')
 
     await waitFor(() =>
       expect(stub.router.state.location.pathname).toBe('/admin/login'),

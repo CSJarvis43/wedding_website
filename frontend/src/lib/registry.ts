@@ -153,6 +153,10 @@ export function markCovered(id: number, quantity: number): Promise<AdminItem> {
   return apiPost<AdminItem>(`${ADMIN_PATH}/items/${id}/marks`, { quantity })
 }
 
+export function removeMark(markId: number): Promise<void> {
+  return apiDelete(`${ADMIN_PATH}/marks/${markId}`)
+}
+
 export function saveOrder(ids: number[]): Promise<void> {
   return apiPut(`${ADMIN_PATH}/order`, { ids })
 }

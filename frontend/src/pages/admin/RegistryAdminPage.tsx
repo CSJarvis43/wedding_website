@@ -3,7 +3,11 @@ import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
-import { Claimers, MarkStep } from '@/components/registry/AdminItemRow'
+import {
+  Claimers,
+  MarkLines,
+  MarkStep,
+} from '@/components/registry/AdminItemRow'
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
@@ -23,6 +27,7 @@ import {
   onlyLeft,
   REGISTRY_ADMIN_KEY,
   REGISTRY_ITEMS_KEY,
+  removeMark,
   saveOrder,
   updateItem,
 } from '@/lib/registry'
@@ -52,6 +57,8 @@ const isUnauthorized = (error: unknown) =>
 // `left` is what the step offered when it was sent.
 type MarkRequest = { id: number; quantity: number; left: number }
 
+type Unmark = { itemId: number; markId: number; others: number[] }
+
 // Which item a reorder moved, and which way, for giving the focus back.
 type Reorder = { ids: number[]; id: number; step: -1 | 1 }
 
@@ -79,6 +86,8 @@ function ItemRow({
   markStep,
   marksBusy,
   markError,
+  unmarkFailed,
+  onUnmark,
   onAskMark,
   onAskRemove,
   onRemove,
@@ -100,6 +109,8 @@ function ItemRow({
   marksBusy: boolean
   // What to say under the row about a mark that failed, if the open step isn't saying it.
   markError: string | null
+  unmarkFailed: boolean
+  onUnmark: (markId: number) => void
   onAskMark: () => void
   onAskRemove: () => void
   onRemove: () => void
@@ -124,13 +135,7 @@ function ItemRow({
         </span>
       </p>
       {item.admin_marks.length > 0 && (
-        <ul aria-label={`Marks on ${item.name}`} className="mt-2">
-          {item.admin_marks.map((mark) => (
-            <li key={mark.id} className="text-ink">
-              {mark.quantity} marked by you
-            </li>
-          ))}
-        </ul>
+        <MarkLines item={item} disabled={marksBusy} onRemove={onUnmark} />
       )}
       {item.over_claimed && (
         <ErrorNote className="mt-2">
@@ -228,6 +233,11 @@ function ItemRow({
       {markError && (
         <ErrorNote role="alert" className="mt-2">
           {markError}
+        </ErrorNote>
+      )}
+      {unmarkFailed && (
+        <ErrorNote role="alert" className="mt-2">
+          Couldn&apos;t remove the mark. Try again.
         </ErrorNote>
       )}
       {item.claimers && item.claimers.length > 0 && (
@@ -347,6 +357,33 @@ export function RegistryAdminPage() {
       marking.current = false
     },
   })
+  const unmarking = useRef(false)
+  const unmark = useMutation({
+    networkMode: 'always',
+    mutationFn: ({ markId }: Unmark) => removeMark(markId),
+    onSuccess: async (_, sent) => {
+      clearStale()
+      await refresh()
+      focusAfterUnmark(sent)
+    },
+    onError: async (error, sent) => {
+      if (isUnauthorized(error)) return
+      await refresh()
+      focusAfterUnmark(sent)
+    },
+    onSettled: () => {
+      unmarking.current = false
+    },
+  })
+  // The same button if it's still there, else what stands in for it in this row.
+  function focusAfterUnmark({ itemId, markId, others }: Unmark) {
+    focusOn(
+      ...[markId, ...others].map((id) => `unmark-${id}`),
+      `mark-${itemId}`,
+      `cancel-mark-${itemId}`,
+      HEADING,
+    )
+  }
   // A change that goes through makes an earlier failure old news.
   function clearStale() {
     if (reorder.isError) reorder.reset()
@@ -360,7 +397,8 @@ export function RegistryAdminPage() {
       reorder.isPending ||
       update.isPending ||
       remove.isPending ||
-      mark.isPending,
+      mark.isPending ||
+      unmark.isPending,
   )
   // Any 401 counts, even behind an earlier failure that is still on screen.
   useLoginRedirect(
@@ -371,6 +409,7 @@ export function RegistryAdminPage() {
       remove.error,
       reorder.error,
       mark.error,
+      unmark.error,
     ].find(isUnauthorized),
   )
 
@@ -412,6 +451,15 @@ export function RegistryAdminPage() {
     mark.mutate(request)
   }
 
+  function sendUnmark(item: AdminItem, markId: number) {
+    if (unmarking.current) return
+    unmarking.current = true
+    const others = item.admin_marks
+      .map((other) => other.id)
+      .filter((id) => id !== markId)
+    unmark.mutate({ itemId: item.id, markId, others })
+  }
+
   // While a mark is being saved, its step holds still: the refetched list arrives first,
   // and would call the gift covered by the very mark that is on its way.
   const leftFor = (item: AdminItem) => {
@@ -434,6 +482,8 @@ export function RegistryAdminPage() {
     const left = leftFor(item)
     return left > 0 ? `Only ${left} left` : 'This gift is already covered.'
   }
+
+  const marksBusy = mark.isPending || unmark.isPending
 
   const logout = useLogout()
   const items = registry.data?.items
@@ -557,6 +607,7 @@ export function RegistryAdminPage() {
                         item={item}
                         left={leftFor(item)}
                         pending={mark.isPending}
+                        disabled={marksBusy}
                         refused={
                           markFailed(item) && onlyLeft(mark.error) !== null
                         }
@@ -574,8 +625,15 @@ export function RegistryAdminPage() {
                       />
                     )
                   }
-                  marksBusy={mark.isPending}
+                  marksBusy={marksBusy}
                   markError={markErrorFor(item)}
+                  // A 404 means the mark is already gone, which is what was asked.
+                  unmarkFailed={
+                    unmark.isError &&
+                    !isGone(unmark.error) &&
+                    unmark.variables.itemId === item.id
+                  }
+                  onUnmark={(markId) => sendUnmark(item, markId)}
                   onAskMark={() => ask({ id: item.id, step: 'mark' })}
                   onAskRemove={() => ask({ id: item.id, step: 'remove' })}
                   onRemove={() => remove.mutate(item.id)}
