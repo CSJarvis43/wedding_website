@@ -681,3 +681,47 @@ describe('reordering registry items', () => {
     )
   })
 })
+
+describe('while a change is being saved', () => {
+  const never = () => new Promise<Response>(() => {})
+
+  // Two items, and a PATCH or DELETE on the first that never answers.
+  function stubHanging() {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([OVEN, item(4, 'Bath towels')]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+  }
+
+  it('cannot cancel a remove that is already on its way', async () => {
+    stubHanging()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    )
+  })
+
+  it('cannot cancel or leave an edit that is already on its way', async () => {
+    stubHanging()
+
+    const { user, form, save } = await startEditing()
+    await user.type(form.getByLabelText('Name'), ' 2')
+    await save()
+
+    await waitFor(() =>
+      expect(form.getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    )
+    // Opening another item's form would look like cancelling too.
+    expect(
+      screen.getByRole('button', { name: 'Edit Bath towels' }),
+    ).toBeDisabled()
+  })
+})

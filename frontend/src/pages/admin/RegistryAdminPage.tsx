@@ -52,6 +52,7 @@ function ItemRow({
   onCancelRemove,
   removing,
   removeFailed,
+  saving,
 }: {
   item: AdminItem
   first: boolean
@@ -63,6 +64,8 @@ function ItemRow({
   onCancelRemove: () => void
   removing: boolean
   removeFailed: boolean
+  // Another item's edit is being saved.
+  saving: boolean
 }) {
   const [confirming, setConfirming] = useState(false)
 
@@ -90,6 +93,8 @@ function ItemRow({
             size="sm"
             // The Remove button is gone, so put the focus on the safe choice.
             autoFocus
+            // The request can't be recalled, so don't offer to.
+            disabled={removing}
             onClick={() => {
               setConfirming(false)
               onCancelRemove()
@@ -122,6 +127,7 @@ function ItemRow({
             variant="secondary"
             size="sm"
             aria-label={`Edit ${item.name}`}
+            disabled={saving}
             onClick={onEdit}
           >
             Edit
@@ -307,6 +313,7 @@ export function RegistryAdminPage() {
                   moving={reorder.isPending}
                   onMove={(step) => move(index, step)}
                   onEdit={() => edit(item.id)}
+                  saving={update.isPending}
                   onRemove={() => remove.mutate(item.id)}
                   onCancelRemove={() => remove.reset()}
                   removing={remove.isPending}

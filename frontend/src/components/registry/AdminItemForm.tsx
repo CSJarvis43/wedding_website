@@ -206,6 +206,8 @@ export function AdminItemForm({
             type="button"
             variant="secondary"
             size="sm"
+            // The request can't be recalled, so don't offer to.
+            disabled={pending}
             onClick={onCancel}
           >
             Cancel
