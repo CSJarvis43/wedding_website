@@ -993,6 +993,26 @@ describe('AddressSection', () => {
       expect(await screen.findByText('Address saved')).toBeInTheDocument()
     })
 
+    it("leaves another household's form alone when an abandoned save is rejected", async () => {
+      const { actor, answerWith, router } = await startSave()
+      await actor.click(backLink())
+      await actor.click(leaveButton())
+      await act(() => router.navigate('/admin/households/8'))
+      await screen.findByRole('heading', { name: 'John Doe' })
+      await openForm()
+      await actor.click(fields().zip)
+
+      await answerWith(
+        Response.json(
+          { detail: [{ loc: ['body', 'line1'], type: 'value_error' }] },
+          { status: 422 },
+        ),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(fields().zip).toHaveFocus()
+    })
+
     it('holds the Back button too', async () => {
       const { router, answerWith, path } = await startSave(
         '/admin/households/8',

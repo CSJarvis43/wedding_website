@@ -113,9 +113,6 @@ function AddressForm({
     onError: (error) => {
       // A lost answer may still have saved the change.
       if (!hasStatus(error, 401) && !hasStatus(error, 422)) void refresh()
-      const fieldErrors = serverFieldErrors(error)
-      setErrors(fieldErrors)
-      focusFirstInvalid(fieldErrors)
     },
     onSettled: () => {
       sending.current = false
@@ -161,7 +158,15 @@ function AddressForm({
       return
     }
     sending.current = true
-    save.mutate(address)
+    save.mutate(address, {
+      // Here rather than on the mutation, so it doesn't run once the form is gone: another
+      // household's form has fields with the same ids.
+      onError: (error) => {
+        const fieldErrors = serverFieldErrors(error)
+        setErrors(fieldErrors)
+        focusFirstInvalid(fieldErrors)
+      },
+    })
   }
 
   return (
