@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { Check, Clock } from 'lucide-react'
 import { useId, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -11,10 +11,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { TextLink } from '@/components/ui/text-link'
-import { apiGet } from '@/lib/api'
+import { apiGet, apiPost } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
+import { HouseholdForm } from './HouseholdForm'
 import { plural } from './importHelpers'
 import { useLogout } from './useLogout'
 
@@ -197,6 +198,8 @@ export function HouseholdsPage() {
   })
   useLoginRedirect(households.error)
   const logout = useLogout()
+  const navigate = useNavigate()
+  const [adding, setAdding] = useState(false)
 
   return (
     <AdminLayout
@@ -222,6 +225,11 @@ export function HouseholdsPage() {
         </SectionHeading>
         <ul className="flex flex-wrap gap-3">
           <li>
+            <Button size="sm" onClick={() => setAdding(true)}>
+              Add household
+            </Button>
+          </li>
+          <li>
             <Link to="/admin/import" className={importLink}>
               Import guest list
             </Link>
@@ -233,6 +241,17 @@ export function HouseholdsPage() {
           </li>
         </ul>
       </div>
+
+      {adding && (
+        <HouseholdForm
+          title="Add household"
+          save={(input) => apiPost('/api/admin/households', input)}
+          onDone={(result) =>
+            void navigate(`/admin/households/${(result as { id: number }).id}`)
+          }
+          onClose={() => setAdding(false)}
+        />
+      )}
 
       {logout.isError && (
         <ErrorNote role="alert" className="mt-6">

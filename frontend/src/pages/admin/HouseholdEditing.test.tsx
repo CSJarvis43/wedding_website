@@ -281,3 +281,35 @@ describe('adding and editing guests', () => {
     )
   })
 })
+
+describe('adding a household', () => {
+  it('adds it from the list and opens its page', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      '/api/admin/households': (init) =>
+        init?.method
+          ? Response.json({ id: 7 }, { status: 201 })
+          : Response.json([]),
+      [BASE]: () => Response.json({ ...household, guests: [] }),
+    })
+    const user = userEvent.setup()
+    const router = renderRoute('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Add household' }),
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText('Household name'), 'The Doe Family')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/households/7'),
+    )
+    expect(sent(fetchMock, 'POST')).toEqual([
+      [
+        '/api/admin/households',
+        { display_name: 'The Doe Family', plus_one_allowance: 0 },
+      ],
+    ])
+  })
+})
