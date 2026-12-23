@@ -142,10 +142,12 @@ export function fakeRegistry({
       )
     },
     ...Object.fromEntries(
-      ids.map((id) => [
-        `/api/household/registry/claims/${id}`,
-        () => state.remove?.() ?? signedIn(() => remove(id)),
-      ]),
+      ids.flatMap((id) =>
+        [1, 2].map((household) => [
+          `/api/household/registry/claims/${id}?household_id=${household}`,
+          () => state.remove?.() ?? signedIn(() => remove(id)),
+        ]),
+      ),
     ),
   })
 

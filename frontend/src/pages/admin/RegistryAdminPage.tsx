@@ -163,7 +163,9 @@ function ItemRow({
             size="sm"
             data-focus={`confirm-${item.id}`}
             aria-describedby={questionId}
-            disabled={removing}
+            pending={removing}
+            pendingLabel="Removing…"
+            focusableWhenDisabled
             onClick={onRemove}
           >
             Confirm

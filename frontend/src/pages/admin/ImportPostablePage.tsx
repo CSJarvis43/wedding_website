@@ -603,7 +603,7 @@ export function ImportPostablePage() {
         className="mt-8 flex max-w-[720px] flex-col gap-4 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!file) return
+          if (!file || preview.isPending) return
           confirm.reset()
           newPreview()
           preview.mutate(file)
@@ -633,7 +633,9 @@ export function ImportPostablePage() {
           type="submit"
           variant="secondary"
           className="h-11 min-h-11 sm:mb-7"
-          disabled={!file || preview.isPending}
+          disabled={!file}
+          pending={preview.isPending}
+          pendingLabel="Reading…"
         >
           Preview
         </Button>
@@ -701,7 +703,9 @@ export function ImportPostablePage() {
             <Button
               className="h-11 min-h-11"
               aria-describedby={blockedReason ? duplicateId : undefined}
-              disabled={blockedReason !== null || confirm.isPending}
+              disabled={blockedReason !== null}
+              pending={confirm.isPending}
+              pendingLabel="Importing…"
               onClick={() => confirm.mutate(toSend)}
             >
               Import {plural(toSend.length, 'row', 'rows')}

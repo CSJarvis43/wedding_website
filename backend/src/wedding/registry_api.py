@@ -166,6 +166,8 @@ def make_claim(
 @household_router.delete("/claims/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
 def undo_claim(
     claim_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    # The household the page shows. A query string is text, so not the strict ShownHouseholdId.
+    household_id: Annotated[int, Query(ge=1, le=2_147_483_647)],
     request: Request,
     household: Annotated[Household, Depends(require_household)],
     session: Annotated[Session, Depends(get_session)],
@@ -177,6 +179,7 @@ def undo_claim(
     only frees units, and the next claim sums them again under its own lock.
     """
     _refuse_if_admin(session, request)
+    check_shown_household(household, household_id)
     found = session.exec(
         select(RegistryClaim).where(
             RegistryClaim.id == claim_id, RegistryClaim.household_id == household.id

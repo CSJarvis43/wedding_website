@@ -1007,7 +1007,7 @@ describe('ImportPostablePage: confirming', () => {
 
     await user.click(confirmButton('Import 1 row'))
 
-    expect(confirmButton('Import 1 row')).toBeDisabled()
+    expect(confirmButton('Importing…')).toHaveAttribute('aria-disabled', 'true')
     finish(
       Response.json({
         addresses_saved: 1,

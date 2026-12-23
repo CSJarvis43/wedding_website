@@ -41,9 +41,12 @@ export function useHouseholdWrite<T>(
       await refetch()
       onDone(result)
     },
-    // Someone else changed it first, so what's on screen is out of date.
+    // What's on screen may be out of date: someone else changed it first (404), or this write
+    // saved and only its answer was lost. An untouched form sends nothing, so it must not be
+    // showing old values.
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 404) void refetch()
+      const refused = error instanceof ApiError && error.status < 500
+      if (!refused || error.status === 404) void refetch()
     },
   })
   useLoginRedirect(mutation.error)

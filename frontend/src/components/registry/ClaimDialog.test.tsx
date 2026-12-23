@@ -166,6 +166,29 @@ describe('claiming a gift', () => {
     expect(server.sent()).toHaveLength(1)
   })
 
+  it("does not take another household's claim for this one", async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      // A second household's link takes over the cookie, and it has such a claim already.
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      server.state.me = () =>
+        Response.json({
+          id: 2,
+          display_name: 'The Roe Family',
+          has_address: false,
+        })
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(UNSURE)
+    expect(dialog.queryByRole('heading', { name: 'Thank you!' })).toBeNull()
+  })
+
   it('says it cannot tell when the claim and the check both fail', async () => {
     const server = fakeRegistry()
     renderRegistry()

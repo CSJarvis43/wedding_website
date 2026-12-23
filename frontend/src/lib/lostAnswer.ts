@@ -10,8 +10,9 @@ export class MaybeSavedError extends Error {
 
 // Sends something that must not be sent twice. A failure that may only have lost the answer
 // (no response, or a server error) is checked: `find` reads again and returns what was saved,
-// if anything. So pressing again can't make a second copy of a save that did happen. A 4xx is
-// a refusal, so nothing was saved and there's nothing to check.
+// if anything, so a save whose answer was lost isn't reported as a failure. One the server is
+// still working on isn't seen yet, so this can't rule out a second copy. A 4xx is a refusal,
+// so nothing was saved and there's nothing to check.
 export async function sendAndCheck<T>(
   send: () => Promise<T>,
   find: () => Promise<T | undefined>,

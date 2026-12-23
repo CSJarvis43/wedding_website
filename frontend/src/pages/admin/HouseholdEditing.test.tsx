@@ -489,6 +489,28 @@ describe('while and after saving', () => {
     },
   )
 
+  it('reads the household again when the answer to a save is lost', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      [BASE]: (init) =>
+        init?.method
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Response.json(household),
+    })
+    const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '2')
+    const reads = () =>
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === BASE && !init?.method,
+      ).length
+    const before = reads()
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await dialog.findByRole('alert')
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+  })
+
   it('never lists a household after it was removed', async () => {
     let listed = [
       {

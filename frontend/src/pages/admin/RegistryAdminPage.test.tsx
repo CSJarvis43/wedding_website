@@ -1351,7 +1351,9 @@ describe('the form while it is saving', () => {
     const form = await addItem(VALID)
 
     for (const label of LABELS) {
-      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+      await waitFor(() =>
+        expect(form.getByLabelText(label)).toHaveAttribute('readonly'),
+      )
     }
   })
 
@@ -1368,7 +1370,9 @@ describe('the form while it is saving', () => {
     await save()
 
     for (const label of LABELS) {
-      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+      await waitFor(() =>
+        expect(form.getByLabelText(label)).toHaveAttribute('readonly'),
+      )
     }
   })
 })
@@ -1599,7 +1603,7 @@ describe('cleanup and pending state', () => {
 
     // Its label gives way to the spinner's.
     const busy = await screen.findByRole('button', { name: 'Saving…' })
-    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByRole('button', { name: submit })).toBeNull()
   })
 
@@ -2724,5 +2728,45 @@ describe('a save whose answer is lost', () => {
     )
     expect(screen.queryByRole('alert')).toBeNull()
     expect(writes(fetchMock)).toHaveLength(1)
+  })
+})
+
+describe('buttons and fields while a request is out', () => {
+  const never = () => new Promise<Response>(() => {})
+
+  it('keeps focus and holds the fields while an item saves', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : listOf([]),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    const busy = await form.findByRole('button', { name: 'Saving…' })
+    expect(busy).toHaveFocus()
+    const name = form.getByLabelText('Name')
+    expect(name).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.type(name, ' and more')
+    expect(name).toHaveValue('Dutch oven')
+  })
+
+  it('shows a spinner while an item is removed', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([item(3, 'Dutch oven')]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    const busy = await screen.findByRole('button', { name: 'Removing…' })
+    expect(busy).toHaveFocus()
   })
 })

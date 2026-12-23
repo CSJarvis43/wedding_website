@@ -3,14 +3,20 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
 import { ApiError } from '@/lib/api'
-import { isUnauthorized, refreshClaims, resetHousehold } from '@/lib/household'
+import {
+  isOtherHousehold,
+  isUnauthorized,
+  refreshClaims,
+  resetHousehold,
+} from '@/lib/household'
 import { undoClaim, type Claim, type RegistryItem } from '@/lib/registry'
+import { useHousehold } from '@/lib/useHousehold'
 
 import { StepTitle } from './StepTitle'
 import { useEarlierMutation } from './useEarlierMutation'
@@ -35,6 +41,9 @@ export function UndoDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const me = useHousehold()
+  // Whose claim this is, as shown when the dialog opened.
+  const [shownId] = useState(me.data?.id)
   // One click, one DELETE, also in a dialog reopened while it's on its way.
   const sending = useRef(false)
   const mutationKey = ['undo', item.id]
@@ -44,11 +53,16 @@ export function UndoDialog({
     mutationKey,
     // Offline, fail at once rather than queue and send after the guest has moved on.
     networkMode: 'always',
-    mutationFn: () => undoClaim(claim.id),
+    mutationFn: (householdId: number) => undoClaim(claim.id, householdId),
     onSuccess: () => refreshClaims(queryClient),
     onError: async (error) => {
       if (isUnauthorized(error)) {
         void resetHousehold(queryClient)
+        return
+      }
+      // Another household's link took over: ask again who this is, and what's theirs.
+      if (isOtherHousehold(error)) {
+        await queryClient.invalidateQueries({ queryKey: ['household'] })
         return
       }
       await refreshClaims(queryClient)
@@ -58,10 +72,10 @@ export function UndoDialog({
     },
   })
   const send = () => {
-    if (sending.current) return
+    if (sending.current || shownId === undefined) return
     sending.current = true
     // These run only while this dialog is still open, after the page is up to date.
-    undo.mutate(undefined, {
+    undo.mutate(shownId, {
       onSuccess: onClose,
       onError: (error) => {
         if (hasStatus(error, 404)) onClose()
@@ -77,6 +91,20 @@ export function UndoDialog({
   }, [alreadyDone, onClose])
 
   const error = (undo.status === 'idle' ? earlier : undo)?.error ?? null
+  if (isOtherHousehold(error)) {
+    return (
+      <>
+        <StepTitle key="other">{`Undo ${item.name}?`}</StepTitle>
+        <ErrorNote role="alert">
+          You&apos;re now signed in as {me.data?.display_name}, so nothing was
+          undone.
+        </ErrorNote>
+        <TextButton className="self-start" onClick={onClose}>
+          Back to the registry
+        </TextButton>
+      </>
+    )
+  }
   const signedOut = isUnauthorized(error)
   if (signedOut || adminHidden || hasStatus(error, 403)) {
     return (

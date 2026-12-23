@@ -72,7 +72,12 @@ export function claimItem(
       }),
     async () => {
       const { claims } = await fetchMyClaims()
-      if (!before) throw new Error('nothing to compare with')
+      // Asked after the claims: another household's link may have taken over since the
+      // claim was sent, and then these aren't this household's claims.
+      const me = await apiGet<{ id: number }>('/api/household/me')
+      if (!before || me.id !== householdId) {
+        throw new Error('nothing to compare with')
+      }
       return claims.find(
         (claim) =>
           claim.item_id === itemId &&
@@ -83,8 +88,8 @@ export function claimItem(
   )
 }
 
-export function undoClaim(claimId: number): Promise<void> {
-  return apiDelete(`${CLAIMS_PATH}/${claimId}`)
+export function undoClaim(claimId: number, householdId: number): Promise<void> {
+  return apiDelete(`${CLAIMS_PATH}/${claimId}?household_id=${householdId}`)
 }
 
 // The number in a 409's "Only N left", or null for anything else.

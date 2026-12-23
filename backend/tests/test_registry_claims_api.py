@@ -246,8 +246,19 @@ def test_a_fully_claimed_item_is_409_only_0_left(client, households, engine, ite
 # Undo
 
 
-def undo(client, claim_id):
-    return client.delete(f"{CLAIMS}/{claim_id}")
+def undo(client, claim_id, household_id=DOE_ID):
+    return client.delete(f"{CLAIMS}/{claim_id}", params={"household_id": household_id})
+
+
+def test_undo_from_a_page_showing_another_household_is_409(client, households, engine, item):
+    with engine.begin() as conn:
+        theirs = add_registry_claim(conn, item, household_id=ROE_ID)
+
+    response = undo(as_household(client), theirs, household_id=ROE_ID)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "You're now signed in as another household"}
+    assert [c.id for c in claim_rows(engine)] == [theirs]
 
 
 def test_undoing_removes_the_claim_and_frees_the_units(client, households, engine, item):
