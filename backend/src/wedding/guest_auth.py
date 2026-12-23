@@ -12,6 +12,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, Response, status
+from pydantic import Field, StrictInt
 from sqlmodel import Session, col, select
 
 from wedding.audit import set_audit_actor
@@ -78,6 +79,20 @@ def require_household(
         raise not_recognized()
     set_audit_actor(session, f"household:{household.id}")
     return household
+
+
+# The household a guest's page is showing, sent with each write. Fits a Postgres integer.
+ShownHouseholdId = Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]
+
+
+def check_shown_household(household: Household, shown_id: int) -> None:
+    """409 unless the page that sent a write shows the household the cookie names.
+
+    The cookie still decides who the household is. But opening another household's link in a
+    second tab changes it under the first, which would save one household's answers to another.
+    """
+    if shown_id != household.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You're now signed in as another household")
 
 
 class LinkRateLimiter:

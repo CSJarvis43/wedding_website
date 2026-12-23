@@ -6,7 +6,12 @@ import {
 
 import { ApiError, apiGet } from './api'
 
-export type HouseholdMe = { display_name: string; has_address: boolean }
+export type HouseholdMe = {
+  // Sent back with each write, so the server can tell this page is out of date.
+  id: number
+  display_name: string
+  has_address: boolean
+}
 
 // Every household query's key starts with 'household', so signing out can clear them all at once.
 export const HOUSEHOLD_ME_KEY = ['household', 'me'] as const

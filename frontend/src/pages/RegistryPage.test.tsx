@@ -44,7 +44,7 @@ const CLAIMS = '/api/household/registry/claims'
 const signedOut = () =>
   Response.json({ detail: 'Open your personal link' }, { status: 401 })
 const signedIn = () =>
-  Response.json({ display_name: 'The Doe Family', has_address: false })
+  Response.json({ id: 1, display_name: 'The Doe Family', has_address: false })
 
 // The public list's tests don't care who is looking, so the browser is signed out.
 const stubRegistry = (handlers: Parameters<typeof stubFetch>[0]) =>

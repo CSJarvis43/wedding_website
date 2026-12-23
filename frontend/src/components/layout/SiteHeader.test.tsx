@@ -14,7 +14,7 @@ const SIGNED_OUT_LABEL = 'Not you? Sign out'
 const links = [{ to: '/schedule', label: 'Schedule' }]
 
 const doe = () =>
-  Response.json({ display_name: 'The Doe Family', has_address: false })
+  Response.json({ id: 1, display_name: 'The Doe Family', has_address: false })
 const notLoggedIn = () =>
   Response.json({ detail: 'Open your personal link' }, { status: 401 })
 

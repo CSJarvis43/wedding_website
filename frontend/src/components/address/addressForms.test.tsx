@@ -66,7 +66,7 @@ async function outcome(form: keyof typeof FORMS, values: AddressFields) {
   const { path, url, open, submit } = FORMS[form]
   const fetchMock = stubFetch({
     '/api/household/me': () =>
-      Response.json({ display_name: 'Jane Doe', has_address: false }),
+      Response.json({ id: 1, display_name: 'Jane Doe', has_address: false }),
     '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
     '/api/admin/households/7': () =>
       Response.json({
@@ -111,10 +111,12 @@ async function outcome(form: keyof typeof FORMS, values: AddressFields) {
     await waitFor(() => expect(sent()).toHaveLength(1))
   }
   const [call] = sent()
-  return {
-    errors,
-    body: call ? (JSON.parse(call[1]?.body as string) as unknown) : null,
-  }
+  // The guest's page also names the household it shows; the admin's URL does that.
+  const body = call
+    ? (JSON.parse(call[1]?.body as string) as Record<string, unknown>)
+    : null
+  delete body?.household_id
+  return { errors, body }
 }
 
 beforeEach(() => {

@@ -54,8 +54,17 @@ export function fetchMyClaims(): Promise<MyClaims> {
   return apiGet<MyClaims>(CLAIMS_PATH)
 }
 
-export function claimItem(itemId: number, quantity: number): Promise<unknown> {
-  return apiPost(CLAIMS_PATH, { item_id: itemId, quantity })
+export function claimItem(
+  itemId: number,
+  quantity: number,
+  // The household the page shows, not who to claim for: that's the cookie's.
+  householdId: number,
+): Promise<unknown> {
+  return apiPost(CLAIMS_PATH, {
+    item_id: itemId,
+    quantity,
+    household_id: householdId,
+  })
 }
 
 export function undoClaim(claimId: number): Promise<void> {

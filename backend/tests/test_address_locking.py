@@ -90,7 +90,8 @@ def put(request, engine, client, household_id):
         login = client.post("/api/household/session", json={"token": TOKEN})
         url, gone = "/api/household/address", 401
     assert login.status_code == 204
-    return (lambda: client.put(url, json=SENT)), gone
+    sent = {**SENT, "household_id": household_id}  # the admin route ignores it
+    return (lambda: client.put(url, json=sent)), gone
 
 
 def put_during(engine, conn, statement, household_id: int, send):

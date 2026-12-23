@@ -105,8 +105,11 @@ def claim_rows(engine):
         return session.exec(select(RegistryClaim).order_by(RegistryClaim.id)).all()
 
 
-def post_claim(client, item_id, quantity, **extra):
-    return client.post(CLAIMS, json={"item_id": item_id, "quantity": quantity, **extra})
+def post_claim(client, item_id, quantity, household_id=None):
+    """Claim as the dialog does, naming the household it shows (by default, the signed-in one)."""
+    shown = household_id or client.get("/api/household/me").json().get("id", DOE_ID)
+    body = {"item_id": item_id, "quantity": quantity, "household_id": shown}
+    return client.post(CLAIMS, json=body)
 
 
 def test_claiming_returns_the_claim_and_the_updated_item(client, households, engine, item):
@@ -132,11 +135,21 @@ def test_claiming_returns_the_claim_and_the_updated_item(client, households, eng
     assert "household_id" not in response.text
 
 
-def test_the_household_comes_from_the_cookie_not_the_body(client, households, engine, item):
-    response = post_claim(as_household(client), item, 1, household_id=ROE_ID)
+def test_a_claim_meant_for_another_household_is_409_and_adds_nothing(
+    client, households, engine, item
+):
+    response = post_claim(as_household(client, ROE_TOKEN), item, 1, household_id=DOE_ID)
 
-    assert response.status_code == 201
-    assert [(c.household_id, c.quantity) for c in claim_rows(engine)] == [(DOE_ID, 1)]
+    assert response.status_code == 409
+    assert response.json() == {"detail": "You're now signed in as another household"}
+    assert claim_rows(engine) == []
+
+
+def test_a_claim_that_names_no_household_is_422(client, households, engine, item):
+    response = as_household(client).post(CLAIMS, json={"item_id": item, "quantity": 1})
+
+    assert response.status_code == 422
+    assert claim_rows(engine) == []
 
 
 def test_claims_add_up_and_the_last_units_can_be_claimed(client, households, item):

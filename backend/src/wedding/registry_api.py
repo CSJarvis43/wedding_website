@@ -21,7 +21,7 @@ from sqlmodel import Session, col, select
 from wedding import registry
 from wedding.auth import SESSION_COOKIE, admin_for_token, require_admin
 from wedding.db import get_session
-from wedding.guest_auth import require_household
+from wedding.guest_auth import ShownHouseholdId, check_shown_household, require_household
 from wedding.models import AdminUser, Household, RegistryClaim, RegistryItem
 from wedding.settings import get_settings
 
@@ -82,6 +82,7 @@ Int4 = Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]
 class ClaimIn(BaseModel):
     item_id: Int4
     quantity: Int4
+    household_id: ShownHouseholdId
 
 
 def admin_present(session: Session, request: Request) -> bool:
@@ -145,6 +146,7 @@ def make_claim(
     until then and a commit expires the objects.
     """
     _refuse_if_admin(session, request)
+    check_shown_household(household, body.household_id)
     try:
         made = registry.claim(session, body.item_id, household.id, body.quantity)
     except registry.ItemNotFound:

@@ -114,7 +114,36 @@ describe('claiming a gift', () => {
 
     await dialog.findByRole('heading', { name: 'Thank you!' })
     expect(server.sent()).toEqual([
-      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 2 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 2, household_id: 1 },
+      ],
+    ])
+  })
+
+  it('says who is now signed in when another link took over, and claims nothing', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    // A second tab opened another household's link: the cookie changed, this page didn't.
+    server.state.household = 'The Roe Family'
+    server.state.post = () =>
+      answer(409, "You're now signed in as another household")
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      "You're now signed in as The Roe Family. Check that's right, then try again.",
+    )
+    expect(dialog.getByText('Claiming as The Roe Family')).toBeInTheDocument()
+    expect(server.sent()).toEqual([
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 1, household_id: 1 },
+      ],
     ])
   })
 
@@ -779,7 +808,11 @@ describe('a guest who is not signed in', () => {
         '/api/household/lookup',
         { first_name: 'Jane', last_name: 'Doe' },
       ],
-      ['POST', '/api/household/registry/claims', { item_id: 2, quantity: 1 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 2, quantity: 1, household_id: 1 },
+      ],
     ])
   })
 
@@ -850,7 +883,11 @@ describe('a guest who is not signed in', () => {
     server.state.me = null
     await act(async () =>
       me.release(
-        Response.json({ display_name: 'The Doe Family', has_address: false }),
+        Response.json({
+          id: 1,
+          display_name: 'The Doe Family',
+          has_address: false,
+        }),
       ),
     )
     expect(await confirm(dialog)).toBeInTheDocument()
@@ -1034,7 +1071,11 @@ describe('"Not you?" on the confirm step', () => {
 
     await dialog.findByRole('heading', { name: 'Thank you!' })
     expect(claimPosts(server)).toEqual([
-      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 1 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 1, household_id: 1 },
+      ],
     ])
     expect(screen.getByText('Yours (2)')).toBeInTheDocument()
   })

@@ -136,7 +136,11 @@ def test_me_after_opening_the_link_returns_the_name_and_whether_an_address_is_on
     response = client.get("/api/household/me")
 
     assert response.status_code == 200
-    assert response.json() == {"display_name": "The Doe Family", "has_address": False}
+    assert response.json() == {
+        "id": household.id,
+        "display_name": "The Doe Family",
+        "has_address": False,
+    }
 
 
 def test_me_responses_are_never_cached_including_errors(client, household):
@@ -291,8 +295,12 @@ def other_household(engine) -> Household:
         return other
 
 
-def put_address(client, body=None):
-    return client.put("/api/household/address", json=ADDRESS if body is None else body)
+def put_address(client, body=None, household_id=None):
+    """Send an address as the page does, naming the household it shows (by default, the
+    signed-in one)."""
+    shown = household_id or client.get("/api/household/me").json().get("id", 1)
+    sent = {**(ADDRESS if body is None else body), "household_id": shown}
+    return client.put("/api/household/address", json=sent)
 
 
 def stored(engine, household_id: int) -> Household:
@@ -345,15 +353,27 @@ def test_an_address_is_saved_trimmed_on_the_cookies_household_only(
     assert untouched.address_submitted_at is None
 
 
-def test_the_household_comes_from_the_cookie_not_the_body(
+def test_an_address_meant_for_another_household_is_409_and_saves_nothing(
     client, household, other_household, engine
 ):
+    # A second link opened in another tab changed the cookie under the first tab's page.
+    open_link(client, OTHER_TOKEN)
+
+    response = put_address(client, household_id=household.id)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "You're now signed in as another household"}
+    assert stored(engine, household.id).address_line1 is None
+    assert stored(engine, other_household.id).address_line1 is None
+
+
+def test_an_address_that_names_no_household_is_422(client, household, engine):
     open_link(client)
 
-    put_address(client, {**ADDRESS, "household_id": other_household.id, "id": other_household.id})
+    response = client.put("/api/household/address", json=ADDRESS)
 
-    assert stored(engine, other_household.id).address_line1 is None
-    assert stored(engine, household.id).address_line1 == "123 Example St"
+    assert response.status_code == 422
+    assert stored(engine, household.id).address_line1 is None
 
 
 def test_sending_again_with_a_blank_line2_clears_it_and_moves_the_time_forward(
@@ -487,7 +507,7 @@ def test_nothing_the_guest_api_returns_contains_a_guests_email_or_phone(client, 
     saved = put_address(client)
     rejected = put_address(client, {**ADDRESS, "zip": "bad"})
 
-    assert set(me.json()) == {"display_name", "has_address"}
+    assert set(me.json()) == {"id", "display_name", "has_address"}
     for response in (session_response, me, saved, rejected):
         assert "jane@example.com" not in response.text
         assert "+12025550100" not in response.text

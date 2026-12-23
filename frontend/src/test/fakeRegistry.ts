@@ -119,6 +119,7 @@ export function fakeRegistry({
       state.me?.() ??
       signedIn(() =>
         Response.json({
+          id: state.household === DOE ? 1 : 2,
           display_name: state.household,
           has_address: false,
         }),
