@@ -5,12 +5,39 @@ import { ApiError, apiGet } from '@/lib/api'
 import {
   ACTION_LABELS,
   ACTOR_LABELS,
+  describeChange,
   formatTime,
   type HistoryAnswer,
+  type HistoryChange,
   type HistoryEntry,
   TABLE_LABELS,
 } from '@/lib/auditFormat'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
+
+function Change({
+  change,
+  entry,
+}: {
+  change: HistoryChange
+  entry: HistoryEntry
+}) {
+  const described = describeChange(change, entry.action, entry.table)
+  if ('note' in described) return <p>{described.note}</p>
+  const { label, before, after } = described
+  return (
+    <p>
+      {label}:{' '}
+      {before !== undefined && (
+        <>
+          <span className="text-ink-muted">{before}</span>{' '}
+          <span aria-hidden="true">→</span>{' '}
+          <span className="sr-only">changed to</span>{' '}
+        </>
+      )}
+      <span>{after}</span>
+    </p>
+  )
+}
 
 function Entry({ entry }: { entry: HistoryEntry }) {
   return (
@@ -31,9 +58,7 @@ function Entry({ entry }: { entry: HistoryEntry }) {
       {entry.changes.length > 0 && (
         <div className="mt-1 text-[15px]">
           {entry.changes.map((change) => (
-            <p key={change.field}>
-              {change.field}: {String(change.before)} → {String(change.after)}
-            </p>
+            <Change key={change.field} change={change} entry={entry} />
           ))}
         </div>
       )}

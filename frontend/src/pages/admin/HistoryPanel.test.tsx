@@ -74,6 +74,37 @@ describe('HistoryPanel', () => {
     expect(second).toHaveTextContent('System')
   })
 
+  it('reads an update as old changed to new, and keeps secrets out', async () => {
+    stubHistory({
+      [HISTORY]: () =>
+        historyPage([
+          historyEntry({
+            table: 'household',
+            subject: null,
+            changes: [
+              { field: 'city', before: null, after: 'Anytown', hidden: false },
+              {
+                field: 'link_token',
+                before: 'old-fake',
+                after: 'new-fake',
+                hidden: true,
+              },
+            ],
+          }),
+        ]),
+    })
+    renderRoute('/admin/households/7')
+
+    const region = await panel()
+    const item = await region.findByRole('listitem')
+    const city = within(item).getByText(/City:/)
+    expect(city).toHaveTextContent('City: Not set → changed to Anytown')
+    expect(within(city).getByText('→')).toHaveAttribute('aria-hidden', 'true')
+    expect(within(city).getByText('changed to')).toHaveClass('sr-only')
+    expect(item).toHaveTextContent('Personal link changed (not shown)')
+    expect(item).not.toHaveTextContent(/old-fake|new-fake/)
+  })
+
   it('says so when there is nothing yet', async () => {
     stubHistory({ [HISTORY]: () => historyPage() })
     renderRoute('/admin/households/7')
