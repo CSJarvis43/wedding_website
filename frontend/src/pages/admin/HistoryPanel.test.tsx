@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -264,6 +264,119 @@ describe('HistoryPanel', () => {
         region.getByRole('combobox', { name: 'Action' }),
       ).toHaveTextContent('Any action')
       expect(status).toBeEmptyDOMElement()
+    })
+  })
+
+  describe('dates', () => {
+    const rows = () =>
+      historyPage([historyEntry({ subject: 'Unfiltered Row' })])
+    const match = () => historyPage([historyEntry({ subject: 'Filtered Row' })])
+    const url = (query: Record<string, string>) =>
+      `${HISTORY}?${new URLSearchParams(query)}`
+
+    // Every history request made with a filter.
+    const filtered = (fetchMock: ReturnType<typeof stubHistory>) =>
+      fetchMock.mock.calls
+        .map(([called]) => called)
+        .filter((called) => called.startsWith(`${HISTORY}?`))
+
+    async function open() {
+      renderRoute('/admin/households/7')
+      const region = await panel()
+      await region.findByText(/Unfiltered Row/)
+      const enter = (label: 'From' | 'To', value: string) =>
+        fireEvent.change(region.getByLabelText(label), { target: { value } })
+      return { region, enter }
+    }
+
+    // Denver is 7 hours behind UTC in winter and 6 in summer, and its clocks change on
+    // March 14 and November 7, 2027.
+    it.each([
+      [
+        '2027-01-01',
+        '2027-01-01T07:00:00.000Z',
+        '2027-01-02T07:00:00.000Z',
+        24,
+      ],
+      [
+        '2027-03-14',
+        '2027-03-14T07:00:00.000Z',
+        '2027-03-15T06:00:00.000Z',
+        23,
+      ],
+      [
+        '2027-11-07',
+        '2027-11-07T06:00:00.000Z',
+        '2027-11-08T07:00:00.000Z',
+        25,
+      ],
+    ])(
+      'asks for the whole of %s in the local time zone',
+      async (day, since, until, hours) => {
+        vi.stubEnv('TZ', 'America/Denver')
+        expect((Date.parse(until) - Date.parse(since)) / 3_600_000).toBe(hours)
+        stubHistory({
+          [HISTORY]: rows,
+          [url({ since })]: rows,
+          [url({ since, until })]: match,
+        })
+        const { region, enter } = await open()
+
+        enter('From', day)
+        enter('To', day)
+
+        expect(await region.findByText(/Filtered Row/)).toBeInTheDocument()
+      },
+    )
+
+    it('says when From is after To, and asks for nothing', async () => {
+      vi.stubEnv('TZ', 'America/Denver')
+      const since = '2027-01-02T07:00:00.000Z'
+      const fetchMock = stubHistory({
+        [HISTORY]: rows,
+        [url({ since })]: rows,
+      })
+      const { region, enter } = await open()
+      enter('From', '2027-01-02')
+      await region.findByText(/Unfiltered Row/)
+
+      enter('To', '2027-01-01')
+
+      const alert = region.getByRole('alert')
+      expect(alert).toHaveTextContent('“From” is after “To”.')
+      for (const label of ['From', 'To']) {
+        const input = region.getByLabelText(label)
+        expect(input).toHaveAttribute('aria-invalid', 'true')
+        expect(input).toHaveAccessibleDescription('“From” is after “To”.')
+      }
+      expect(region.queryByRole('listitem')).not.toBeInTheDocument()
+      expect(region.getByRole('status')).toBeEmptyDOMElement()
+      expect(filtered(fetchMock)).toEqual([url({ since })])
+    })
+
+    it('asks for nothing while a year is half typed', async () => {
+      const fetchMock = stubHistory({ [HISTORY]: rows })
+      const { region, enter } = await open()
+
+      enter('From', '0202-01-01')
+
+      expect(region.getByRole('status')).toHaveTextContent(
+        'Finish the date to see changes.',
+      )
+      expect(region.queryByRole('listitem')).not.toBeInTheDocument()
+      expect(filtered(fetchMock)).toEqual([])
+    })
+
+    it('is emptied by Clear filters', async () => {
+      stubHistory({ [HISTORY]: rows })
+      const { region, enter } = await open()
+      enter('From', '0202-01-01')
+      const user = userEvent.setup()
+
+      await user.click(region.getByRole('button', { name: 'Clear filters' }))
+
+      expect(region.getByLabelText('From')).toHaveValue('')
+      expect(await region.findByText(/Unfiltered Row/)).toBeInTheDocument()
     })
   })
 })

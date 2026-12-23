@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ErrorNote } from '@/components/ui/error-note'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -78,14 +79,72 @@ function Entry({ entry }: { entry: HistoryEntry }) {
 
 // The value of a filter that isn't narrowing anything. It isn't sent.
 const ALL = 'all'
-const NO_FILTERS = { table: ALL, action: ALL, actor: ALL }
+const NO_FILTERS = { table: ALL, action: ALL, actor: ALL, from: '', to: '' }
 type Filters = typeof NO_FILTERS
 
-// The query string of the history request, without the "?". The values are fixed words and
-// dates, never anything typed about a person.
-function searchFor(filters: Filters): string {
-  const chosen = Object.entries(filters).filter(([, value]) => value !== ALL)
-  return new URLSearchParams(chosen).toString()
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+// Local midnight of a date input's day, or of a day `later`. Built from the parts, since
+// `new Date('2027-01-01')` would be midnight UTC. Null for a date that isn't finished: a
+// year passes through 0002, 0020 and 0202 as it's typed.
+function localMidnight(day: string, later = 0): string | null {
+  const [, year, month, date] = DAY.exec(day) ?? []
+  if (!year || Number(year) < 1000 || Number(year) > 9998) return null
+  return new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(date) + later,
+  ).toISOString()
+}
+
+// The query string of the history request, without the "?", or why there's none to make.
+// The values are fixed words and times, never anything typed about a person.
+function searchFor(
+  filters: Filters,
+): { search: string } | { problem: 'unfinished' | 'order' } {
+  const { from, to, ...words } = filters
+  const query = new URLSearchParams(
+    Object.entries(words).filter(([, value]) => value !== ALL),
+  )
+  // "To" is a whole day too, so the request ends at the midnight after it.
+  const since = from ? localMidnight(from) : undefined
+  const until = to ? localMidnight(to, 1) : undefined
+  if (since === null || until === null) return { problem: 'unfinished' }
+  if (from && to && from > to) return { problem: 'order' }
+  if (since) query.set('since', since)
+  if (until) query.set('until', until)
+  return { search: query.toString() }
+}
+
+const ORDER_ERROR = '“From” is after “To”.'
+
+function DateFilter({
+  id,
+  label,
+  value,
+  invalid,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  invalid: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="date"
+        className="h-11"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'history-date-error' : undefined}
+      />
+    </div>
+  )
 }
 
 function Filter({
@@ -136,7 +195,12 @@ function failureMessage(error: unknown): string {
 // household, so that filters can't carry over to another one.
 export function HistoryPanel({ id }: { id: string }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
-  const search = searchFor(filters)
+  // Counts "Clear filters", to start the date inputs over: a half-typed date has no value,
+  // so emptying it wouldn't.
+  const [cleared, setCleared] = useState(0)
+  const asked = searchFor(filters)
+  const search = 'search' in asked ? asked.search : null
+  const problem = 'problem' in asked ? asked.problem : null
   const filtered = search !== ''
   const history = useInfiniteQuery({
     // Under the household's key, so whatever invalidates the household reads this again.
@@ -152,6 +216,8 @@ export function HistoryPanel({ id }: { id: string }) {
     // Only what's on screen is kept, so invalidating the household reads one history, not
     // one for every filter tried.
     gcTime: 0,
+    // With unusable dates nothing is asked, and no rows are shown as if they matched.
+    enabled: search !== null,
     initialPageParam: null as number | null,
     getNextPageParam: (page) => page.next_before,
   })
@@ -192,13 +258,41 @@ export function HistoryPanel({ id }: { id: string }) {
           items={{ [ALL]: 'Anyone', ...ACTOR_LABELS }}
           onChange={set('actor')}
         />
+        <DateFilter
+          key={`from-${cleared}`}
+          id="history-from"
+          label="From"
+          value={filters.from}
+          invalid={problem === 'order'}
+          onChange={set('from')}
+        />
+        <DateFilter
+          key={`to-${cleared}`}
+          id="history-to"
+          label="To"
+          value={filters.to}
+          invalid={problem === 'order'}
+          onChange={set('to')}
+        />
       </div>
-      <TextButton className="mt-1" onClick={() => setFilters(NO_FILTERS)}>
+      {problem === 'order' && (
+        <ErrorNote id="history-date-error" role="alert" className="mt-3">
+          {ORDER_ERROR}
+        </ErrorNote>
+      )}
+      <TextButton
+        className="mt-1"
+        onClick={() => {
+          setFilters(NO_FILTERS)
+          setCleared((count) => count + 1)
+        }}
+      >
         Clear filters
       </TextButton>
       {/* Always rendered, so the text is announced when it appears. */}
       <div role="status" className="mt-3 text-ink-muted empty:mt-0">
-        {history.isPending && !failed && <p>Loading…</p>}
+        {problem === 'unfinished' && <p>Finish the date to see changes.</p>}
+        {!problem && history.isPending && !failed && <p>Loading…</p>}
         {history.data && entries.length === 0 && (
           <p>
             {filtered
