@@ -166,14 +166,14 @@ Signature details:
 ## 3. Layout and spacing
 
 - **Content width:** `max-width: 1200px`, centered, with 24px side padding (16px under 480px). The RSVP form column is at most 720px of readable width. On desktop guest pages the content is the middle column of the page layout below.
-- **Page layout (guest pages, D19):** on desktop (1024px and up), three columns: a 20% photo-collage pane, the page, and another 20% pane (`GuestLayout`). The header with its stripe and the fig footer stay full width. The panes are sticky, so they stay in view while the page scrolls, and a 1px `--color-line` hairline separates each from the page. Phones and admin pages get a single column with no collage.
+- **Page layout (guest pages, D19):** on desktop (1024px and up), three columns: a 20% photo-collage pane, the page, and another 20% pane (`GuestLayout`). The header with its stripe and the fig footer stay full width. The panes are sticky, so they stay in view while the page scrolls, and a 1px `--color-line` hairline separates each from the page. Phones and admin pages get a single column with no collage. So do desktop guest pages until there are photos (#54): one centered column, up to the content width.
 - **Spacing scale (px):** 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 72, 88. Section padding is 72px top and bottom on desktop, 48px on mobile.
 - **Corners:** square. `border-radius: 0` on buttons, inputs, cards and photos. This is part of the look. `--radius` is 0, so `rounded-sm` through `rounded-4xl` all resolve to 0. Don't add them, and never use `rounded-full` or an arbitrary radius.
 - **Rules:** 1px hairlines in `--color-line`. A short 80px × 2px marigold rule sits under hero and page titles.
 - **Shadows and gradients:** none. The Tailwind shadow scale is reset, so `shadow-*` classes do nothing.
-- **Hero:** one column with no photo: the date line, the couple's names, the reply-by line and the RSVP / Plan your trip buttons. The collage panes carry the photos (D19).
+- **Hero:** one column with no photo: the date line (14px on phones, tracking 0.24em), then one `h1` holding the couple's names at the display size and "are getting married" below them at the H2 size, the marigold rule, and the venue's address as a text link to Google Maps. The collage panes carry the photos (D19). The reply-by line and an RSVP button join it when RSVP opens.
 - **Schedule:** full-width apricot band with three event columns. Each event's 2px top border rotates sage, marigold, lilac.
-- **Info cards:** three equal cards, one per wash color: Travel on sage-wash, Registry on lilac-wash, Questions on apricot-wash. Minimum 180px tall, stacking on mobile. Lilac-wash is this Registry card's color only: gift cards on the registry page are white (section 4).
+- **Info cards:** equal cards, one per wash color, each an H3-size title, a line of text and one small lilac button along the bottom. For now there are two: Your address on sage-wash, then Registry on lilac-wash. Travel and Questions (apricot-wash) come with their pages. Minimum 180px tall. They sit side by side once their column is 576px wide, and stack below that. A line under a hairline says what is still to come. Lilac-wash is this Registry card's color only: gift cards on the registry page are white (section 4).
 - **Mobile first:** everything must work at 360px wide with no horizontal scroll. The nav wraps (or collapses to a menu) and never overflows.
 
 ---
@@ -184,7 +184,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 
 ### Header and nav
 - Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
-- Links on the right in ink. RSVP is a small primary button in the nav.
+- Links on the right in ink: Your address, then Registry. Once there is an RSVP page, RSVP joins them as a small primary button.
 - The current page has `aria-current="page"`, weight 600 and a 2px marigold underline.
 - The five-color signature stripe sits directly under the header on every page.
 
@@ -241,6 +241,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption. Registry gift pictures are the exception: they show whole (below).
 
 ### Registry gift card
+- One per row on phones, two from 768px, and three once their column is 1024px wide (a wide screen with no photo panes).
 - `--color-surface` with a 1px `--color-line` border.
 - Picture: the whole picture (`object-contain`) in a 4:3 box with a hairline below. With no picture, or one that fails to load: sage-wash with a gift icon and "No picture" in ink-muted.
 - Name in Bodoni Moda 24px at all widths. Price in Jost 500. Note in ink-muted.
@@ -264,14 +265,15 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Undo asks first, titled "Undo [item]?": a secondary "Undo" button and a "Keep it" text button. When the household has claimed more than the latest claim: "This undoes your latest claim of 2. 1 stays yours." ("stay" for more than one). If it's refused: "You're no longer signed in, so nothing was undone.", or the admin message, with "Back to the registry".
 
 ### Name lookup
-- The claim dialog's first step when the guest isn't signed in.
-- A line saying why the name is needed ("Tell us your name, so we know who's getting this gift."), then First name and Last name in an apricot-wash panel with terracotta-deep labels, and a lilac "Find me" button that reads "Looking…" while the request is out. The fields take autofill (`given-name`, `family-name`) and 100 characters.
+- The claim dialog's first step, and the address page's, when the guest isn't signed in.
+- A line saying why the name is needed ("Tell us your name, so we know who's getting this gift.", or on the address page "…so we know whose address this is."), then First name and Last name in an apricot-wash panel with terracotta-deep labels, and a lilac "Find me" button that reads "Looking…" while the request is out. The fields take autofill (`given-name`, `family-name`) and 100 characters.
 - An empty field gets its own error note under it: "Enter your first name." or "Enter your last name.", and focus goes to the first of them.
 - Other errors are error notes below the panel. No match asks the guest to contact the couple (the server's wording). Otherwise: "Too many attempts. Please try again later.", "Check both names and try again." or "Something went wrong. Try again."
 - Several matches: "Which household are you in?" (the radios' legend) with stacked radios, joined, sentence case, 16px Jost 400, at least 52px tall each, with long names wrapping. Focus goes to the first. Then "Continue" ("Choose your household" if none is picked) and a "That's not me" text button, which goes back to the names as typed.
 
 ### Address form
 - Title "Your address", with the greeting and "Where should we send your invitation?" below it.
+- A guest who isn't signed in gets the title and the name lookup (above) first. So does a guest whose sign-in ends before they send, with a fresh form afterwards. If the browser didn't keep the sign-in, an error note says "We couldn't sign you in on this browser. Please open your personal link." Focus goes to the title at each change, with no focus ring since it isn't a control.
 - When an address is on file, a note panel says so and asks for a new one only if it changed. It never shows the address.
 - City, state and ZIP share one row from 640px. Below that, city has its own row and state and ZIP share one.
 - The fieldset keeps its `<legend>`, visually hidden.

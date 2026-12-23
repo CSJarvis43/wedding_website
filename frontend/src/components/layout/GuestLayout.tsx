@@ -14,7 +14,8 @@ import { SiteHeader } from './SiteHeader'
 // The guest pages' frame (decision D19): the full-width header and stripe, the
 // page in the middle, and the fig footer. On desktop the page sits between two
 // photo-collage panes (20% each) that stay in view while it scrolls. Narrower
-// screens never mount the panes, so they never download the photos.
+// screens never mount the panes, so they never download the photos. With no
+// photos yet, there are no panes and the page is one centered column.
 //
 // Moving content beside the page needs a way to stop it (WCAG 2.2.2): the
 // "Pause photos" toggle pauses both panes. Hovering doesn't. With reduced
@@ -23,22 +24,23 @@ export function GuestLayout() {
   const desktop = useMediaQuery(DESKTOP)
   const reducedMotion = useMediaQuery(REDUCED_MOTION)
   const [paused, setPaused] = useState(false)
+  const panes = desktop && collagePhotos.length > 0
   const still = reducedMotion || paused
 
   return (
     <div className="flex min-h-svh flex-col">
-      <SiteHeader links={guestNav} rsvpTo="/rsvp" />
+      <SiteHeader links={guestNav} />
       {/* One wrapper and one <main> in both layouts, with the panes slotted
-          beside it on desktop only. Crossing the breakpoint (a resize, a tablet
+          beside it on desktop. Crossing the breakpoint (a resize, a tablet
           rotating) then never remounts the page, so a half-filled form survives. */}
       <div
         className={
-          desktop
+          panes
             ? 'grid flex-1 grid-cols-[20%_minmax(0,1fr)_20%] items-start'
             : 'flex flex-1 flex-col'
         }
       >
-        {desktop && (
+        {panes && (
           <div className="sticky top-0 flex h-svh flex-col border-r border-line">
             <div className="absolute inset-0">
               <PhotoCollage
@@ -69,14 +71,14 @@ export function GuestLayout() {
         )}
         <main
           className={
-            desktop
+            panes
               ? 'min-w-0 px-14 py-18'
-              : 'w-full flex-1 px-4 py-12 min-[480px]:px-6'
+              : 'mx-auto w-full max-w-content flex-1 px-4 py-12 min-[480px]:px-6 lg:py-18'
           }
         >
           <Outlet />
         </main>
-        {desktop && (
+        {panes && (
           <div className="sticky top-0 h-svh border-l border-line">
             <PhotoCollage
               photos={collagePhotos}

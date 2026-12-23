@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import { cn } from 'cn'
 
@@ -14,6 +14,7 @@ export function SectionHeading({
   className?: string
   children: ReactNode
   // For a title that takes focus from a script.
+  ref?: Ref<HTMLHeadingElement>
   tabIndex?: number
   'data-focus'?: string
 }) {

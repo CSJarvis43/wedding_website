@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { collagePhotos } from '@/content/collagePhotos'
 import { DESKTOP, REDUCED_MOTION } from '@/lib/mediaQueries'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
 
@@ -43,10 +44,12 @@ function stubMe(response: () => Response) {
 }
 
 beforeEach(() => {
+  collagePhotos.push({ src: '/photos/example.jpg' })
   stubMe(() => Response.json({ detail: 'Open your link' }, { status: 401 }))
 })
 
 afterEach(() => {
+  collagePhotos.length = 0
   vi.unstubAllGlobals()
 })
 
@@ -68,6 +71,23 @@ describe('GuestLayout signed-in row', () => {
   })
 })
 
+describe('the guest nav', () => {
+  it('links to the address form, then the registry, and nothing else yet', () => {
+    stubMatchMedia()
+    renderLayout()
+
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['Your address', '/address'],
+      ['Registry', '/registry'],
+    ])
+  })
+})
+
 describe('GuestLayout on desktop', () => {
   it('puts the page in main between the header and the footer', () => {
     stubMatchMedia({ [DESKTOP]: true })
@@ -85,6 +105,18 @@ describe('GuestLayout on desktop', () => {
     expect(
       panes(container).map((p) => p.getAttribute('data-direction')),
     ).toEqual(['up', 'down'])
+  })
+})
+
+describe('GuestLayout with no photos yet', () => {
+  it('leaves out the panes and their toggle on desktop, and keeps the page', () => {
+    collagePhotos.length = 0
+    stubMatchMedia({ [DESKTOP]: true, [REDUCED_MOTION]: false })
+    const { container } = renderLayout()
+
+    expect(panes(container)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /photos/i })).toBeNull()
+    expect(screen.getByRole('main')).toHaveTextContent('Page content')
   })
 })
 
