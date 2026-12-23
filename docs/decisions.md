@@ -579,11 +579,11 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Context:** Guests open the site from a link the couple sends. The home page needs no sign-in (D28), so by default search engines could list it, with the couple's names, the venue and their photos.
 
-**Decision:** The production static site sends `X-Robots-Tag: noindex, nofollow` on every path, as the dev site does (D21). The photo address sends `noindex` too, set in Cloudflare (D29).
+**Decision:** The production static site sends `X-Robots-Tag: noindex, nofollow` on every page, as the dev site does (D21). Responses from `/api`, which hold no pages, don't carry it. The photo address sends `noindex` too, set in Cloudflare (D29).
 
 **Why:** Guests can still open the site with no extra step, and strangers are much less likely to come across it. It has to be in place before the first production deploy, because a page that is already indexed takes time to drop out.
 
-This is a request that well-behaved search engines follow, not access control. Anyone with the link can open the site. Guest data stays behind the guest link and the admin login.
+This is a request that well-behaved search engines follow, not access control. Anyone with the link can open the site. Guest data stays behind the guest link or name lookup (D24) and the admin login.
 
 **Rejected:** A site password (one more thing for guests to get wrong). A `robots.txt` that blocks crawling (Google has to fetch a page to see `noindex`). A `<meta name="robots">` tag (a second way to do the same thing).
 
