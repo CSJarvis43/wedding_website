@@ -25,6 +25,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.22.0
+      # No photos on the dev site (D29).
+      - key: VITE_PHOTO_BASE_URL
+        value: none
     headers:
       - path: /*
         name: X-Robots-Tag
