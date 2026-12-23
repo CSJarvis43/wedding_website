@@ -151,7 +151,7 @@ Task IDs T046–T052 were added after the first draft, so they're out of numeric
   - Remove "Registry" from "Still open".
 - [ ] T043 [P] Update `docs/data-model.md`: the two tables, a registry_claim row in "Personal data", a note in "How guests get in" that lookup sets the same cookie (pointing to D24), "Registry" removed from "Deferred", and the lookup rate-limit numbers.
 - [ ] T044 Run `frontend-designer` to audit `RegistryPage`, `RegistryItemCard`, `ClaimDialog`, `NameLookupForm`, `dialog` and `RegistryAdminPage` against `docs/design/STYLE_GUIDE.md`. Add any new contrast pairings to the guide.
-- [ ] T045 Walk through `quickstart.md` scenarios 1–13 locally and fix what fails.
+- [ ] T045 Write `quickstart.md` as a registry test plan (#77–#83) that someone with no context can run. A full-site test run executes it later, not this task.
 
 ---
 
