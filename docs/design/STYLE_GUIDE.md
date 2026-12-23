@@ -241,6 +241,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 - Square corners, `object-fit: cover`. Placeholders use `--color-sage-wash` with a centered uppercase caption. Registry gift pictures are the exception: they show whole (below).
 
 ### Registry gift card
+- One per row on phones, two from 768px, and three once their column is 1024px wide (a wide screen with no photo panes).
 - `--color-surface` with a 1px `--color-line` border.
 - Picture: the whole picture (`object-contain`) in a 4:3 box with a hairline below. With no picture, or one that fails to load: sage-wash with a gift icon and "No picture" in ink-muted.
 - Name in Bodoni Moda 24px at all widths. Price in Jost 500. Note in ink-muted.
