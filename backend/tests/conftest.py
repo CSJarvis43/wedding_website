@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -12,6 +14,7 @@ from pg_helpers import (
 from sqlalchemy import create_engine
 
 from wedding.db import get_engine
+from wedding.r2 import R2Settings
 from wedding.settings import Settings, get_settings
 
 
@@ -61,6 +64,11 @@ def conn(migrated_database: str):
 def isolated_settings(monkeypatch):
     """Keep tests off the developer's real .env and cached config; each test sets what it needs."""
     monkeypatch.setitem(Settings.model_config, "env_file", None)
+    # The developer's .env can hold real R2 credentials. No test may see them.
+    monkeypatch.setitem(R2Settings.model_config, "env_file", None)
+    for name in list(os.environ):
+        if name.upper().startswith("R2_"):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("RSVP_DEADLINE", "2027-10-20T23:59:00-04:00")
     monkeypatch.setenv("REGISTRY_REVEAL_AT", "2099-01-01T00:00:00+00:00")
     monkeypatch.setenv("PUBLIC_SITE_URL", "https://example.com")
