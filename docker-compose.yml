@@ -36,6 +36,8 @@ services:
     build: ./frontend
     environment:
       API_PROXY_TARGET: http://backend:8000
+      # The container can't see the root .env, so pass the value through.
+      VITE_PHOTO_BASE_URL: ${VITE_PHOTO_BASE_URL:-none}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
