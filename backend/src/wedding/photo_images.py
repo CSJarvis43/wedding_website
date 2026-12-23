@@ -47,6 +47,9 @@ def _to_webp(source: Image.Image) -> bytes:
 def _to_srgb(image: Image.Image) -> Image.Image:
     """RGB or RGBA in sRGB, which is what browsers assume for an image with no profile."""
     profile = image.info.get("icc_profile")
+    if image.mode.startswith("I"):
+        # 16-bit grey (some scans). Converting it as it is would clip nearly everything to white.
+        image = image.point(lambda level: level * (1 / 256)).convert("L")
     alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
     # A profile only applies to pixels of its own kind, so CMYK and grey stay as they are
     # until it has been applied.
