@@ -567,11 +567,11 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Context:** The collage panes (D19) need the couple's own photos, and photos are never committed to this public repo. D5's bucket is for guest uploads and stays private.
 
-**Decision:** The site's own images go in a second, public R2 bucket, separate from guest uploads. Collage photos go under `collage/`, and `registry/` is reserved for #73. A committed JSON file lists the object keys. A local command imports photos with a token that can only read and write this bucket, so the deployed API holds no R2 credentials for them. Production serves them from a custom domain on Cloudflare, and `r2.dev` is for local previews only.
+**Decision:** The site's own images go in a second, public R2 bucket, separate from guest uploads. Collage photos go under `collage/`, and `registry/` is reserved for #73. A committed JSON file lists the object keys. A local command imports photos with a token that can only read and write this bucket, so the deployed API holds no R2 credentials for them. They are served from a custom domain on Cloudflare, with a `noindex` header so they stay out of search results. The bucket's `r2.dev` address stays off.
 
-**Why:** R2 public access is per bucket, so separate buckets keep guest photos private. A committed list needs no server code or extra request, and changes are reviewed like any other.
+**Why:** R2 public access is per bucket, so separate buckets keep guest photos private. A committed list needs no server code or extra request, and changes are reviewed like any other. The photos appear on pages anyone can open, so a private bucket would add signed links and server work without adding privacy. `noindex` isn't access control: anyone with an address can open the photo.
 
-**Rejected:** Sharing the guest upload bucket (it would become public). Listing the bucket from the API (credentials on the server and a request on every page). Committing the photos (public repo, kept in history). An admin page now (more work than an occasional command). `r2.dev` in production (rate-limited, uncached, and Cloudflare says not to).
+**Rejected:** A private bucket for these photos. Sharing the guest upload bucket (it would become public). Listing the bucket from the API (credentials on the server and a request on every page). Committing the photos (public repo, kept in history). An admin page now (more work than an occasional command). `r2.dev`, even for previews (a second public address, rate-limited and uncached, and not needed once the custom domain works).
 
 ---
 

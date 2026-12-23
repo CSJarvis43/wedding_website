@@ -4,9 +4,11 @@ This is about the site's own photos: the pictures we choose to show beside the p
 
 ## One-time setup
 
-Do these parts in order. Never paste a key, a token, the account ID or the bucket's web address into a chat, an issue, a pull request or any file in the repo (the one exception is your own `.env` file, part 6).
+Do these parts in order. Never paste a key, a token or the account ID into a chat, an issue, a pull request or any file in the repo (the one exception is your own `.env` file, part 6).
 
-These steps follow Cloudflare's documentation as of December 2026. They have not yet been checked against the dashboard itself, so a label may differ. The least certain are the payment method request at checkout, the expiry choices for the token, and the buttons for deleting a token. If something differs, fix this page.
+We set this up in December 2026 by following these steps. Part 8 comes from Cloudflare's documentation and hasn't been needed yet. Cloudflare changes its dashboard now and then, so if a label differs, fix this page.
+
+You need a domain that uses Cloudflare's DNS, in the same Cloudflare account as the bucket. A domain bought from Cloudflare already does. For a domain bought elsewhere, add it to the account and change its nameservers to Cloudflare's ([guide](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)). Pointing just the photo address at Cloudflare instead ([partial setup](https://developers.cloudflare.com/dns/zone-setups/partial-setup/)) needs a paid Business or Enterprise plan.
 
 ### 1. Cloudflare account
 
@@ -30,14 +32,26 @@ On the R2 **Overview** page, select **Create bucket** and use:
 
 A new bucket is private ([guide](https://developers.cloudflare.com/r2/buckets/create-buckets/)). Part 4 makes it public.
 
-### 4. Turn on the preview address
+### 4. Connect the photo address
+
+Photos are served from our own domain, at `photos.<domain>`. In the examples below, put the real domain in place of `<domain>`.
 
 1. Open the bucket, then **Settings**.
-2. Under **Public Development URL**, select **Enable**, type `allow` and confirm.
+2. Under **Custom Domains**, select **Add** and enter `photos.<domain>`.
+3. Set the minimum TLS version to **1.2**. Older versions are no longer considered secure.
+4. Check that the DNS record it will add is only for `photos`, then select **Connect Domain**. Wait for the status to change from **Initializing** to **Active**, usually a few minutes.
 
-The bucket now has a web address ending in `r2.dev`. Anyone who has it can view the files. It is only for trying things out on your own computer: Cloudflare limits how fast it works and says not to use it for a real site ([guide](https://developers.cloudflare.com/r2/buckets/public-buckets/)). The real site will use our own domain, which is not set up yet.
+From now on, anyone who has a file's address can view that file. They can't list, change or add files ([guide](https://developers.cloudflare.com/r2/buckets/public-buckets/)).
 
-The site can't show these photos yet. Once it can, a setting called `VITE_PHOTO_BASE_URL` in your `.env` file is planned to hold this address (without a `/` at the end) for local previews.
+**Leave the Public Development URL off.** It is a second public address, ending in `r2.dev`, that Cloudflare limits and says not to use for a real site. We don't need it.
+
+Then ask search engines to leave the photos out of their results:
+
+1. Open the domain in Cloudflare, go to **Rules**, and create a **Response Header Transform Rule** ([guide](https://developers.cloudflare.com/rules/transform/response-header-modification/)).
+2. Give it a name, choose a custom filter, and make it apply when **Hostname** **equals** `photos.<domain>`.
+3. Choose **Set static**, with the name `X-Robots-Tag` and the value `noindex`, then **Deploy**.
+
+This keeps photos out of search engines that respect the header. It is not a lock: anyone with an address can still open the photo. Don't block the address in `robots.txt`, because Google has to fetch a photo to see the header ([Google's guide](https://developers.google.com/search/docs/crawling-indexing/prevent-images-on-your-page)).
 
 ### 5. Create a token
 
@@ -65,10 +79,10 @@ Open the `.env` file in the main copy of the project (not inside `.worktrees/`; 
 R2_ACCOUNT_ID=<account id>
 R2_ACCESS_KEY_ID=<access key id>
 R2_SECRET_ACCESS_KEY=<secret access key>
-R2_PUBLIC_BUCKET=site-images
+R2_PUBLIC_BUCKET=<bucket name>
 ```
 
-To find the account ID, press Cmd+K (Ctrl+K on Windows) in the dashboard, type `Copy account ID` and select the result ([guide](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)). Use your bucket's real name on the last line.
+To find the account ID, press Cmd+K (Ctrl+K on Windows) in the dashboard, type `Copy account ID` and select the result ([guide](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)).
 
 Git ignores `.env`, and Claude Code is blocked from reading it, so type the values in yourself. The command that will use them to import photos is not built yet.
 
@@ -92,11 +106,12 @@ with open("r2-test.png", "wb") as f:
 PY
 ```
 
-2. Open the bucket in the dashboard, select **Upload** and choose the file ([guide](https://developers.cloudflare.com/r2/objects/upload-objects/)).
-3. In a browser, open your `r2.dev` address followed by `/r2-test.png`. You should see the square.
-4. Open the `r2.dev` address followed by just `/`. You should **not** see a list of files (an error page is fine).
-5. In the dashboard, select the file, then **Delete**, and confirm ([guide](https://developers.cloudflare.com/r2/objects/delete-objects/)). Reload the picture's address: it should be gone. If it still shows, your browser may have kept a copy, so try a private window.
-6. Delete `r2-test.png` from your computer.
+2. **Upload it before you open its address.** If you open an address too early, Cloudflare can remember the "not found" answer for a few minutes. Open the bucket in the dashboard, select **Upload** and choose the file ([guide](https://developers.cloudflare.com/r2/objects/upload-objects/)).
+3. In a browser, open `https://photos.<domain>/r2-test.png`. You should see the square. If you get "not found", add `?v=2` to the end of the address, which skips the remembered answer.
+4. Open `https://photos.<domain>/`. You should **not** see a list of files (an error page is fine).
+5. In a terminal, run `curl -sI https://photos.<domain>/`. The answer should include `x-robots-tag: noindex`.
+6. In the dashboard, select the file, then **Delete**, and confirm ([guide](https://developers.cloudflare.com/r2/objects/delete-objects/)). The picture may keep loading for a few hours, because Cloudflare and your browser keep copies. To remove it at once, [purge its address](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/) from Cloudflare's cache.
+7. Delete `r2-test.png` from your computer.
 
 **Use the dashboard's Upload button only for this test picture.** Original photos often carry the place they were taken, and the dashboard would publish that. The import command will remove it first.
 
@@ -110,12 +125,12 @@ A leak means the key was pasted somewhere others can see, committed to the repo,
 2. Create a new token as in part 5.
 3. Replace the two key lines (`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`) in `.env`.
 4. Look through the bucket. Delete any file you didn't put there, or that has changed. Put real photos back only with the import command (not built yet), never through the dashboard's **Upload** button.
-5. If the photos are by then on our own domain, also [clear Cloudflare's cache](https://developers.cloudflare.com/cache/how-to/purge-cache/), or removed files may keep showing.
+5. [Clear Cloudflare's cache](https://developers.cloudflare.com/cache/how-to/purge-cache/), or removed files may keep showing.
 
 When a token simply expires, do steps 2 and 3.
 
-### 9. Before choosing where the domain's DNS lives
+### 9. Where these values go
 
-DNS is the service that says where a domain name points. The real photo address will be on our own domain, and for that the domain has to be added to this same Cloudflare account. In practice, **DNS should live on Cloudflare**. Keeping DNS somewhere else and pointing only the photo address at Cloudflare ([partial setup](https://developers.cloudflare.com/dns/zone-setups/partial-setup/)) needs a paid Business or Enterprise plan.
+The four `R2_*` values belong only in `.env` on your own computer. Never add them to Render: the live site doesn't use them, and leaving them out means the key can't leak from the server.
 
-The domain can be bought (registered) anywhere. Connecting it to the bucket is a later step that is not done yet.
+The site can't show photos from the bucket yet. When it can, a setting called `VITE_PHOTO_BASE_URL` is planned to hold the photo address.
