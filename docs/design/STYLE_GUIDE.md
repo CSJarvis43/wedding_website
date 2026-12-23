@@ -330,6 +330,17 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 - From 768px, two columns at 3:2: guests on the left, address and personal link on the right. One column below.
 - The "Guests", "Address" and "Personal link" headings are Bodoni Moda 24px at all widths.
 
+### Household address form
+- Opens in place in the Address section, from a small secondary button: "Enter address", or "Replace address" when one is on file. The stored address stays above it.
+- The same fields, checks and error notes as the guest's address form, in the narrow layout at every width: city on its own row, state and ZIP side by side. Autofill is off (`autocomplete="off"`), or the browser would offer the admin's own address.
+- Pre-filled when replacing, and refilled with a newer stored address until the admin edits or saves.
+- Saving an untouched form closes it and sends nothing, unless a lost answer or failed read leaves the stored address in doubt. Once edited or submitted, it's always sent.
+- A small lilac "Save address" button and a "Cancel" text button.
+- While the save is out, the button reads "Saving…" and is `aria-disabled` at 50% opacity. The fields are read-only (the state select ignores changes), `aria-disabled` and faded to 60%, so they keep focus. "Cancel", which can't have focus then, is disabled.
+- Focus goes to the street address on opening, to the first invalid field on a rejected submit, and back to the opening button on "Cancel" or once saved. After another failure it stays put, and an error note (`role="alert"`) says "Couldn't save the address. Try again." or "That household is no longer on the list." The page is read again behind it (not after a 422), and the form keeps the edits.
+- Leaving the page while the save is out is held: a note panel (`role="status"`) says "Saving the address. You'll leave this page when it's done.", with a "Leave without waiting" text button. It goes on once saved and stays if the save fails. Closing the tab brings up the browser's prompt.
+- "Address saved" is announced (`role="status"`). The date under the address reads "Updated [date]".
+
 ### Registry list
 - White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
 - 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks how many; where that step appears is decided in [#82](https://github.com/CSJarvis43/wedding_website/issues/82).

@@ -12,6 +12,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api'
 import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
+import { type Address, AddressSection } from './AddressSection'
 import { AdminLayout } from './AdminLayout'
 import { BackLink } from './BackLink'
 import { GuestForm } from './GuestForm'
@@ -31,13 +32,7 @@ type HouseholdDetail = {
     email: string | null
     phone: string | null
   }[]
-  address: {
-    line1: string
-    line2: string | null
-    city: string
-    state: string
-    zip: string
-  } | null
+  address: Address | null
   address_submitted_at: string | null
   links: Record<string, string>
 }
@@ -106,14 +101,6 @@ function CopyableLink({
       </p>
     </div>
   )
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
 }
 
 function NotFound() {
@@ -327,28 +314,12 @@ export function HouseholdPage() {
             </section>
 
             <div className="flex min-w-0 flex-col gap-8">
-              <section aria-labelledby="address-heading">
-                <h2 id="address-heading" className="text-2xl">
-                  Address
-                </h2>
-                {data.address ? (
-                  <address className="mt-3 break-words text-ink not-italic">
-                    <div>{data.address.line1}</div>
-                    {data.address.line2 && <div>{data.address.line2}</div>}
-                    <div>
-                      {data.address.city}, {data.address.state}{' '}
-                      {data.address.zip}
-                    </div>
-                    {data.address_submitted_at && (
-                      <div className="mt-2 text-ink-muted">
-                        Submitted {formatDate(data.address_submitted_at)}
-                      </div>
-                    )}
-                  </address>
-                ) : (
-                  <p className="mt-3 text-ink-muted">No address yet</p>
-                )}
-              </section>
+              <AddressSection
+                key={id}
+                id={id}
+                address={data.address}
+                submittedAt={data.address_submitted_at}
+              />
 
               <section aria-labelledby="links-heading">
                 <h2 id="links-heading" className="text-2xl">
