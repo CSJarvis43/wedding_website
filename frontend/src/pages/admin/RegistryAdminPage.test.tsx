@@ -1822,18 +1822,32 @@ describe('a mark that cannot be saved', () => {
     )
   })
 
-  it('drops that message once a later mark goes through', async () => {
-    const stub = stubFailing((server) => {
-      server.items = server.items.filter((i) => i.id !== 3)
-      return refused(404, 'Item not found')
+  // Not a later mark: sending one clears the old message by itself.
+  it('drops that message once another change goes through', async () => {
+    const marked = item(1, 'Bath towels', {
+      claimed: 1,
+      admin_marks: [{ id: 9, quantity: 1, created_at: '2027-03-01T18:00:00Z' }],
     })
+    const stub: ReturnType<typeof stubRegistry> = stubRegistry(
+      [oven(), marked],
+      {
+        [MARKS]: () =>
+          soon().then(() => {
+            stub.server.items = [marked]
+            return refused(404, 'Item not found')
+          }),
+        '/api/admin/registry/marks/9': () => {
+          stub.server.items = [towels]
+          return new Response(null, { status: 204 })
+        },
+      },
+    )
     await markOven(stub.user)
     expect(await screen.findByRole('alert')).toBeInTheDocument()
 
-    await stub.user.click(named('Mark covered: Bath towels'))
-    await stub.user.click(named('Mark covered'))
+    await stub.user.click(named('Remove mark: 1 on Bath towels'))
 
-    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(/marked by you/)).toBeNull())
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -2344,5 +2358,102 @@ describe('a refusal that leaves none, after the last one', () => {
     expect(alert).toHaveTextContent('This gift is already covered.')
     // Screen readers can miss role="alert" added to a paragraph already there.
     expect(alert).not.toBe(question)
+  })
+})
+
+describe('saving a mark offline', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  const marked = item(3, 'Dutch oven', {
+    claimed: 1,
+    admin_marks: [{ id: 7, quantity: 1, created_at: '2027-03-01T18:00:00Z' }],
+  })
+  const offline = () => Promise.reject(new TypeError('offline'))
+
+  // Queued instead, it would be sent later, after the admin had moved on.
+  it('tries a mark at once and says it failed', async () => {
+    const { user, fetchMock } = stubRegistry([marked], {
+      '/api/admin/registry/items/3/marks': offline,
+    })
+    await user.click(await found('Mark covered: Dutch oven'))
+    act(() => onlineManager.setOnline(false))
+
+    await user.click(named('Mark covered'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't mark it covered. Try again.",
+    )
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+
+  it('tries a removal at once and says it failed', async () => {
+    const { user, fetchMock } = stubRegistry([marked], {
+      '/api/admin/registry/marks/7': offline,
+    })
+    const remove = await found('Remove mark: 1 on Dutch oven')
+    act(() => onlineManager.setOnline(false))
+
+    await user.click(remove)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't remove the mark. Try again.",
+    )
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+})
+
+describe('focus while a save has not been reported finished', () => {
+  const mark = {
+    id: 100,
+    quantity: 1,
+    created_at: '2027-03-01T18:00:00Z',
+  }
+
+  // Holds each save back after the page's own callbacks, so the page draws while its
+  // buttons are still off. A focus request must wait for them.
+  async function holdSaves(items: AdminItem[], extra = {}) {
+    const mount = vi.spyOn(QueryClient.prototype, 'mount')
+    const stub = stubRegistry(items, extra)
+    await screen.findByRole('list', { name: 'Registry items' })
+    const client = mount.mock.contexts[0] as QueryClient
+    let release = () => {}
+    const reached = vi.fn()
+    client.getMutationCache().config.onSettled = () => {
+      reached()
+      return new Promise<void>((resolve) => (release = resolve))
+    }
+    const finish = async () => {
+      await waitFor(() => expect(reached).toHaveBeenCalled())
+      // Long enough for the page to draw.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      act(() => release())
+    }
+    return { ...stub, finish }
+  }
+
+  it('waits for a mark', async () => {
+    const { user, finish } = await holdSaves([item(3, 'Dutch oven')])
+    await user.click(named('Mark covered: Dutch oven'))
+    await user.click(named('Mark covered'))
+    dropFocus()
+
+    await finish()
+
+    await focused('Mark covered: Dutch oven')
+  })
+
+  it('waits for a removal', async () => {
+    const items = [item(3, 'Dutch oven', { claimed: 1, admin_marks: [mark] })]
+    const { user, finish } = await holdSaves(items, {
+      '/api/admin/registry/marks/100': () =>
+        new Response(null, { status: 204 }),
+    })
+    // The list still has the mark, so its button is the one to go back to.
+    await user.click(named('Remove mark: 1 on Dutch oven'))
+    dropFocus()
+
+    await finish()
+
+    await focused('Remove mark: 1 on Dutch oven')
   })
 })
