@@ -306,8 +306,13 @@ export function ClaimDialog({
         </ErrorNote>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button disabled={busy || leaving} focusableWhenDisabled onClick={send}>
-          {busy ? 'Saving…' : "Yes, I'll get this"}
+        <Button
+          pending={busy}
+          disabled={leaving}
+          focusableWhenDisabled
+          onClick={send}
+        >
+          Yes, I&apos;ll get this
         </Button>
         <TextButton onClick={onClose}>Cancel</TextButton>
       </div>

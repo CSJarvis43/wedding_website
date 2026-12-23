@@ -27,6 +27,7 @@ export function RemoveDialog({
     <FormDialog
       title={`Remove ${name}?`}
       submitLabel="Remove"
+      pendingLabel="Removing…"
       pending={write.isPending}
       error={writeError(write.error, 'remove')}
       onSubmit={() => write.mutate(undefined)}

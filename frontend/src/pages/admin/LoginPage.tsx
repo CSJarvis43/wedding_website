@@ -37,6 +37,8 @@ export function LoginPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
+    // The button keeps focus while pending, so Enter can still reach the form.
+    if (login.isPending) return
     login.mutate()
   }
 
@@ -74,8 +76,12 @@ export function LoginPage() {
               {errorMessage(login.error)}
             </ErrorNote>
           )}
-          <Button type="submit" disabled={login.isPending}>
-            {login.isPending ? 'Logging in…' : 'Log in'}
+          <Button
+            type="submit"
+            pending={login.isPending}
+            pendingLabel="Logging in…"
+          >
+            Log in
           </Button>
         </form>
       </div>

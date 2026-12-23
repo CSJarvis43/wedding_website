@@ -203,10 +203,10 @@ function AddressForm({
         <Button
           type="submit"
           size="sm"
-          disabled={save.isPending}
+          pending={save.isPending}
           focusableWhenDisabled
         >
-          {save.isPending ? 'Saving…' : 'Save address'}
+          Save address
         </Button>
         {/* It never has focus while a save is out, so it can take `disabled`. */}
         <TextButton disabled={save.isPending} onClick={onClose}>

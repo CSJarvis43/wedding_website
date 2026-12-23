@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
+import { LoaderCircle } from 'lucide-react'
 
 // Variants and sizes follow docs/design/STYLE_GUIDE.md, "Buttons".
 const buttonVariants = cva(
@@ -35,14 +36,39 @@ function Button({
   className,
   variant = 'default',
   size = 'default',
+  pending = false,
+  pendingLabel = 'Saving…',
+  disabled,
+  focusableWhenDisabled,
+  children,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    // The request it started is still out: a spinner and `pendingLabel` replace its label, and
+    // it takes no clicks. It stays focusable, so keyboard users keep their place.
+    pending?: boolean
+    pendingLabel?: string
+  }) {
   return (
     <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      disabled={pending || disabled}
+      focusableWhenDisabled={pending || focusableWhenDisabled}
       {...props}
-    />
+    >
+      {pending ? (
+        <>
+          <LoaderCircle
+            aria-hidden="true"
+            className="motion-safe:animate-spin"
+          />
+          {pendingLabel}
+        </>
+      ) : (
+        children
+      )}
+    </ButtonPrimitive>
   )
 }
 

@@ -205,6 +205,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 - On any wash, and in a hovered table row, links are terracotta-deep.
 
 - A link or button that stands alone is at least 44px tall. Links inside a sentence aren't.
+- While the request a button started is out, it's `pending`: a 16px spinner and "Saving…" ("Removing…", "Looking…", "Logging in…") replace its label, at 50% opacity, `aria-disabled` so it keeps focus, and it takes no clicks. Use `Button`'s `pending` prop. The spinner turns only with `motion-safe`.
 - A text button (Cancel, Undo, Edit) looks like a text link. Underline offset is 4px; disabled is 50% opacity.
 - `<a>` navigates, `<button>` acts. The shared components are `TextLink` and `TextButton`.
 
@@ -372,7 +373,7 @@ The admin dashboard (guest list, registry, RSVPs) is used by the couple, not gue
 - Touch targets at least 44 × 44px.
 - Semantic HTML: one `<h1>` per page, `<nav aria-label="Main">` (`"Admin"` on admin pages), forms built from `<label>`, `<fieldset>` and `<legend>`.
 - Icons are stroke icons in `currentColor`: inline SVG, or lucide (the project's icon library, `iconLibrary` in `components.json`, which draws stroke icons). Icon-only buttons have an `aria-label`. No emoji in the UI.
-- Respect `prefers-reduced-motion`. Animation is subtle fades only, with one exception: the photo collage's drift (D19). It has a visible pause toggle (WCAG 2.2.2), and under `prefers-reduced-motion` it stands still and the toggle isn't shown.
+- Respect `prefers-reduced-motion`. Animation is subtle fades only, with two exceptions: the spinner on a pending button, and the photo collage's drift (D19). It has a visible pause toggle (WCAG 2.2.2), and under `prefers-reduced-motion` it stands still and the toggle isn't shown.
 
 ---
 

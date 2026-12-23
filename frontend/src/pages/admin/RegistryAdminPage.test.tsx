@@ -1597,9 +1597,34 @@ describe('cleanup and pending state', () => {
       await addItem(VALID)
     }
 
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: submit })[0]).toBeDisabled(),
-    )
+    // Its label gives way to the spinner's.
+    const busy = await screen.findByRole('button', { name: 'Saving…' })
+    expect(busy).toBeDisabled()
+    expect(screen.queryByRole('button', { name: submit })).toBeNull()
+  })
+
+  it('sends one new item when Add item is pressed twice at once', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? new Promise<Response>(() => {}) : listOf([]),
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+    const form = await addForm()
+    for (const [label, value] of Object.entries(VALID)) {
+      await user.type(form.getByLabelText(label), value)
+    }
+    const add = form.getByRole('button', { name: 'Add item' })
+
+    // Both before React has redrawn the button.
+    act(() => {
+      add.click()
+      add.click()
+    })
+
+    await screen.findByRole('button', { name: 'Saving…' })
+    expect(writes(fetchMock)).toHaveLength(1)
   })
 })
 
@@ -1878,7 +1903,8 @@ describe('a mark that cannot be saved', () => {
 
     await markOven(user)
 
-    await waitFor(() => expect(named('Mark covered')).toBeDisabled())
+    const busy = await screen.findByRole('button', { name: 'Saving…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
     expect(named('Cancel')).toBeDisabled()
     expect(named('Mark covered: Bath towels')).toBeDisabled()
   })

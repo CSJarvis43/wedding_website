@@ -359,8 +359,8 @@ describe('AddressPage', () => {
     },
   )
 
-  it('disables the button while sending', async () => {
-    stubFetch({
+  it('disables the button while sending, and sends once', async () => {
+    const fetchMock = stubFetch({
       [ME]: () => me(),
       [ADDRESS]: () => new Promise<Response>(() => {}) as never,
     })
@@ -370,11 +370,10 @@ describe('AddressPage', () => {
 
     await send(user)
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Send address' }),
-      ).toBeDisabled(),
-    )
+    const button = await screen.findByRole('button', { name: 'Saving…' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.type(screen.getByLabelText('ZIP code'), '{Enter}')
+    expect(putCalls(fetchMock)).toHaveLength(1)
   })
 
   it('after sending, "Send a different address" shows the note and an empty form with focus on line 1', async () => {

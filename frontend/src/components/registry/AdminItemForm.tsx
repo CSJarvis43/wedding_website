@@ -230,6 +230,7 @@ export function AdminItemForm({
             type="submit"
             size="sm"
             data-focus={focusId && `${focusId}-submit`}
+            pending={pending}
           >
             {submitLabel}
           </Button>

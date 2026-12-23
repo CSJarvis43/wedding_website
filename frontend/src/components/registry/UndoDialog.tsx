@@ -108,13 +108,8 @@ export function UndoDialog({
         <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button
-          variant="secondary"
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={send}
-        >
-          {busy ? 'Saving…' : 'Undo'}
+        <Button variant="secondary" pending={busy} onClick={send}>
+          Undo
         </Button>
         <TextButton onClick={onClose}>Keep it</TextButton>
       </div>

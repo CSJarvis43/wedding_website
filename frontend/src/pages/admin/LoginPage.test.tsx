@@ -121,7 +121,10 @@ describe('LoginPage', () => {
 
     await submit()
 
-    expect(screen.getByRole('button', { name: 'Logging in…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Logging in…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     finish(Response.json({ detail: 'x' }, { status: 401 }))
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeEnabled()
   })

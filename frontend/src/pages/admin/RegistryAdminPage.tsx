@@ -289,6 +289,8 @@ export function RegistryAdminPage() {
   }
   // Bumped after each add, which remounts the form empty.
   const [added, setAdded] = useState(0)
+  // Two clicks in one tick both come before `isPending` renders, and would add two items.
+  const adding = useRef(false)
   const create = useMutation({
     mutationFn: createItem,
     onSuccess: () => {
@@ -299,6 +301,9 @@ export function RegistryAdminPage() {
       return refresh()
     },
     onError: () => focusOn(`${ADD_FORM}-submit`),
+    onSettled: () => {
+      adding.current = false
+    },
   })
   // One item is edited at a time. This is the item as it was when its form opened: a save
   // sends what differs from it, so a refetch can't turn another admin's change into ours.
@@ -684,7 +689,11 @@ export function RegistryAdminPage() {
             submitLabel="Add item"
             pending={create.isPending}
             error={create.error}
-            onSubmit={(input) => create.mutate(input)}
+            onSubmit={(input) => {
+              if (adding.current) return
+              adding.current = true
+              create.mutate(input)
+            }}
           />
         </div>
       </section>

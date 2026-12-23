@@ -12,6 +12,7 @@ import { TextButton } from '@/components/ui/text-link'
 export function FormDialog({
   title,
   submitLabel,
+  pendingLabel,
   pending,
   error,
   onSubmit,
@@ -21,6 +22,8 @@ export function FormDialog({
 }: {
   title: string
   submitLabel: string
+  // Shown with the spinner. "Saving…" if left out.
+  pendingLabel?: string
   pending: boolean
   error: string | null
   onSubmit: () => void
@@ -49,9 +52,8 @@ export function FormDialog({
             <Button
               type="submit"
               size="sm"
-              // Still focusable, so keyboard users keep their place.
-              disabled={pending}
-              focusableWhenDisabled
+              pending={pending}
+              pendingLabel={pendingLabel}
             >
               {submitLabel}
             </Button>

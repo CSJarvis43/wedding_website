@@ -83,6 +83,7 @@ export function AddressPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
+    if (save.isPending) return
     setGeneral(false)
     setRefusedFor(null)
     const result = validateAddress(values)
@@ -166,7 +167,7 @@ export function AddressPage() {
           <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
         )}
         <div>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" pending={save.isPending}>
             Send address
           </Button>
         </div>
