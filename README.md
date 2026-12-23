@@ -58,6 +58,8 @@ uv run ruff format .
 
 Database tests run against a real Postgres, so start the `db` service first (`docker compose up -d db`) and set `TEST_DATABASE_URL` in `.env` (see `.env.example`). Each worktree tests in its own database, named from the base name in `TEST_DATABASE_URL`, the worktree folder, and a short hash of its path (for example `wedding_36_per_worktree_db_a1b2c3_test`), so two worktrees can run tests at the same time. (Two runs from the same worktree still share one database, so don't overlap those.) The tests create that database themselves and wipe it before each test. They refuse any database whose name doesn't end in `_test`, so your dev data is never touched. Run them on your machine, not inside the backend container: the guard only accepts a local host, and `localhost` inside the container is not the `db` service.
 
+The registry also has a manual end-to-end test plan: [specs/69-registry-with-claimable-items/quickstart.md](specs/69-registry-with-claimable-items/quickstart.md).
+
 Removing a worktree leaves its test database behind. From the main checkout (its Compose project owns the `db` container), list the test databases, then drop the ones you no longer need (the old shared `wedding_test` can go too):
 
 ```bash
