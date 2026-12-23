@@ -127,7 +127,9 @@ function ItemRow({
           )}
           <p className="flex flex-wrap gap-x-4 text-ink">
             {item.price_cents !== null && (
-              <span>{formatPrice(item.price_cents)}</span>
+              <span className="font-medium">
+                {formatPrice(item.price_cents)}
+              </span>
             )}
             <span>
               {item.claimed} of {item.desired} claimed
