@@ -179,7 +179,10 @@ function ItemRow({
           </TextButton>
         </div>
       ) : (
-        <div key="actions" className="mt-2 flex flex-wrap items-center gap-x-4">
+        <div
+          key="actions"
+          className="mt-2 flex flex-wrap items-center gap-x-1 min-[480px]:gap-x-4"
+        >
           <Button
             variant="secondary"
             size="icon"
