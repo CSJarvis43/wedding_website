@@ -81,7 +81,8 @@ function Tile({ tile }: { tile: CollageTile }) {
       loading="lazy"
       decoding="async"
       style={{ height: tile.height }}
-      className="w-full shrink-0 object-cover"
+      // The wash shows while a photo loads, and stays if it fails.
+      className="w-full shrink-0 bg-sage-wash object-cover"
     />
   )
 }
