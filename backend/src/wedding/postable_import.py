@@ -102,13 +102,19 @@ _US_COUNTRIES = {"", "us", "usa", "unitedstates", "unitedstatesofamerica"}
 _NOT_US = "must be the United States"
 
 
-def restore_zip(text: str) -> str:
-    """Pad a short all-digit ZIP with leading zeros (Excel turns `02134` into `2134`).
+# Where ZIP codes start with two zeros, so Excel leaves three digits.
+_DOUBLE_ZERO_STATES = {"PR", "VI"}
 
-    A digits-only value of 4 or fewer is never a valid ZIP, so it can't be anything else.
+
+def restore_zip(text: str, state: str) -> str:
+    """Restore the leading zeros Excel drops (`02134` becomes `2134`).
+
+    Four digits lost one zero. Three lost two, which only happens in Puerto Rico and the
+    Virgin Islands. Anything shorter is a typo, left for `AddressIn` to refuse.
     """
     text = text.strip()
-    if text.isascii() and text.isdigit() and len(text) <= 4:
+    shortest = 3 if state in _DOUBLE_ZERO_STATES else 4
+    if text.isascii() and text.isdigit() and shortest <= len(text) <= 4:
         return text.zfill(5)
     return text
 
@@ -123,12 +129,13 @@ def check_address(raw: SourceAddress) -> AddressCheck:
     A blank address gives no address and no errors. An invalid one still has `proposed`, so the
     preview can show what is wrong, and its errors name fields only, never values.
     """
+    state = state_code(raw.state.strip())
     cells = AddressFields(
         line1=raw.line1.strip(),
         line2=raw.line2.strip(),
         city=raw.city.strip(),
-        state=state_code(raw.state.strip()),
-        zip=restore_zip(raw.zip),
+        state=state,
+        zip=restore_zip(raw.zip, state),
     )
     if not any(cells.model_dump().values()):
         return AddressCheck(proposed=None, address=None, errors=[])
