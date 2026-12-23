@@ -43,7 +43,7 @@ description: "Tasks for #69, Registry with claimable items"
 
 ## Phase 3: User Story 1, the couple builds the registry (P1) 🎯 MVP
 
-**Independent test**: Admin API and page tests. Quickstart scenario 1.
+**Independent test**: Admin API and page tests. Quickstart section 1.2.
 
 - [ ] T011 [US1] Write failing tests in `backend/tests/test_registry_admin_api.py` for `GET/POST /api/admin/registry/items`, `PATCH/DELETE /api/admin/registry/items/{id}` and `PUT /api/admin/registry/order` per contracts/api.md:
   - 401 without an admin. 422 for non-http(s) URLs, `desired < 1` and over-long fields.
@@ -59,7 +59,7 @@ description: "Tasks for #69, Registry with claimable items"
 
 ## Phase 4: User Story 2, anyone browses (P1)
 
-**Independent test**: Public list and `RegistryPage` tests. Quickstart scenarios 2–3.
+**Independent test**: Public list and `RegistryPage` tests. Quickstart section 4.1.
 
 - [ ] T018 [US2] Write failing tests in `backend/tests/test_registry_api.py` for `GET /api/registry/items`:
   - No cookie needed. Order is `(position, id)`. Removed items are excluded.

@@ -464,7 +464,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - **Marks** are claims with no household. `POST /items/{id}/marks {quantity}` goes through `registry.claim()`, so the item's row lock covers a mark racing a guest's claim (409 `Only N left`). `DELETE /marks/{claim_id}` removes only a mark: a household's claim gets the same 404 as a missing id, so it can't be used to probe.
 - **On the page**, "Mark covered" asks inline in the gift's row, one question open at a time, and each mark is its own line with "Remove mark". The open question follows what's left if the list changes. A failure other than 401 refetches, since a lost answer may still have saved.
 - **Removing a claimed gift** warns first that its claims are kept but the names can't be seen from here. It doesn't say who claimed.
-- **Link reminder.** The household page says "Opening this link signs you in as this household.", a third safeguard against an accidental spoiler, beside hiding claims from an admin browser and the signed-in header.
+- **Link reminder.** The household page says "Opening this link signs you in as this household.", another reminder against an accidental spoiler, beside hiding claims from an admin browser and the signed-in header.
 - **Dates** in the reveal banner and the claimer list are shown in `America/Denver`, so they don't shift with the browser's zone. The repo records no time zone elsewhere. This one comes from the venue (Berthoud, Colorado).
 
 **Rejected:** A dialog for marking (the row has room, and Remove already asks there). One "marked by you" total (a single mark couldn't be taken back).

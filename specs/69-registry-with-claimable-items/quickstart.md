@@ -69,13 +69,15 @@ The site under test: guests browse gifts at `/registry` and claim them. The coup
 
 **Sign-in states.** *Signed out*, *household* (a guest's cookie), *admin*, and *admin and household* (both in one browser). One browser profile is enough: "Not you? Sign out" clears the household and "Log out" clears the admin.
 
+**Admin sign-ins:** one in the whole plan, at the start of section 1.
+
 **Household links** (seeded fake tokens): `http://localhost:3000/h/seed-household-00000001/registry` (Jane Doe & John Doe) and `http://localhost:3000/h/seed-household-00000002/registry` (Richard Roe). The link the dashboard copies ends in `/address`, not `/registry`.
 
 **Seeded gifts,** in order (quantity wanted): Dutch oven (1), Dinner place settings (8), Stand mixer (1, broken picture), Bath towels (4), Chef's knife (1), Picnic blanket (1), Cheese board (1).
 
 **Name lookup limit:** 10 lookups per 15 minutes per IP, kept in memory. Choosing a household counts. An empty field or a missing choice sends nothing and doesn't count. All browsers share one limit behind the dev proxy. `docker compose -p registry-test restart backend` resets it (and keeps the current reveal date).
 
-**Focus.** After every step that names a focus target, check it: `document.activeElement.getAttribute('aria-label') || document.activeElement.textContent`.
+**Focus.** After every step that names a focus target, check it: `document.activeElement.getAttribute('aria-label') || document.activeElement.labels?.[0]?.textContent || document.activeElement.textContent`.
 
 **Fetching the list again** without leaving the page: run `window.dispatchEvent(new Event('visibilitychange'))` in the console.
 
@@ -124,6 +126,11 @@ const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispa
 9. "Edit" Test gift 02, type in the note, press "Cancel": nothing changed, focus on its "Edit". "Edit" again and "Save" without changes: the form closes and no PATCH is sent (check the network).
 10. "Remove" on Test gift 12. Expect "Remove Test gift 12?" in the row (no line about claims), "Confirm" and "Cancel", focus on "Cancel". Press "Cancel": focus on "Remove". "Remove" again, "Confirm": the row goes, focus on the "Items" heading. There are now 18 gifts.
 11. Press the up arrow on Test gift 01, then its down arrow. It moves above Cheese board and back. Focus stays on the arrow pressed. Reload: the order held.
+12. **The list changed elsewhere.** Add a gift behind the page's back:
+    ```js
+    await fetch('/api/admin/registry/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Elsewhere gift', store_url: 'https://store.example.com/elsewhere', desired: 1 }) }).then((r) => r.status)
+    ```
+    Then press the up arrow on Test gift 01. Expect "The order must list every item exactly once.", Test gift 01 where it was, "Elsewhere gift" now listed last, and focus on the arrow pressed. "Remove" Elsewhere gift and confirm: the message goes, and there are 18 gifts again. (If the page had already fetched the new gift, the move just works: move it back.)
 
 ### 1.3 Claims, and nothing gives away the names (#82)
 
@@ -139,7 +146,7 @@ const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispa
    const t = await (await fetch('/api/admin/registry/items')).text()
    ;['claimers', 'household_id', 'display_name', 'Richard Roe', 'Jane Doe', 'Doe Test'].filter((w) => t.includes(w))
    ```
-   Expect `[]`. Also check in the network panel that the responses to the Edit (PATCH) and mark (POST) requests below contain none of them.
+   Expect `[]`. The responses to creating, editing and marking are checked in 1.4.
 4. Get Richard Roe's claim ids and note the one for Dinner place settings (match `item_id` against `http://localhost:3000/api/registry/items?limit=50`):
    ```bash
    curl -s -H 'Cookie: guest_link=seed-household-00000002' http://localhost:3000/api/household/registry/claims
@@ -147,6 +154,20 @@ const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispa
    In the admin tab: `await fetch('/api/admin/registry/marks/<id>', { method: 'DELETE' }).then(async (r) => [r.status, await r.text()])`. Expect `404` and `{"detail":"Mark not found"}`. The count stays 2.
 
 ### 1.4 Mark covered and remove a mark (#82)
+
+First record what the server answers from here on. Run this on the registry page, and again after any reload before step 14:
+```js
+{
+  window.__b ??= []
+  const real = window.fetch.bind(window)
+  window.fetch = async (...args) => {
+    const r = await real(...args)
+    if (String(args[0]).includes('/api/admin/registry')) window.__b.push(`${args[1]?.method ?? 'GET'} ${args[0]} ${await r.clone().text()}`)
+    return r
+  }
+}
+```
+Then add a gift with the form: name `Temp gift`, store link `https://store.example.com/temp`.
 
 1. "Mark covered" on Dinner place settings. Expect "How many?" with "6 still needed", "One fewer" disabled, focus on "Cancel". Press "Cancel": focus on "Mark covered".
 2. Open it again, "One more" twice (3), "Mark covered". Expect "5 of 8 claimed", a line "3 marked by you" with "Remove mark", focus on "Mark covered".
@@ -160,8 +181,22 @@ const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispa
 10. **Over-claimed.** Mark 2 of Bath towels ("3 of 4 claimed"). "Edit" it, set How many to `1`, "Save". Expect "3 of 1 claimed", "2 more claimed than you asked for", no "Mark covered". Set How many back to `4` and remove your mark: "1 of 4 claimed", no warning.
 11. **The list changes under an open step.** Open "Mark covered" on Test gift 02, press "One more" once. Run `sh $T/claim.sh 1 "Test gift 02" 2`, then fetch the list again (see Reference). Expect the step still open, now "Mark Test gift 02 as covered?", focus on "Cancel".
 12. Run `sh $T/claim.sh 1 "Test gift 02" 1` and fetch again. Expect "This gift is already covered." with only "Cancel", which has focus. Press it: focus on "Edit".
-13. **Refused.** Open "Mark covered" on Test gift 03, press "One more" twice (3). Run `sh $T/claim.sh 1 "Test gift 03" 2`, then press "Mark covered" without fetching. Expect "Only 1 left", no picker, "Mark Test gift 03 as covered?", focus on "Mark covered". "Cancel". (If the list refetched by itself first, you see the question without "Only 1 left": repeat on Test gift 04 with 3 and 2.)
-14. **Server down.** Open "Mark covered" on Picnic blanket. Run `docker compose -p registry-test stop backend`, press "Mark covered", and wait up to 20 seconds. Expect "Couldn't mark it covered. Try again.", focus on "Mark covered". Run `docker compose -p registry-test start backend`, wait for health, reload. "0 of 1 claimed".
+13. **Refused.** Open "Mark covered" on Test gift 03, press "One more" twice (3). Run `sh $T/claim.sh 1 "Test gift 03" 2`, then press "Mark covered" without fetching. Expect "Only 1 left", no picker, "Mark Test gift 03 as covered?", focus on "Mark covered". "Cancel". (If the list refetched by itself first, you see the question without "Only 1 left": repeat on Test gift 04 with 3 and 2, then undo that claim, so section 2 still holds. Its id is the last one listed:)
+    ```bash
+    curl -s -H 'Cookie: guest_link=seed-household-00000001' http://localhost:3000/api/household/registry/claims
+    curl -s -w '%{http_code}\n' -X DELETE -H 'Cookie: guest_link=seed-household-00000001' http://localhost:3000/api/household/registry/claims/<id>
+    ```
+Before going on, check everything recorded:
+```js
+const words = ['claimers', 'household_id', 'display_name', 'Richard Roe', 'Jane Doe', 'Doe Test']
+;[window.__b.filter((b) => words.some((w) => b.includes(w))).length,
+  window.__b.some((b) => b.startsWith('POST /api/admin/registry/items ')),
+  window.__b.some((b) => b.startsWith('PATCH ')),
+  window.__b.some((b) => b.startsWith('POST ') && b.includes('/marks '))]
+```
+Expect `[0, true, true, true]`. Then "Remove" Temp gift and confirm: there are 18 gifts again.
+
+14. **Server down.** Open "Mark covered" on Picnic blanket. Run `docker compose -p registry-test stop backend`, press "Mark covered", and wait up to 20 seconds. Expect "Couldn't mark it covered. Try again.", focus on "Mark covered". "Couldn't load the registry. Try again." appears above the list too, which is expected. Run `docker compose -p registry-test start backend`, wait for health, reload. "0 of 1 claimed".
 
 ### 1.5 Admin layout, household page and removal
 
@@ -190,20 +225,27 @@ Wait for health, then reload `/admin/registry`. You're still signed in.
 
    Richard Roe is listed although that household is removed. Other gifts have no "From".
 3. Jane Doe & John Doe's household page: "History" no longer says claims are hidden, lists gift claims, and offers "Gift claim" under "What".
-4. **Long names.** On that page "Edit household", rename it to `Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, save. On the registry, do the 360px check (section 6): the name wraps. Rename it back to `Jane Doe & John Doe`.
-5. `/admin/removed` → "Restore Richard Roe". Expect "Restored Richard Roe.", with focus on that message.
-6. Go back to the reveal in the future and reload. The note is back and no names show.
+4. **Claimers at 360px.** On that page "Edit household", rename it to `Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, save. On the registry, do the 360px check (section 6): the "From" lists fit and the long name wraps. Rename it back to `Jane Doe & John Doe`.
+5. **Guests never see names, even now.** Open `/registry`: counts and "Purchased" tags, and no household name. These print `0`:
+   ```bash
+   curl -s 'http://localhost:3000/api/registry/items?limit=50' | grep -cE 'Richard Roe|Jane Doe|claimers|household'
+   curl -s -H 'Cookie: guest_link=seed-household-00000001' http://localhost:3000/api/household/registry/claims | grep -cE 'Richard Roe|Jane Doe|display_name|claimers'
+   ```
+6. `/admin/removed` → "Restore Richard Roe". Expect "Restored Richard Roe.", with focus on that message.
+7. Go back to the reveal in the future and reload. The note is back and no names show.
    ```bash
    docker compose -p registry-test -f docker-compose.yml -f $T/before.yml up -d
    ```
-7. While still signed in, do the admin halves of sections 5 and 6.
+8. While still signed in, do the admin halves of sections 5 and 6.
 
 ## 3. Admin and household in one browser (#80, #81)
 
 1. Still signed in as admin, open `http://localhost:3000/h/seed-household-00000002/registry`. Expect the header "Signed in as Richard Roe · Not you? Sign out", and the note "You're signed in to the admin dashboard, so claims are hidden here." No "Yours" tag and no "Undo" anywhere.
 2. Press "I'll get this" on any gift. Expect "You're signed in to the admin dashboard. Use Mark covered there instead." and "Back to the registry".
 3. In the console: `await fetch('/api/household/registry/claims', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: 6, quantity: 1 }) }).then((r) => r.status)`. Expect `403`.
-4. On `/admin`, press "Log out". Expect the login page, with no "Log out" on it.
+4. Open a second tab on `/admin/registry`. In it, run this, so that switching tabs doesn't refetch: `window.addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true)`. Then press "Mark covered" on Picnic blanket, which opens the step.
+5. In the first tab, on `/admin`, press "Log out". Expect the login page, with no "Log out" on it.
+6. In the second tab, press the step's "Mark covered". Expect the login page. Nothing is marked (4.1 shows Picnic blanket still unclaimed). Close that tab. If it was already on the login page, note it.
 
 ## 4. Signed out, then a household
 
@@ -277,7 +319,7 @@ Do each flow with no mouse (Tab, Shift+Tab, Enter, Space, arrows, Escape). A foc
 
 **Guest** (signed out, then household): browse, "Show more", claim including the name lookup and household choice (arrow keys move between radios), undo, "Not you?". In a dialog, Tab stays inside, Escape closes, and focus returns to the button that opened it, or the card's other button, its heading, or the page title. Each new step focuses its title.
 
-**Admin:** add, edit, save, cancel, reorder, remove, mark, remove mark, restore (remove Richard Roe and restore them), "Log out" reachable. Leave the gifts, marks and order as you found them, since section 4 expects them. Check `document.activeElement` after each:
+**Admin:** add, edit, save, cancel, reorder, remove, mark, remove mark, restore (remove Richard Roe and restore them), "Log out" reachable. Leave the gifts, marks and order as you found them, since section 4 expects them: remove any gift you add, and every mark you make. Check `document.activeElement` after each:
 
 | After | Focus is on |
 |---|---|
@@ -304,10 +346,11 @@ document.documentElement.innerHTML = '<body style="margin:0"><iframe src="/admin
 After it loads, `const d = document.querySelector('iframe').contentDocument.documentElement; [d.scrollWidth, d.clientWidth]` must give two equal numbers (no sideways scroll).
 
 - **Guest:** `/registry`, the claim dialog at each step, the lookup and the household choice, `/address`, the header with "Signed in as".
-- **Admin:** `/admin/registry` (the list, an open mark step, an open remove question, the edit form, claimers after the reveal), `/admin`, a household page, both imports, `/admin/removed`.
+- **Admin:** `/admin/registry` (the list, an open mark step, an open remove question, the edit form), `/admin`, a household page, both imports, `/admin/removed`. Claimers were checked in 2.4.
 - "Charlie & Catie" stays on one line in the admin header, with the links and "Log out" wrapping below it.
 - Long names without spaces wrap. To check a gift, add one named `Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`, look, and remove it.
 - Buttons and links that stand alone are at least 44px tall and wide. Links inside a sentence needn't be.
+- Known issue, not new: on a household page, a guest's "Edit" button is only about 24px wide. Record it as known.
 
 ## 7. Rate limit, then the audit log
 
@@ -320,7 +363,7 @@ After it loads, `const d = document.querySelector('iframe').contentDocument.docu
    ```bash
    echo "select table_name, action, actor, count(*) from audit_log where table_name in ('registry_item', 'registry_claim') group by 1, 2, 3 order by 1, 2, 3;" | docker compose -p registry-test exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
    ```
-   Expect `registry_item` inserts by `system` (7, the seed) and by `admin:1`, and updates by `admin:1` (edits, reorders, removals). Expect `registry_claim` inserts by `household:1`, `household:2` and `admin:1` (marks), and deletes by `household:2` (undo) and `admin:1` (removed marks). No actor is a name.
+   Expect at least these (the keyboard pass can add more rows): `registry_item` inserts by `system` (7, the seed) and by `admin:1`, and updates by `admin:1` (edits, reorders, removals). Expect `registry_claim` inserts by `household:1`, `household:2` and `admin:1` (marks), and deletes by `household:2` (undo) and `admin:1` (removed marks). No actor is a name.
 
 ## Needs a person
 
