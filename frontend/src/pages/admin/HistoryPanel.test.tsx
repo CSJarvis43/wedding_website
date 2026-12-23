@@ -1,3 +1,4 @@
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -49,6 +50,8 @@ async function choose(
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
+  onlineManager.setOnline(true)
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -377,6 +380,201 @@ describe('HistoryPanel', () => {
 
       expect(region.getByLabelText('From')).toHaveValue('')
       expect(await region.findByText(/Unfiltered Row/)).toBeInTheDocument()
+    })
+  })
+
+  describe('older changes', () => {
+    const row = (id: number) => historyEntry({ id, subject: `Row ${id}` })
+    const older = `${HISTORY}?before=3`
+    const first = () => historyPage([row(4), row(3)], 3)
+    const last = () => historyPage([row(2), row(1)])
+
+    const names = (region: Awaited<ReturnType<typeof panel>>) =>
+      region
+        .queryAllByRole('listitem')
+        .map((item) => /Row \d/.exec(item.textContent ?? '')?.[0])
+
+    const calls = (fetchMock: ReturnType<typeof stubHistory>, url: string) =>
+      fetchMock.mock.calls.filter(([called]) => called === url).length
+
+    async function open(answers: Answers) {
+      const fetchMock = stubHistory({ [HISTORY]: first, ...answers })
+      renderRoute('/admin/households/7')
+      const user = userEvent.setup()
+      const region = await panel()
+      await region.findByText(/Row 4/)
+      const button = () =>
+        region.getByRole('button', { name: /^(Show older|Loading…)$/ })
+      return { fetchMock, user, region, button }
+    }
+
+    // What the query client does when the admin comes back to the tab.
+    async function comeBack() {
+      await act(async () => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+    }
+
+    it('adds them below, and focuses the first once the button is gone', async () => {
+      const { user, region, button } = await open({ [older]: last })
+
+      await user.click(button())
+
+      await region.findByText(/Row 1/)
+      expect(names(region)).toEqual(['Row 4', 'Row 3', 'Row 2', 'Row 1'])
+      expect(
+        region.queryByRole('button', { name: 'Show older' }),
+      ).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(region.getAllByRole('listitem')[2]).toHaveFocus(),
+      )
+    })
+
+    it('leaves focus on the button while there is more', async () => {
+      const { user, region, button } = await open({
+        [older]: () => historyPage([row(2)], 2),
+      })
+
+      await user.click(button())
+
+      await region.findByText(/Row 2/)
+      await waitFor(() => expect(button()).toHaveTextContent('Show older'))
+      expect(button()).toHaveFocus()
+    })
+
+    it('keeps the filters when asking', async () => {
+      const { user, region, button } = await open({
+        [`${HISTORY}?action=update`]: first,
+        [`${HISTORY}?action=update&before=3`]: last,
+      })
+      await choose(user, 'Action', 'Changed')
+      await region.findByText(/Row 4/)
+
+      await user.click(button())
+
+      expect(await region.findByText(/Row 1/)).toBeInTheDocument()
+    })
+
+    it('holds the button while loading, without disabling it', async () => {
+      const slow = held()
+      const { fetchMock, user, button } = await open({ [older]: slow.reply })
+
+      await user.click(button())
+
+      await waitFor(() => expect(button()).toHaveTextContent('Loading…'))
+      expect(button()).toHaveAttribute('aria-disabled', 'true')
+      expect(button()).not.toBeDisabled()
+      expect(button()).toHaveFocus()
+      await user.click(button())
+      expect(calls(fetchMock, older)).toBe(1)
+    })
+
+    it('asks once for two clicks before the button redraws', async () => {
+      const slow = held()
+      const { fetchMock, button } = await open({ [older]: slow.reply })
+
+      act(() => {
+        button().click()
+        button().click()
+      })
+
+      expect(calls(fetchMock, older)).toBe(1)
+    })
+
+    it('keeps the rows when it fails, and tries again on the next click', async () => {
+      let status = 500
+      const { fetchMock, user, region, button } = await open({
+        [older]: () =>
+          status === 200 ? last() : Response.json({ detail: 'x' }, { status }),
+      })
+
+      await user.click(button())
+
+      expect(await region.findByRole('alert')).toHaveTextContent(
+        "Couldn't load older changes. Try again.",
+      )
+      expect(names(region)).toEqual(['Row 4', 'Row 3'])
+      expect(button()).toHaveFocus()
+
+      status = 200
+      await user.click(button())
+
+      expect(await region.findByText(/Row 1/)).toBeInTheDocument()
+      expect(calls(fetchMock, older)).toBe(2)
+      expect(region.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('reads every loaded page again without repeating or dropping a row', async () => {
+      let added = false
+      const { user, region, button } = await open({
+        [HISTORY]: () => (added ? historyPage([row(5), row(4)], 4) : first()),
+        [older]: last,
+        [`${HISTORY}?before=4`]: () => historyPage([row(3), row(2)], 2),
+      })
+      await user.click(button())
+      await region.findByText(/Row 1/)
+
+      added = true
+      await comeBack()
+
+      await region.findByText(/Row 5/)
+      expect(names(region)).toEqual(['Row 5', 'Row 4', 'Row 3', 'Row 2'])
+      // The oldest one moved past the pages loaded, so there's a button for it again.
+      expect(button()).toHaveTextContent('Show older')
+    })
+
+    it('keeps the rows when reading them again fails', async () => {
+      let fail = false
+      const { region } = await open({
+        [HISTORY]: () =>
+          fail ? Response.json({ detail: 'x' }, { status: 500 }) : first(),
+      })
+
+      fail = true
+      await comeBack()
+
+      expect(await region.findByRole('alert')).toHaveTextContent(
+        "Couldn't update the history.",
+      )
+      expect(names(region)).toEqual(['Row 4', 'Row 3'])
+    })
+
+    it('leaves a refresh under way to finish', async () => {
+      let again = false
+      const slow = held()
+      const { fetchMock, user, button } = await open({
+        [HISTORY]: () => (again ? slow.reply() : first()),
+        [older]: last,
+      })
+      again = true
+      await comeBack()
+
+      await waitFor(() =>
+        expect(button()).toHaveAttribute('aria-disabled', 'true'),
+      )
+      await user.click(button())
+
+      expect(calls(fetchMock, older)).toBe(0)
+    })
+
+    it('says it is waiting while offline', async () => {
+      const { fetchMock, user, region, button } = await open({ [older]: last })
+      act(() => onlineManager.setOnline(false))
+
+      await user.click(button())
+
+      await waitFor(() =>
+        expect(region.getByRole('status')).toHaveTextContent("You're offline."),
+      )
+      expect(button()).toHaveAttribute('aria-disabled', 'true')
+      expect(names(region)).toEqual(['Row 4', 'Row 3'])
+
+      await act(async () => onlineManager.setOnline(true))
+
+      await region.findByText(/Row 1/)
+      expect(calls(fetchMock, older)).toBe(1)
+      expect(region.getByRole('status')).toBeEmptyDOMElement()
     })
   })
 })

@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,6 +25,8 @@ import {
   TABLE_LABELS,
 } from '@/lib/auditFormat'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
+
+import { useFocusRequest } from './useFocusRequest'
 
 function Change({
   change,
@@ -52,7 +55,12 @@ function Change({
 
 function Entry({ entry }: { entry: HistoryEntry }) {
   return (
-    <li className="px-4 py-3 break-words text-ink">
+    <li
+      // Takes focus when it's the first of the last page, since "Show older" goes away.
+      tabIndex={-1}
+      data-focus={`history-entry-${entry.id}`}
+      className="px-4 py-3 break-words text-ink"
+    >
       <p>
         <span className="font-medium">
           {TABLE_LABELS[entry.table] ?? entry.table} ·{' '}
@@ -184,11 +192,17 @@ function Filter({
   )
 }
 
-function failureMessage(error: unknown): string {
+function failureMessage(
+  error: unknown,
+  older: boolean,
+  hasRows: boolean,
+): string {
   if (error instanceof ApiError && error.status === 404) {
     return "This household is no longer on the list, so its history isn't available."
   }
-  return "Couldn't load the history. Reload the page to try again."
+  if (older) return "Couldn't load older changes. Try again."
+  const doing = hasRows ? 'update' : 'load'
+  return `Couldn't ${doing} the history. Reload the page to try again.`
 }
 
 // What changed on one household, newest first (GET .../history). Render it with a `key` per
@@ -207,8 +221,11 @@ export function HistoryPanel({ id }: { id: string }) {
     // The filters are in the key too, so rows are only ever shown under the filters that
     // asked for them, and a late answer goes where nothing reads it.
     queryKey: ['admin', 'household', id, 'history', search],
-    queryFn: () => {
-      const query = search && `?${search}`
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams(search ?? '')
+      // A cursor, not an offset: a save made meanwhile doesn't shift rows between pages.
+      if (pageParam !== null) params.set('before', String(pageParam))
+      const query = params.size ? `?${params}` : ''
       return apiGet<HistoryAnswer>(
         `/api/admin/households/${id}/history${query}`,
       )
@@ -227,13 +244,45 @@ export function HistoryPanel({ id }: { id: string }) {
     setFilters((current) => ({ ...current, [name]: value }))
 
   const entries = history.data?.pages.flatMap((page) => page.entries) ?? []
+  // Hidden while another try is under way, so a second failure is announced again. A 401
+  // leaves for the login page.
   const failed =
     history.isError &&
+    !history.isFetching &&
     !(history.error instanceof ApiError && history.error.status === 401)
+  const failure = failed && (
+    <ErrorNote role="alert" className="mt-3">
+      {failureMessage(
+        history.error,
+        history.isFetchNextPageError,
+        entries.length > 0,
+      )}
+    </ErrorNote>
+  )
+  // Also while offline, when the request waits for the browser.
+  const busy = history.fetchStatus !== 'idle'
+  const focus = useFocusRequest(history.isFetching)
+
+  async function showOlder() {
+    const shown = history.data?.pages.length ?? 0
+    // Not cancelling: a second click joins the request already out, and a refresh under
+    // way is left to finish.
+    const result = await history.fetchNextPage({ cancelRefetch: false })
+    const added = result.data?.pages[shown]
+    // With no more to load the button goes, so focus goes to the first of the new rows.
+    if (added && !result.hasNextPage) {
+      focus(`history-entry-${added.entries[0]?.id}`, 'history-heading')
+    }
+  }
 
   return (
     <section aria-labelledby="history-heading" className="mt-10 min-w-0">
-      <h2 id="history-heading" className="text-2xl">
+      <h2
+        id="history-heading"
+        data-focus="history-heading"
+        tabIndex={-1}
+        className="text-2xl"
+      >
         History
       </h2>
       <div className="mt-3 grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-3">
@@ -292,7 +341,15 @@ export function HistoryPanel({ id }: { id: string }) {
       {/* Always rendered, so the text is announced when it appears. */}
       <div role="status" className="mt-3 text-ink-muted empty:mt-0">
         {problem === 'unfinished' && <p>Finish the date to see changes.</p>}
-        {!problem && history.isPending && !failed && <p>Loading…</p>}
+        {history.isPaused && (
+          <p>
+            You&apos;re offline. The history will load when you&apos;re back
+            online.
+          </p>
+        )}
+        {!problem && history.isPending && !history.isPaused && !failed && (
+          <p>Loading…</p>
+        )}
         {history.data && entries.length === 0 && (
           <p>
             {filtered
@@ -301,17 +358,26 @@ export function HistoryPanel({ id }: { id: string }) {
           </p>
         )}
       </div>
-      {failed && (
-        <ErrorNote role="alert" className="mt-3">
-          {failureMessage(history.error)}
-        </ErrorNote>
-      )}
+      {!history.isFetchNextPageError && failure}
       {entries.length > 0 && (
         <ol className="mt-3 divide-y divide-line border-y border-line bg-surface">
           {entries.map((entry) => (
             <Entry key={entry.id} entry={entry} />
           ))}
         </ol>
+      )}
+      {history.isFetchNextPageError && failure}
+      {history.hasNextPage && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-3"
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={() => void showOlder()}
+        >
+          {history.isFetching ? 'Loading…' : 'Show older'}
+        </Button>
       )}
     </section>
   )
