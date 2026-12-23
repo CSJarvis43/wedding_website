@@ -284,6 +284,7 @@ export function HouseholdPage() {
                     )}
                     <div className="flex flex-wrap gap-x-5">
                       <TextButton
+                        className="min-w-11"
                         aria-label={`Edit ${guest.first_name} ${guest.last_name}`}
                         onClick={() => setDialog({ kind: 'guest', guest })}
                       >

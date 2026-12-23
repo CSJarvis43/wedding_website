@@ -350,7 +350,6 @@ After it loads, `const d = document.querySelector('iframe').contentDocument.docu
 - "Charlie & Catie" stays on one line in the admin header, with the links and "Log out" wrapping below it.
 - Long names without spaces wrap. To check a gift, add one named `Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`, look, and remove it.
 - Buttons and links that stand alone are at least 44px tall and wide. Links inside a sentence needn't be.
-- Known issue, not new: on a household page, a guest's "Edit" button is only about 24px wide. Record it as known.
 
 ## 7. Rate limit, then the audit log
 
