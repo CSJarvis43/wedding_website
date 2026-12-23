@@ -98,6 +98,8 @@ PY
 5. In the dashboard, select the file, then **Delete**, and confirm ([guide](https://developers.cloudflare.com/r2/objects/delete-objects/)). Reload the picture's address: it should be gone. If it still shows, your browser may have kept a copy, so try a private window.
 6. Delete `r2-test.png` from your computer.
 
+**Use the dashboard's Upload button only for this test picture.** Original photos often carry the place they were taken, and the dashboard would publish that. The import command will remove it first.
+
 This checks the bucket and its web address, not the token. The token gets its first real test when photos are first imported with it.
 
 ### 8. If the token leaks
@@ -107,7 +109,7 @@ A leak means the key was pasted somewhere others can see, committed to the repo,
 1. **Delete the token** on the same **API Tokens** page as part 5. This is what stops it working. Removing the text from where it leaked is not enough.
 2. Create a new token as in part 5.
 3. Replace the two key lines (`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`) in `.env`.
-4. Look through the bucket. Delete any file you didn't put there, and upload again anything missing or changed, from your original photos.
+4. Look through the bucket. Delete any file you didn't put there, or that has changed. Put real photos back only with the import command (not built yet), never through the dashboard's **Upload** button.
 5. If the photos are by then on our own domain, also [clear Cloudflare's cache](https://developers.cloudflare.com/cache/how-to/purge-cache/), or removed files may keep showing.
 
 When a token simply expires, do steps 2 and 3.
