@@ -29,6 +29,11 @@ describe('vite config and VITE_PHOTO_BASE_URL', () => {
     expect(load('serve', '')).not.toThrow()
   })
 
+  it('shows tests no photos, whatever the shell exports', () => {
+    const { test } = config({ command: 'serve', mode: 'test' })
+    expect(test?.env).toEqual({ VITE_PHOTO_BASE_URL: 'none' })
+  })
+
   it('reads no .env file in tests', () => {
     expect(config({ command: 'serve', mode: 'test' }).envDir).toBe(false)
   })
