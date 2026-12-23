@@ -145,7 +145,9 @@ export function AddressPage() {
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
       <SectionHeading level={1}>Your address</SectionHeading>
-      <p>Hi, {me.data.display_name}. Where should we send your invitation?</p>
+      <p className="min-w-0 self-stretch wrap-anywhere">
+        Hi, {me.data.display_name}. Where should we send your invitation?
+      </p>
       {me.data.has_address && (
         <Note>
           We already have an address for you. Send a new one only if it has

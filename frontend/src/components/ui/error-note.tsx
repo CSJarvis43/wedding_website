@@ -15,7 +15,7 @@ function ErrorNote({ className, children, ...props }: ComponentProps<'div'>) {
       {...props}
     >
       <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0 wrap-anywhere">{children}</div>
     </div>
   )
 }
