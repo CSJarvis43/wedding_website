@@ -1,9 +1,10 @@
-"""Prepare one of the couple's photos for the public site: upright, small and WebP (#119)."""
+"""Prepare one of the couple's photos for the public site: upright, small, sRGB WebP
+with no metadata (#119)."""
 
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -12,6 +13,7 @@ register_heif_opener()
 SUPPORTED_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "HEIF"}
 MAX_SHORT_SIDE = 640
 WEBP_QUALITY = 80
+SRGB = ImageCms.createProfile("sRGB")
 
 
 class PhotoError(Exception):
@@ -34,12 +36,29 @@ def process_photo(path: Path) -> bytes:
 
 
 def _to_webp(source: Image.Image) -> bytes:
-    image = ImageOps.exif_transpose(source)
-    image = image.convert("RGBA" if image.has_transparency_data else "RGB")
-    image = _shrink(image)
+    image = _shrink(_to_srgb(ImageOps.exif_transpose(source)))
+    # EXIF (with GPS), XMP, the ICC profile and comments all travel in `info`.
+    image.info.clear()
     output = BytesIO()
     image.save(output, "WEBP", quality=WEBP_QUALITY)
     return output.getvalue()
+
+
+def _to_srgb(image: Image.Image) -> Image.Image:
+    """RGB or RGBA in sRGB, which is what browsers assume for an image with no profile."""
+    profile = image.info.get("icc_profile")
+    alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
+    # A profile only applies to pixels of its own kind, so CMYK and grey stay as they are
+    # until it has been applied.
+    if image.mode not in ("RGB", "L", "CMYK"):
+        image = image.convert("L" if image.mode == "LA" else "RGB")
+    if profile:
+        source_profile = ImageCms.ImageCmsProfile(BytesIO(profile))
+        image = ImageCms.profileToProfile(image, source_profile, SRGB, outputMode="RGB")
+    image = image.convert("RGB")
+    if alpha:
+        image.putalpha(alpha)
+    return image
 
 
 def _shrink(image: Image.Image) -> Image.Image:
