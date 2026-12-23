@@ -280,10 +280,11 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 
 ### Photo collage
 - Each desktop guest page has a collage of the couple's photos in both side panes (`PhotoCollage`): full-width tiles alternating with pairs of stacked columns of matched height, so there are no gaps. 12px gaps, square tiles.
-- The left pane drifts up and the right pane drifts down, one loop every 90s, starting at different photos.
+- The left pane drifts up and the right pane drifts down, one loop every 90s, starting at different photos (with three or more; fewer photos repeat, and both panes start on the same one).
 - A "Pause photos" toggle sits at the bottom of the left pane: a real `<button aria-pressed>` with a lucide pause/play icon, Jost 12px uppercase tracked in ink, a `--color-bg` fill, a 1px `--color-field-border` border and 44px tall. Hover fills it with `--color-lilac-wash`. It pauses both panes. Hovering the panes doesn't.
 - The panes are decorative: `aria-hidden`, with `alt=""` on their photos, lazy-loaded.
-- Photos are served from R2 under their own path and never committed to the repo.
+- A photo that is still loading, or fails to load, shows as a plain `--color-sage-wash` tile.
+- Photos are served from R2 (D29) and never committed to the repo. `collagePhotos.json` lists their object keys and `VITE_PHOTO_BASE_URL` says where they are served from. With an empty list, or the setting at `none`, there are no panes (section 3).
 
 ### Footer
 - Full-width `--color-fig` band with `--color-bg` text.
