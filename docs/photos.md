@@ -84,7 +84,7 @@ R2_PUBLIC_BUCKET=<bucket name>
 
 To find the account ID, press Cmd+K (Ctrl+K on Windows) in the dashboard, type `Copy account ID` and select the result ([guide](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)).
 
-Git ignores `.env`, and Claude Code is blocked from reading it, so type the values in yourself. The command that will use them to import photos is not built yet.
+Git ignores `.env`, and Claude Code is blocked from reading it, so type the values in yourself. The import command reads them from there (see [Add photos](#add-photos)).
 
 ### 7. Check that it works
 
@@ -113,7 +113,7 @@ PY
 6. In the dashboard, select the file, then **Delete**, and confirm ([guide](https://developers.cloudflare.com/r2/objects/delete-objects/)). The picture may keep loading for a few hours, because Cloudflare and your browser keep copies. To remove it at once, [purge its address](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/) from Cloudflare's cache.
 7. Delete `r2-test.png` from your computer.
 
-**Use the dashboard's Upload button only for this test picture.** Original photos often carry the place they were taken, and the dashboard would publish that. The import command will remove it first.
+**Use the dashboard's Upload button only for this test picture.** Original photos often carry the place they were taken, and the dashboard would publish that. The import command removes it first.
 
 This checks the bucket and its web address, not the token. The token gets its first real test when photos are first imported with it.
 
@@ -124,7 +124,7 @@ A leak means the key was pasted somewhere others can see, committed to the repo,
 1. **Delete the token** on the same **API Tokens** page as part 5. This is what stops it working. Removing the text from where it leaked is not enough.
 2. Create a new token as in part 5.
 3. Replace the two key lines (`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`) in `.env`.
-4. Look through the bucket. Delete any file you didn't put there, or that has changed. Put real photos back only with the import command (not built yet), never through the dashboard's **Upload** button.
+4. Look through the bucket. Delete any file you didn't put there, or that has changed. Put real photos back only with the [import command](#add-photos), never through the dashboard's **Upload** button.
 5. [Clear Cloudflare's cache](https://developers.cloudflare.com/cache/how-to/purge-cache/), or removed files may keep showing.
 
 When a token simply expires, do steps 2 and 3.
@@ -134,3 +134,59 @@ When a token simply expires, do steps 2 and 3.
 The four `R2_*` values belong only in `.env` on your own computer. Never add them to Render: the live site doesn't use them, and leaving them out means the key can't leak from the server.
 
 The site can't show photos from the bucket yet. When it can, a setting called `VITE_PHOTO_BASE_URL` is planned to hold the photo address.
+
+## Add photos
+
+One command prepares a folder of photos, uploads them and adds them to the photo list, `frontend/src/content/collagePhotos.json`. You need the [one-time setup](#one-time-setup) done first. The site doesn't show the listed photos yet (issue #54).
+
+Pick photos you're happy for anyone to see. The command removes the hidden information in a file, such as where it was taken, but not what's in the picture: a house number, a street sign, a name badge.
+
+1. **Start a branch.** The list is a file in the project, so a change to it goes through a pull request like any other. File an issue, then create its worktree (in Claude Code, ask for both). To do it by hand, run these in the main copy of the project, with the issue number in place of `<issue>`:
+
+   ```bash
+   git pull
+   git worktree add .worktrees/<issue>-add-photos -b chore/<issue>-add-photos main
+   ln -s "$PWD/.env" .worktrees/<issue>-add-photos/.env
+   mise trust .worktrees/<issue>-add-photos
+   ```
+
+2. **Check your settings.** The four `R2_*` values from [part 6](#6-save-the-values-on-your-computer) must be in `.env`. If the token has expired, make a new one ([part 5](#5-create-a-token)).
+3. **Put the photos in one folder outside the project**, such as `~/Desktop/site-photos`. JPEG, PNG, WebP and HEIC (iPhone) files work. Folders inside it are skipped, and so are hidden files.
+4. **Do a dry run.** It shows what would be added, and uploads and writes nothing:
+
+   ```bash
+   cd .worktrees/<issue>-add-photos/backend
+   uv run python -m wedding.import_photos ~/Desktop/site-photos --dry-run
+   ```
+
+5. **Import them.** Run the same command without `--dry-run`:
+
+   ```bash
+   uv run python -m wedding.import_photos ~/Desktop/site-photos
+   ```
+
+   Run it on your computer as shown, not inside Docker. It prints each file's **key** (its name in the bucket, such as `collage/<16 characters>.webp`) and the path of the list it changed. Check that path is in your worktree.
+
+6. **Check one photo.** Open `https://photos.<domain>/` followed by a key the command printed. Never open a photo's address before the command has uploaded it (a dry run doesn't upload), or Cloudflare may remember "not found" for a few minutes.
+7. **Open a pull request** with the change to the list, and merge it once the checks pass. No photo files go in the project.
+8. **Deploy the site.** In the Render dashboard, open the production static site and click **Deploy**. Production never deploys by itself. (Setting up production and adding the real photos is issue #120.)
+
+Good to know:
+
+- If a file can't be read, the command says which one, imports the others and ends with an error. Fix or remove that file and run it again.
+- If an upload fails, the list isn't changed. Run the command again to finish.
+- Running it again on the same folder uploads nothing new.
+- To change the order photos appear in, move lines in the list.
+- After the project's image libraries are upgraded, the same photo can get a new key and be listed twice. Check the changes to the list before you merge.
+
+## Remove a photo
+
+The command only adds. Removing is done by hand.
+
+1. In a new branch (step 1 above), delete the photo's key from `frontend/src/content/collagePhotos.json`, along with any comma left over. To find the key, run a dry run on the folder that holds the photo: it prints the key beside each file name.
+2. Take the photo out of your source folder, or the next import adds it back.
+3. Open a pull request, merge it, and [deploy the production site](#add-photos). If the format check fails, run `pnpm format` in `frontend/` and commit the result.
+4. In the Cloudflare dashboard, open the bucket, select the file under `collage/`, then **Delete** ([guide](https://developers.cloudflare.com/r2/objects/delete-objects/)).
+5. Clear Cloudflare's copy: open the domain, go to **Caching** > **Configuration** > **Custom Purge** > **URL**, and enter the photo's full address ([guide](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)). If the photo still loads in a private browser window, purge it again through Cloudflare's API and include an `Origin` header with the site's address, as that guide describes.
+
+Browsers that already loaded the photo may keep their own copy for up to a year, and anyone may have saved it.
