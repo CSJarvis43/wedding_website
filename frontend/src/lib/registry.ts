@@ -239,6 +239,10 @@ export function changesTo(
 
 // The API's limits (backend registry_api.py).
 export const MAX_DESIRED = 1000
+// As the server limits them. Checked, not set as `maxLength`, which cuts a paste silently.
+const MAX_NAME = 200
+const MAX_NOTE = 1000
+const MAX_LINK = 2000
 const MAX_PRICE_CENTS = 2_147_483_647
 
 // A typed dollar amount as whole cents. Null means no price, undefined means unreadable.
@@ -270,7 +274,14 @@ const WEB_LINK = /^https?:\/\/\S+$/
 
 export function validateItem(fields: ItemFields): ItemErrors {
   const errors: ItemErrors = {}
-  if (!fields.name.trim()) errors.name = 'Enter a name.'
+  const name = fields.name.trim()
+  if (!name) errors.name = 'Enter a name.'
+  else if (name.length > MAX_NAME) {
+    errors.name = 'Use 200 characters or fewer.'
+  }
+  if (fields.note.trim().length > MAX_NOTE) {
+    errors.note = 'Use 1,000 characters or fewer.'
+  }
   if (dollarsToCents(fields.price) === undefined) {
     errors.price = 'Enter a price in dollars, such as 350.00.'
   }
@@ -280,6 +291,11 @@ export function validateItem(fields: ItemFields): ItemErrors {
   const image = fields.image_url.trim()
   if (image && !WEB_LINK.test(image)) {
     errors.image_url = 'Use a link starting with http:// or https://.'
+  }
+  for (const key of ['store_url', 'image_url'] as const) {
+    if (fields[key].trim().length > MAX_LINK) {
+      errors[key] = 'Use a link of 2,000 characters or fewer.'
+    }
   }
   const desired = fields.desired.trim()
   if (

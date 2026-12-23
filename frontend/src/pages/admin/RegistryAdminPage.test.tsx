@@ -2770,3 +2770,36 @@ describe('buttons and fields while a request is out', () => {
     expect(busy).toHaveFocus()
   })
 })
+
+describe('gift fields that are too long', () => {
+  it('keeps everything pasted, says it is too long and sends nothing', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([]),
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+    const form = await addForm()
+    const values = {
+      Name: 'n'.repeat(201),
+      'Note (optional)': 'x'.repeat(1001),
+      'Store link': `https://store.example.com/${'a'.repeat(2000)}`,
+    }
+    for (const [label, value] of Object.entries(values)) {
+      await user.click(form.getByLabelText(label))
+      await user.paste(value)
+    }
+
+    await user.click(form.getByRole('button', { name: 'Add item' }))
+
+    for (const [label, value] of Object.entries(values)) {
+      expect(form.getByLabelText(label)).toHaveValue(value)
+    }
+    expect(form.getAllByRole('alert').map((note) => note.textContent)).toEqual([
+      'Use 200 characters or fewer.',
+      'Use 1,000 characters or fewer.',
+      'Use a link of 2,000 characters or fewer.',
+    ])
+    expect(writes(fetchMock)).toEqual([])
+  })
+})
