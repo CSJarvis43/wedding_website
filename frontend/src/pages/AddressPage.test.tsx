@@ -638,3 +638,95 @@ describe('a sign-in that ends while the address is being typed', () => {
     }
   })
 })
+
+describe('signing out from the header on the address page', () => {
+  const signOut = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+
+  // Doe is signed in, and Roe is who gives their name next.
+  function doeThenRoe(handlers: Parameters<typeof stubFetch>[0] = {}) {
+    const { session } = stubServer({
+      [LOOKUP]: () => {
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+      ...handlers,
+    })
+    session.as = DOE
+    renderRoute('/address')
+    return userEvent.setup()
+  }
+
+  it.each([
+    ['worked', saved],
+    ['failed', () => new Response(null, { status: 500 })],
+    ['was refused', notSignedIn],
+  ])(
+    'says nothing to the next guest when the last one’s save %s late',
+    async (_name, answer) => {
+      let finish: (response: Response) => void = () => {}
+      const user = doeThenRoe({
+        [ADDRESS]: () => new Promise<Response>((r) => (finish = r)),
+      })
+      await fillIn(user)
+      await send(user)
+      await signOut(user)
+      await giveName(user)
+      await screen.findByText(/^Hi, The Roe Family\./)
+
+      finish(answer())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(screen.getByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+      expect(screen.getByLabelText('Street address')).toHaveValue('')
+      expect(screen.getByRole('button', { name: 'Send address' })).toBeEnabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('leaves the thanks behind', async () => {
+    const user = doeThenRoe({ [ADDRESS]: saved })
+    await fillIn(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Thank you!' })
+
+    await signOut(user)
+
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    expect(title()).toHaveTextContent('Your address')
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+
+  it('leaves the last guest’s field errors behind', async () => {
+    const user = doeThenRoe()
+    await screen.findByLabelText('Street address')
+    await send(user)
+    expect(screen.getByLabelText('City')).toHaveAttribute('aria-invalid')
+
+    await signOut(user)
+    await giveName(user)
+
+    expect(await screen.findByLabelText('City')).not.toHaveAttribute(
+      'aria-invalid',
+    )
+  })
+
+  it('moves focus to the title when the name lookup takes over', async () => {
+    const user = doeThenRoe()
+    await screen.findByLabelText('Street address')
+
+    await signOut(user)
+
+    await screen.findByLabelText('First name')
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+})
+
+it('does not move focus when the page opens on the name lookup', async () => {
+  stubServer()
+  renderRoute('/address')
+
+  await screen.findByLabelText('First name')
+
+  expect(document.body).toHaveFocus()
+})

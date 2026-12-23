@@ -552,7 +552,8 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 - The home page has the date, the names, the venue's address (linked to Google Maps), and a card each for the address form and the registry. The venue's street address is public.
 - The guest nav links to the address form and the registry. There is no RSVP button until there is an RSVP page.
 - A signed-out guest on `/address` gives their name first, with D24's lookup. It grants the same access as before: a stored address is still never shown (D8). The claim dialog and the address page share the sign-in logic (`useNameLookup`).
-- An address being typed is cleared as soon as the name lookup shows.
+- The address form lasts only as long as one guest's sign-in. Once the name lookup shows, what was typed, its errors, the thanks and any late answer to a save are gone.
+- D24's lookup limit (10 attempts per 15 minutes per IP, successes included) is unchanged, so guests on one shared network can still use it up.
 - The photo panes (D19) are hidden while there are no photos, and the page is one centered column.
 
 **Why:** Guests can use the site from one link sent to everybody. Clearing the form keeps one guest's address from the next person on a shared device. Placeholder tiles look unfinished to a guest.
