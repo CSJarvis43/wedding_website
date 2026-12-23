@@ -65,7 +65,7 @@ export function SiteHeader({
                 <li key={link.to}>
                   <NavLink
                     to={link.to}
-                    className="inline-flex min-h-11 items-center text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep aria-[current=page]:underline aria-[current=page]:decoration-marigold aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+                    className="inline-flex min-h-11 items-center text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep aria-[current=page]:font-semibold aria-[current=page]:underline aria-[current=page]:decoration-marigold aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
                   >
                     {link.label}
                   </NavLink>

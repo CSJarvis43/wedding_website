@@ -25,7 +25,7 @@ function AdminNav() {
 
   return (
     <nav aria-label="Admin">
-      <ul className="mx-auto flex max-w-content gap-6 px-4 pb-1 min-[480px]:px-6">
+      <ul className="flex gap-x-4 min-[480px]:gap-x-6">
         {SECTIONS.map(({ to, label, owns }) => {
           const current = owns.test(pathname)
           return (
@@ -34,8 +34,10 @@ function AdminNav() {
                 to={to}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
-                  'inline-flex min-h-11 items-center border-b-2 text-xs font-medium tracking-caps text-ink uppercase hover:text-lilac-deep',
-                  current ? 'border-lilac-deep' : 'border-transparent',
+                  'inline-flex min-h-11 items-center border-b-2 text-xs tracking-caps text-ink uppercase hover:text-lilac-deep',
+                  current
+                    ? 'border-marigold font-semibold'
+                    : 'border-transparent font-medium',
                 )}
               >
                 {label}
@@ -63,26 +65,29 @@ export function AdminLayout({
   return (
     <div className="flex min-h-svh flex-col">
       <header>
-        <div className="mx-auto flex max-w-content items-center justify-between gap-6 px-4 py-3 min-[480px]:px-6">
-          <span className="inline-flex min-h-11 items-center gap-3 text-2xl text-ink">
+        <div className="mx-auto flex max-w-content flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 min-[480px]:px-6">
+          <span className="inline-flex min-h-11 items-center gap-3 text-2xl whitespace-nowrap text-ink">
             <Monogram />
             <span className="text-xs font-medium tracking-caps text-sage-deep uppercase">
               Admin
             </span>
           </span>
           {nav && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="min-h-11"
-              disabled={logout.isPending}
-              onClick={() => logout.mutate()}
-            >
-              Log out
-            </Button>
+            // Too wide to sit beside the monogram on a phone, so it wraps under it.
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 min-[480px]:gap-x-6">
+              <AdminNav />
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-11 px-4 min-[480px]:px-5"
+                disabled={logout.isPending}
+                onClick={() => logout.mutate()}
+              >
+                Log out
+              </Button>
+            </div>
           )}
         </div>
-        {nav && <AdminNav />}
       </header>
       <div aria-hidden="true" className="signature-stripe" />
       <main className="mx-auto w-full max-w-content flex-1 px-4 py-8 text-[15px] min-[480px]:px-6 md:py-12">
