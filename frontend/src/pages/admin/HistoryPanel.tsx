@@ -60,7 +60,7 @@ function Entry({ entry }: { entry: HistoryEntry }) {
       // Takes focus when it's the first of the last page, since "Show older" goes away.
       tabIndex={-1}
       data-focus={`history-entry-${entry.id}`}
-      className="px-4 py-3 break-words text-ink"
+      className="px-4 py-3 text-[15px] break-words text-ink"
     >
       <p>
         <span className="font-medium">
@@ -69,14 +69,14 @@ function Entry({ entry }: { entry: HistoryEntry }) {
         </span>
         {entry.subject && <span> · {entry.subject}</span>}
       </p>
-      <p className="text-[15px] text-ink-muted">
+      <p className="text-ink-muted">
         {ACTOR_LABELS[entry.actor] ?? entry.actor} ·{' '}
         <time dateTime={entry.occurred_at}>
           {formatTime(entry.occurred_at)}
         </time>
       </p>
       {entry.changes.length > 0 && (
-        <div className="mt-1 text-[15px]">
+        <div className="mt-1">
           {entry.changes.map((change) => (
             <Change key={change.field} change={change} entry={entry} />
           ))}
