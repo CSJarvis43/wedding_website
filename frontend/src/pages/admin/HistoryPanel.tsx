@@ -25,6 +25,7 @@ import {
   type HistoryEntry,
   TABLE_LABELS,
 } from '@/lib/auditFormat'
+import { formatDate } from '@/lib/registry'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { useFocusRequest } from './useFocusRequest'
@@ -125,14 +126,6 @@ function searchFor(
   if (since) query.set('since', since)
   if (until) query.set('until', until)
   return { search: query.toString() }
-}
-
-function formatDay(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
 }
 
 const ORDER_ERROR = '“From” is after “To”.'
@@ -383,7 +376,7 @@ export function HistoryPanel({ id }: { id: string }) {
       {hiddenUntil && (
         <p className="mt-2 flex items-start gap-2 text-ink-muted">
           <Lock aria-hidden="true" className="mt-1 size-4 shrink-0" />
-          <span>Gift claims are hidden until {formatDay(hiddenUntil)}.</span>
+          <span>Gift claims are hidden until {formatDate(hiddenUntil)}.</span>
         </p>
       )}
       {/* Always rendered, so the text is announced when it appears. */}

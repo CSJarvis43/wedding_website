@@ -643,10 +643,11 @@ describe('HistoryPanel', () => {
   })
 
   describe('gift claims', () => {
-    // The note names the day in the browser's zone.
-    beforeEach(() => vi.stubEnv('TZ', 'America/Denver'))
+    // The note names the venue's day, as the registry page does, whatever the browser's zone:
+    // midnight in Colorado is still the day before in California.
+    beforeEach(() => vi.stubEnv('TZ', 'America/Los_Angeles'))
 
-    const REVEAL = '2027-11-20T12:00:00Z'
+    const REVEAL = '2027-11-20T07:00:00Z'
     const NOTE = 'Gift claims are hidden until November 20, 2027.'
 
     async function options(user: ReturnType<typeof userEvent.setup>) {
