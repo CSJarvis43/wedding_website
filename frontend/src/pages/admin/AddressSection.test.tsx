@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { historyPage } from '../../test/history'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -59,6 +60,8 @@ function fakeHousehold(start = household(), put: () => unknown = saved) {
     [HOUSEHOLD]: () =>
       (state.get?.() ?? Response.json(state.stored)) as Response,
     [ADDRESS_URL]: () => put() as Response,
+    [`${HOUSEHOLD}/history`]: () => historyPage(),
+    '/api/admin/households/8/history': () => historyPage(),
   })
   const puts = () => fetchMock.mock.calls.filter(([url]) => url === ADDRESS_URL)
   const gets = () =>

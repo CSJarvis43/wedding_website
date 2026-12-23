@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { historyPage } from '../../test/history'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -24,6 +25,7 @@ describe('admin navigation', () => {
         '/api/admin/households': () => Response.json([]),
         '/api/admin/households/7': () =>
           Response.json({ detail: 'Household not found' }, { status: 404 }),
+        '/api/admin/households/7/history': () => historyPage(),
       })
       renderRoute(path)
 
