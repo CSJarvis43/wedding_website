@@ -49,8 +49,11 @@ const FIELDS = [
 // Signs a guest in by name. The typed names are PII: they live in this component and in the
 // request body only. So it calls apiPost itself, since a mutation would cache them.
 export function NameLookupForm({
+  intro,
   onRecognized,
 }: {
+  // Why the name is needed.
+  intro: string
   // The browser is now signed in. Also called if the form has gone by the time of the answer.
   onRecognized: () => Promise<void>
 }) {
@@ -174,7 +177,9 @@ export function NameLookupForm({
               value={choice.id}
               className={choiceClass}
             >
-              <span className="min-w-0">{choice.display_name}</span>
+              <span className="min-w-0 wrap-anywhere">
+                {choice.display_name}
+              </span>
             </RadioGroupItem>
           ))}
         </RadioGroup>
@@ -199,7 +204,7 @@ export function NameLookupForm({
 
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
-      <p>Tell us your name, so we know who&apos;s getting this gift.</p>
+      <p>{intro}</p>
       <div className="flex flex-col gap-4 bg-apricot-wash p-4">
         {FIELDS.map(({ field, label, name }) => (
           <div key={field} className="flex min-w-0 flex-col gap-2">

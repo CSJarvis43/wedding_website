@@ -19,7 +19,7 @@ function setup(lookup: () => Response | Promise<Response> = signedIn) {
   const queryClient = new QueryClient()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <NameLookupForm onRecognized={onRecognized} />
+      <NameLookupForm intro="Who are you?" onRecognized={onRecognized} />
     </QueryClientProvider>,
   )
   const sent = () =>

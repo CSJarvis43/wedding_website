@@ -23,11 +23,8 @@ import {
   onlyLeft,
   type RegistryItem,
 } from '@/lib/registry'
-import {
-  HOUSEHOLD_ME_KEY,
-  useHousehold,
-  useSignedOut,
-} from '@/lib/useHousehold'
+import { useHousehold, useSignedOut } from '@/lib/useHousehold'
+import { BLOCKED_MESSAGE, useNameLookup } from '@/lib/useNameLookup'
 
 import { NameLookupForm } from './NameLookupForm'
 import { QuantityPicker } from './QuantityPicker'
@@ -96,28 +93,15 @@ export function ClaimDialog({
   const error =
     outcome?.error && outcome.error !== dismissed ? outcome.error : null
 
-  // Once shown, the name lookup stays until /me says who this is: a refetch, or one that fails
-  // some other way, must not take away what has been typed.
-  const needsLookup = isUnauthorized(error) || signedOut
-  const [lookingUp, setLookingUp] = useState(false)
-  if (needsLookup && !lookingUp) setLookingUp(true)
-  if (!needsLookup && lookingUp && me.isSuccess) setLookingUp(false)
-  // The name was accepted, but the browser didn't keep the cookie.
-  const [blocked, setBlocked] = useState(false)
-  // Signed in after all, so a later sign-out asks for the name again.
-  if (blocked && me.isSuccess) setBlocked(false)
-
-  const onRecognized = async () => {
-    // Waits for /me to be asked again.
-    await resetHousehold(queryClient)
-    setDismissed(latestError.current)
-    // A dismissed "Only N left" still holds.
-    setLastLeft(left)
-    setLookingUp(false)
-    setBlocked(
-      isUnauthorized(queryClient.getQueryState(HOUSEHOLD_ME_KEY)?.error),
-    )
-  }
+  const lookup = useNameLookup({
+    me,
+    refused: isUnauthorized(error),
+    onSignedIn: () => {
+      setDismissed(latestError.current)
+      // A dismissed "Only N left" still holds.
+      setLastLeft(left)
+    },
+  })
 
   // A refused claim can lower what's left, and so what was picked.
   const left = onlyLeft(error) ?? lastLeft
@@ -190,20 +174,18 @@ export function ClaimDialog({
     <ErrorNote role="alert">{message}</ErrorNote>
   )
 
-  if (blocked) {
-    return deadEnd(
-      'blocked',
-      problem(
-        "We couldn't sign you in on this browser. Please open your personal link.",
-      ),
-    )
+  if (lookup.blocked) {
+    return deadEnd('blocked', problem(BLOCKED_MESSAGE))
   }
 
-  if (needsLookup || lookingUp) {
+  if (lookup.asking) {
     return (
       <>
         <StepTitle key="who">First, who are you?</StepTitle>
-        <NameLookupForm onRecognized={onRecognized} />
+        <NameLookupForm
+          intro="Tell us your name, so we know who's getting this gift."
+          onRecognized={lookup.onRecognized}
+        />
       </>
     )
   }

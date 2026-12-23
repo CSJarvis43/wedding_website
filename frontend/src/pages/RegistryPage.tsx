@@ -244,16 +244,19 @@ export function RegistryPage() {
             </Button>
           </div>
         ) : null}
-        <div className="grid gap-6 md:grid-cols-2">
-          {items.map((item) => (
-            <RegistryItemCard
-              key={item.id}
-              item={item}
-              mine={mine.get(item.id)}
-              onClaim={() => openDialog({ kind: 'claim', item })}
-              onUndo={household ? () => openUndo(item) : undefined}
-            />
-          ))}
+        {/* Three across only when the column itself is wide: the photo panes narrow it. */}
+        <div className="@container">
+          <div className="grid gap-6 md:grid-cols-2 @5xl:grid-cols-3">
+            {items.map((item) => (
+              <RegistryItemCard
+                key={item.id}
+                item={item}
+                mine={mine.get(item.id)}
+                onClaim={() => openDialog({ kind: 'claim', item })}
+                onUndo={household ? () => openUndo(item) : undefined}
+              />
+            ))}
+          </div>
         </div>
         {hasNextPage ? (
           <div ref={sentinel} className="flex flex-col items-start gap-4">

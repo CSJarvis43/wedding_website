@@ -315,7 +315,7 @@ describe('AddressPage', () => {
     )
   })
 
-  it('asks for the personal link when the PUT is 401 (the link was reset mid-form)', async () => {
+  it('asks for the name when the PUT is 401 (the link was reset mid-form)', async () => {
     stubFetch({
       [ME]: () => me(),
       [ADDRESS]: () =>
@@ -327,11 +327,7 @@ describe('AddressPage', () => {
 
     await send(user)
 
-    expect(
-      await screen.findByText(
-        'Open the personal link we sent you to continue.',
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
   })
 
   it.each([
@@ -479,24 +475,278 @@ describe('AddressPage', () => {
       expect(
         screen.queryByText(/Couldn't load this page/),
       ).not.toBeInTheDocument()
-      expect(
-        screen.queryByText('Open the personal link we sent you to continue.'),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
     },
   )
+})
 
-  it('asks for the personal link when the household is not signed in', async () => {
-    stubFetch({
-      [ME]: () =>
-        Response.json({ detail: 'Open your personal link' }, { status: 401 }),
-    })
+const LOOKUP = '/api/household/lookup'
+const notSignedIn = () =>
+  Response.json({ detail: 'Open your personal link' }, { status: 401 })
+
+// Answers /me by who the browser is signed in as (nobody, at first), as the server would.
+function stubServer(handlers: Parameters<typeof stubFetch>[0] = {}) {
+  const session: { as: { id: number; display_name: string } | null } = {
+    as: null,
+  }
+  const fetchMock = stubFetch({
+    [ME]: () =>
+      session.as
+        ? Response.json({ ...session.as, has_address: false })
+        : notSignedIn(),
+    [LOOKUP]: () => {
+      session.as = DOE
+      return new Response(null, { status: 204 })
+    },
+    [SIGNOUT]: () => {
+      session.as = null
+      return new Response(null, { status: 204 })
+    },
+    ...handlers,
+  })
+  return { session, fetchMock }
+}
+
+const SIGNOUT = '/api/household/signout'
+const DOE = { id: 1, display_name: 'The Doe Family' }
+const ROE = { id: 2, display_name: 'The Roe Family' }
+
+async function giveName(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText('First name'), 'Jane')
+  await user.type(screen.getByLabelText('Last name'), 'Doe')
+  await user.click(screen.getByRole('button', { name: 'Find me' }))
+}
+
+const title = () => screen.getByRole('heading', { level: 1 })
+
+describe('AddressPage without a personal link', () => {
+  it('asks for a name, and says why', async () => {
+    stubServer()
     renderRoute('/address')
 
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    expect(title()).toHaveTextContent('Your address')
     expect(
-      await screen.findByText(
-        'Open the personal link we sent you to continue.',
-      ),
+      screen.getByText('Tell us your name, so we know whose address this is.'),
     ).toBeInTheDocument()
     expect(screen.queryByLabelText('Street address')).not.toBeInTheDocument()
   })
+
+  it('goes on to an empty address form once the name is found', async () => {
+    stubServer()
+    renderRoute('/address')
+    const user = userEvent.setup()
+
+    await giveName(user)
+
+    expect(
+      await screen.findByText(
+        'Hi, The Doe Family. Where should we send your invitation?',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Street address')).toHaveValue('')
+    expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+
+  it('asks which household when the name matches several', async () => {
+    const { session, fetchMock } = stubServer({
+      [LOOKUP]: (init) => {
+        const { household_id } = JSON.parse(String(init?.body))
+        if (!household_id) return Response.json({ choices: [DOE, ROE] })
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await giveName(user)
+
+    await user.click(
+      await screen.findByRole('radio', { name: ROE.display_name }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+    const lookups = fetchMock.mock.calls.filter(([url]) => url === LOOKUP)
+    expect(JSON.parse(String(lookups[1][1]?.body)).household_id).toBe(ROE.id)
+  })
+
+  it('shows what the server says when nobody matches', async () => {
+    stubServer({
+      [LOOKUP]: () =>
+        Response.json({ detail: 'Please contact us' }, { status: 404 }),
+    })
+    renderRoute('/address')
+
+    await giveName(userEvent.setup())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Please contact us',
+    )
+    expect(screen.getByLabelText('First name')).toHaveValue('Jane')
+  })
+
+  it('points to the personal link when the browser would not keep the sign-in', async () => {
+    stubServer({ [LOOKUP]: () => new Response(null, { status: 204 }) })
+    renderRoute('/address')
+
+    await giveName(userEvent.setup())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "We couldn't sign you in on this browser. Please open your personal link.",
+    )
+    expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
+  })
+})
+
+describe('a sign-in that ends while the address is being typed', () => {
+  it('asks for the name again after a refused save, then sends from an empty form', async () => {
+    let refuse = true
+    const { session, fetchMock } = stubServer({
+      [ADDRESS]: () => {
+        if (!refuse) return saved()
+        refuse = false
+        session.as = null
+        return notSignedIn()
+      },
+    })
+    session.as = DOE
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await screen.findByText(/^Signed in as/)
+    await fillIn(user)
+    await send(user)
+
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    await waitFor(() => expect(title()).toHaveFocus())
+    // The header no longer says they're signed in.
+    await waitFor(() =>
+      expect(screen.queryByText(/^Signed in as/)).not.toBeInTheDocument(),
+    )
+
+    await giveName(user)
+
+    expect(await screen.findByLabelText('Street address')).toHaveValue('')
+    expect(screen.getByLabelText('ZIP code')).toHaveValue('')
+    await fillIn(user)
+    await send(user)
+    expect(
+      await screen.findByRole('heading', { name: 'Thank you!' }),
+    ).toBeInTheDocument()
+    expect(putCalls(fetchMock)).toHaveLength(2)
+  })
+
+  it('never shows a half-typed address to the next household', async () => {
+    const { session } = stubServer({
+      [LOOKUP]: () => {
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+    })
+    session.as = DOE
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+
+    await user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+    await giveName(user)
+
+    expect(await screen.findByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+    for (const label of ['Street address', 'City', 'State', 'ZIP code']) {
+      expect(screen.getByLabelText(label)).toHaveValue('')
+    }
+  })
+})
+
+describe('signing out from the header on the address page', () => {
+  const signOut = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+
+  // Doe is signed in, and Roe is who gives their name next.
+  function doeThenRoe(handlers: Parameters<typeof stubFetch>[0] = {}) {
+    const { session } = stubServer({
+      [LOOKUP]: () => {
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+      ...handlers,
+    })
+    session.as = DOE
+    renderRoute('/address')
+    return userEvent.setup()
+  }
+
+  it.each([
+    ['worked', saved],
+    ['failed', () => new Response(null, { status: 500 })],
+    ['was refused', notSignedIn],
+  ])(
+    'says nothing to the next guest when the last one’s save %s late',
+    async (_name, answer) => {
+      let finish: (response: Response) => void = () => {}
+      const user = doeThenRoe({
+        [ADDRESS]: () => new Promise<Response>((r) => (finish = r)),
+      })
+      await fillIn(user)
+      await send(user)
+      await signOut(user)
+      await giveName(user)
+      await screen.findByText(/^Hi, The Roe Family\./)
+
+      finish(answer())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(screen.getByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+      expect(screen.getByLabelText('Street address')).toHaveValue('')
+      expect(screen.getByRole('button', { name: 'Send address' })).toBeEnabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('leaves the thanks behind', async () => {
+    const user = doeThenRoe({ [ADDRESS]: saved })
+    await fillIn(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Thank you!' })
+
+    await signOut(user)
+
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    expect(title()).toHaveTextContent('Your address')
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+
+  it('leaves the last guest’s field errors behind', async () => {
+    const user = doeThenRoe()
+    await screen.findByLabelText('Street address')
+    await send(user)
+    expect(screen.getByLabelText('City')).toHaveAttribute('aria-invalid')
+
+    await signOut(user)
+    await giveName(user)
+
+    expect(await screen.findByLabelText('City')).not.toHaveAttribute(
+      'aria-invalid',
+    )
+  })
+
+  it('moves focus to the title when the name lookup takes over', async () => {
+    const user = doeThenRoe()
+    await screen.findByLabelText('Street address')
+
+    await signOut(user)
+
+    await screen.findByLabelText('First name')
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+})
+
+it('does not move focus when the page opens on the name lookup', async () => {
+  stubServer()
+  renderRoute('/address')
+
+  await screen.findByLabelText('First name')
+
+  expect(document.body).toHaveFocus()
 })

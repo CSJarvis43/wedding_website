@@ -54,7 +54,8 @@ function SignedInRow() {
   )
 }
 
-// Monogram left, links right, small primary RSVP button in the nav. The
+// Monogram left, links right, and a small primary RSVP button in the nav when
+// `rsvpTo` is given (leave it out until there is an RSVP page). The
 // five-color signature stripe sits directly under the header, so every page
 // that uses the header gets it.
 export function SiteHeader({
@@ -63,7 +64,7 @@ export function SiteHeader({
   initials = ['Charlie', 'Catie'],
 }: {
   links: NavLinkItem[]
-  rsvpTo: string
+  rsvpTo?: string
   initials?: [string, string]
 }) {
   return (
@@ -89,11 +90,13 @@ export function SiteHeader({
                   </NavLink>
                 </li>
               ))}
-              <li>
-                <Link to={rsvpTo} className={buttonVariants({ size: 'sm' })}>
-                  RSVP
-                </Link>
-              </li>
+              {rsvpTo ? (
+                <li>
+                  <Link to={rsvpTo} className={buttonVariants({ size: 'sm' })}>
+                    RSVP
+                  </Link>
+                </li>
+              ) : null}
             </ul>
           </nav>
           <SignedInRow />
