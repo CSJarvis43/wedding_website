@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { Monogram } from '@/components/layout/Monogram'
@@ -61,6 +61,17 @@ export function AdminLayout({
   children: ReactNode
 }) {
   const logout = useLogout()
+  // Two clicks in one tick both see the mutation idle.
+  const leaving = useRef(false)
+  function logOut() {
+    if (leaving.current) return
+    leaving.current = true
+    logout.mutate(undefined, {
+      onSettled: () => {
+        leaving.current = false
+      },
+    })
+  }
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -81,7 +92,9 @@ export function AdminLayout({
                 size="sm"
                 className="min-h-11 px-4 min-[480px]:px-5"
                 disabled={logout.isPending}
-                onClick={() => logout.mutate()}
+                // Stays focusable while it's out, so a failure doesn't drop the focus.
+                focusableWhenDisabled
+                onClick={logOut}
               >
                 Log out
               </Button>

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -124,5 +124,45 @@ describe('logging out', () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/login'),
     )
+  })
+
+  it('keeps the button focused and sends one request while logging out', async () => {
+    let answer: (response: Response) => void = () => {}
+    const fetchMock = stubFetch({
+      ...api,
+      '/api/admin/logout': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve
+        }),
+    })
+    renderRoute('/admin/import')
+    const button = await screen.findByRole('button', { name: 'Log out' })
+    const sent = () =>
+      fetchMock.mock.calls.filter(([url]) => url === '/api/admin/logout')
+
+    button.focus()
+    // Both in one tick, before the page has heard that the first is on its way.
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(button)
+
+    // A natively disabled button would lose the focus in a browser.
+    expect(button).not.toHaveAttribute('disabled')
+    expect(button).toHaveFocus()
+    expect(sent()).toHaveLength(1)
+
+    act(() => answer(new Response(null, { status: 500 })))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't log out. Try again.",
+    )
+    expect(button).toHaveFocus()
+    expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    // And it can be tried again.
+    fireEvent.click(button)
+    await waitFor(() => expect(sent()).toHaveLength(2))
   })
 })
