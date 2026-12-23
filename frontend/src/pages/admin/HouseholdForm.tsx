@@ -17,19 +17,25 @@ export type HouseholdInput = {
 
 export function HouseholdForm({
   title,
-  initial = { display_name: '', plus_one_allowance: 0 },
+  initial,
   save,
   onDone,
   onClose,
 }: {
   title: string
   initial?: HouseholdInput
-  save: (input: HouseholdInput) => Promise<unknown>
+  // An edit is given only the fields the admin edited.
+  save: (input: Partial<HouseholdInput>) => Promise<unknown>
   onDone: (result: unknown) => void
   onClose: () => void
 }) {
-  const [name, setName] = useState(initial.display_name)
-  const [allowance, setAllowance] = useState(initial.plus_one_allowance)
+  const [name, setName] = useState(initial?.display_name ?? '')
+  const [allowance, setAllowance] = useState(initial?.plus_one_allowance ?? 0)
+  const [edited, setEdited] = useState<ReadonlySet<keyof HouseholdInput>>(
+    new Set(),
+  )
+  const touch = (field: keyof HouseholdInput) =>
+    setEdited((set) => new Set(set).add(field))
   const [blank, setBlank] = useState(false)
   const write = useHouseholdWrite(save, onDone)
 
@@ -46,7 +52,19 @@ export function HouseholdForm({
       document.getElementById(NAME_ID)?.focus()
       return
     }
-    write.mutate({ display_name: name, plus_one_allowance: allowance })
+    const input = { display_name: name, plus_one_allowance: allowance }
+    if (!initial) {
+      write.mutate(input)
+      return
+    }
+    // Only those, so a form opened before another change can't write the old values back.
+    if (edited.size === 0) {
+      onClose()
+      return
+    }
+    write.mutate(
+      Object.fromEntries([...edited].map((field) => [field, input[field]])),
+    )
   }
 
   return (
@@ -62,7 +80,10 @@ export function HouseholdForm({
         id={NAME_ID}
         label="Household name"
         value={name}
-        onChange={setName}
+        onChange={(value) => {
+          setName(value)
+          touch('display_name')
+        }}
         error={nameError}
       />
       <div className="flex flex-col gap-2">
@@ -72,7 +93,10 @@ export function HouseholdForm({
           <select
             id={ALLOWANCE_ID}
             value={allowance}
-            onChange={(event) => setAllowance(Number(event.target.value))}
+            onChange={(event) => {
+              setAllowance(Number(event.target.value))
+              touch('plus_one_allowance')
+            }}
             className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink"
           >
             {Array.from({ length: MAX_PLUS_ONES + 1 }, (_, n) => (

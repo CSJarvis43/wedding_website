@@ -562,6 +562,11 @@ export function ImportPostablePage() {
       preview.reset()
       setRows([])
       void queryClient.invalidateQueries({ queryKey: ['admin', 'households'] })
+      // Household pages already read hold the old details.
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'household'],
+        refetchType: 'all',
+      })
     },
   })
   useLoginRedirect(confirm.error)

@@ -262,6 +262,11 @@ export function ImportGuestsPage() {
     onSuccess: () => {
       preview.reset()
       void queryClient.invalidateQueries({ queryKey: ['admin', 'households'] })
+      // Household pages already read hold the old details.
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'household'],
+        refetchType: 'all',
+      })
     },
   })
   useLoginRedirect(preview.error ?? confirm.error)

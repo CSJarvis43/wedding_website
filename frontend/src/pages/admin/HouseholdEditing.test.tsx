@@ -139,6 +139,7 @@ describe('editing a household', () => {
   it('marks a field the server rejects', async () => {
     stub({ [BASE]: invalid('display_name') })
     const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '!')
 
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
@@ -158,6 +159,7 @@ describe('editing a household', () => {
       await screen.findByRole('button', { name: 'Edit household' }),
     )
 
+    await user.type(screen.getByLabelText('Household name'), '!')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
@@ -221,17 +223,45 @@ describe('adding and editing guests', () => {
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Only what was edited, so a form opened before another change can't undo it.
+    expect(sent(fetchMock, 'PATCH')).toEqual([[GUEST, { email: null }]])
+  })
+
+  it.each(['Edit Jane Doe', 'Edit household'])(
+    '%s: saving an untouched form closes it and sends nothing',
+    async (button) => {
+      const fetchMock = stub({ [GUEST]: noContent })
+      const { user, dialog } = await open(button)
+
+      await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(sent(fetchMock, 'PATCH')).toEqual([])
+    },
+  )
+
+  it('sends a field typed back to what it was, in case a lost save changed it', async () => {
+    const fetchMock = stub({ [GUEST]: noContent })
+    const { user, dialog } = await open('Edit Jane Doe')
+    const first = dialog.getByLabelText('First name')
+
+    await user.type(first, 't{Backspace}')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent(fetchMock, 'PATCH')).toEqual([[GUEST, { first_name: 'Jane' }]])
+  })
+
+  it('sends only the plus-ones when only they were changed', async () => {
+    const fetchMock = stub({ [BASE]: noContent })
+    const { user, dialog } = await open('Edit household')
+
+    await user.selectOptions(dialog.getByLabelText('Plus-ones allowed'), '3')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(sent(fetchMock, 'PATCH')).toEqual([
-      [
-        GUEST,
-        {
-          first_name: 'Jane',
-          last_name: 'Doe',
-          nickname: null,
-          email: null,
-          phone: '+12025550100',
-        },
-      ],
+      [BASE, { plus_one_allowance: 3 }],
     ])
   })
 
@@ -255,6 +285,7 @@ describe('adding and editing guests', () => {
     stub({ [GUEST]: invalid('phone') })
     const { user, dialog } = await open('Edit Jane Doe')
 
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
@@ -394,6 +425,7 @@ describe('while and after saving', () => {
     stub({ [`${BASE}/guests/1`]: invalid('phone') })
     const { user, dialog } = await open('Edit Jane Doe')
 
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
@@ -411,6 +443,7 @@ describe('while and after saving', () => {
           : Response.json(household),
     })
     const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '!')
     const save = dialog.getByRole('button', { name: 'Save' })
 
     await user.click(save)

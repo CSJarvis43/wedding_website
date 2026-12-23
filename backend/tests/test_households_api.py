@@ -466,16 +466,75 @@ def test_restoring_an_added_plus_one_respects_the_allowance(client, engine):
     assert restore(client, household_id, sam).status_code == 409
 
 
-@pytest.mark.parametrize("missing", ["nickname", "email", "phone"])
-def test_a_guest_edit_that_leaves_a_field_out_changes_nothing(client, engine, missing):
+# An edit changes only the fields it names (#113), so a form opened before another change
+# can't put the old values back.
+
+
+def patch_guest(client, household_id, guest_id, body):
+    return client.patch(f"/api/admin/households/{household_id}/guests/{guest_id}", json=body)
+
+
+def test_a_guest_edit_changes_only_the_fields_it_sends(client, engine):
     household_id = add_household(engine)
     guest_id = guests(engine, household_id)[0].id
-    edit_guest(client, household_id, guest_id, nickname="JJ", email="guest@example.com")
-    body = guest_body(first="Janet")
-    del body[missing]
+    edit_guest(client, household_id, guest_id, email="guest@example.com", phone="(202) 555-0100")
 
-    response = client.patch(f"/api/admin/households/{household_id}/guests/{guest_id}", json=body)
+    response = patch_guest(client, household_id, guest_id, {"nickname": "JJ"})
 
-    assert response.status_code == 422
+    assert response.status_code == 204
     saved = guests(engine, household_id)[0]
-    assert (saved.first_name, saved.nickname, saved.email) == ("Jane", "JJ", "guest@example.com")
+    assert (saved.first_name, saved.last_name, saved.nickname) == ("Jane", "Doe", "JJ")
+    assert (saved.email, saved.phone) == ("guest@example.com", "+12025550100")
+
+
+@pytest.mark.parametrize("field", ["nickname", "email", "phone"])
+def test_a_guest_edit_with_a_null_field_clears_only_that_one(client, engine, field):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+    full = {"nickname": "JJ", "email": "guest@example.com", "phone": "+12025550100"}
+    edit_guest(client, household_id, guest_id, **full)
+
+    response = patch_guest(client, household_id, guest_id, {field: None})
+
+    assert response.status_code == 204
+    saved = guests(engine, household_id)[0]
+    assert {name: getattr(saved, name) for name in full} == {**full, field: None}
+
+
+@pytest.mark.parametrize("field", ["first_name", "last_name"])
+def test_a_guest_edit_cannot_clear_a_name(client, engine, field):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    assert patch_guest(client, household_id, guest_id, {field: None}).status_code == 422
+    saved = guests(engine, household_id)[0]
+    assert (saved.first_name, saved.last_name) == ("Jane", "Doe")
+
+
+def test_a_new_name_is_checked_with_the_name_it_keeps(client, engine):
+    household_id = add_household(engine, guests=(("Jane", "Doe"), ("John", "Doe")))
+    john = guests(engine, household_id)[1].id
+
+    assert patch_guest(client, household_id, john, {"first_name": "Jane"}).status_code == 409
+    assert guests(engine, household_id)[1].first_name == "John"
+
+
+def test_a_household_edit_changes_only_the_fields_it_sends(client, engine):
+    household_id = add_household(engine, plus_one_allowance=2)
+    url = f"/api/admin/households/{household_id}"
+
+    assert client.patch(url, json={"display_name": "The Poe Family"}).status_code == 204
+    saved = household(engine, household_id)
+    assert (saved.display_name, saved.plus_one_allowance) == ("The Poe Family", 2)
+
+    assert client.patch(url, json={"plus_one_allowance": 3}).status_code == 204
+    saved = household(engine, household_id)
+    assert (saved.display_name, saved.plus_one_allowance) == ("The Poe Family", 3)
+
+
+@pytest.mark.parametrize("field", ["display_name", "plus_one_allowance"])
+def test_a_household_edit_cannot_clear_a_field(client, engine, field):
+    household_id = add_household(engine)
+    url = f"/api/admin/households/{household_id}"
+
+    assert client.patch(url, json={field: None}).status_code == 422

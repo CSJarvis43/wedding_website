@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -418,5 +418,44 @@ describe('ImportGuestsPage: back link', () => {
     expect(back.compareDocumentPosition(title)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+  })
+})
+
+describe('after an import', () => {
+  it('reads an already opened household again', async () => {
+    const HOUSEHOLD = '/api/admin/households/7'
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLD]: () =>
+        Response.json({
+          id: 7,
+          display_name: 'Richard Roe',
+          plus_one_allowance: 1,
+          guests: [],
+          address: null,
+          address_submitted_at: null,
+          links: { address: 'https://example.com/h/fake-token-000000000011' },
+        }),
+      [`${HOUSEHOLD}/history?limit=50`]: () =>
+        Response.json({ entries: [], next_before: null }),
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json({ households_created: 1, guests_created: 3 }),
+    })
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLD).length
+    const router = renderRoute('/admin/households/7')
+    await screen.findByRole('heading', { name: 'Richard Roe' })
+    await router.navigate('/admin/import')
+    const user = await choose(csvFile())
+    expect(reads()).toBe(1)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+
+    await waitFor(() => expect(reads()).toBe(2))
   })
 })

@@ -517,6 +517,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Decision:**
 - Admins edit, add, remove and restore households and guests under `/api/admin/households`. Changes go through ORM objects, so the audit log (D15) records them. No migration.
+- An edit changes only the fields it sends (#113, amending "the dialog sends every field"). The household and guest dialogs send what the admin edited, and a null clears a nickname, email or phone, so a form opened before another change doesn't put the old values back. Two edits of the same field still mean the last one wins.
 - Removing is a soft delete (D10). A removed household keeps its registry claims, and they still count as covered.
 - Among active rows, household names are unique, and so are guests' first and last names within a household, compared with `clean_name()`. Imports and name lookup rely on them. Adding, renaming or restoring into a name in use is refused. Duplicates that already exist can still be edited.
 - The plus-one allowance is 0 to 10, and not below the number of guests the household has added.
