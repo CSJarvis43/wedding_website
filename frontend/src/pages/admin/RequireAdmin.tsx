@@ -20,7 +20,9 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   if (me.error instanceof ApiError && me.error.status === 401) {
     return <Navigate to="/admin/login" replace />
   }
-  if (me.isError) {
+  // Only with no earlier answer. A later check that fails for another reason (a brief outage)
+  // would replace the page and lose an import review or a half-typed form.
+  if (me.isError && !me.data) {
     return (
       <ErrorNote role="alert" className="m-6">
         Couldn&apos;t reach the server. Try again.
