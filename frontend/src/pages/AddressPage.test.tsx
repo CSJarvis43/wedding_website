@@ -313,7 +313,7 @@ describe('AddressPage', () => {
     )
   })
 
-  it('asks for the personal link when the PUT is 401 (the link was reset mid-form)', async () => {
+  it('asks for the name when the PUT is 401 (the link was reset mid-form)', async () => {
     stubFetch({
       [ME]: () => me(),
       [ADDRESS]: () =>
@@ -325,11 +325,7 @@ describe('AddressPage', () => {
 
     await send(user)
 
-    expect(
-      await screen.findByText(
-        'Open the personal link we sent you to continue.',
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
   })
 
   it.each([
@@ -459,24 +455,127 @@ describe('AddressPage', () => {
       expect(
         screen.queryByText(/Couldn't load this page/),
       ).not.toBeInTheDocument()
-      expect(
-        screen.queryByText('Open the personal link we sent you to continue.'),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
     },
   )
+})
 
-  it('asks for the personal link when the household is not signed in', async () => {
-    stubFetch({
-      [ME]: () =>
-        Response.json({ detail: 'Open your personal link' }, { status: 401 }),
-    })
+const LOOKUP = '/api/household/lookup'
+const notSignedIn = () =>
+  Response.json({ detail: 'Open your personal link' }, { status: 401 })
+
+// Answers /me by who the browser is signed in as (nobody, at first), as the server would.
+function stubServer(handlers: Parameters<typeof stubFetch>[0] = {}) {
+  const session: { as: { id: number; display_name: string } | null } = {
+    as: null,
+  }
+  const fetchMock = stubFetch({
+    [ME]: () =>
+      session.as
+        ? Response.json({ ...session.as, has_address: false })
+        : notSignedIn(),
+    [LOOKUP]: () => {
+      session.as = DOE
+      return new Response(null, { status: 204 })
+    },
+    [SIGNOUT]: () => {
+      session.as = null
+      return new Response(null, { status: 204 })
+    },
+    ...handlers,
+  })
+  return { session, fetchMock }
+}
+
+const SIGNOUT = '/api/household/signout'
+const DOE = { id: 1, display_name: 'The Doe Family' }
+const ROE = { id: 2, display_name: 'The Roe Family' }
+
+async function giveName(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText('First name'), 'Jane')
+  await user.type(screen.getByLabelText('Last name'), 'Doe')
+  await user.click(screen.getByRole('button', { name: 'Find me' }))
+}
+
+const title = () => screen.getByRole('heading', { level: 1 })
+
+describe('AddressPage without a personal link', () => {
+  it('asks for a name, and says why', async () => {
+    stubServer()
     renderRoute('/address')
+
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    expect(title()).toHaveTextContent('Your address')
+    expect(
+      screen.getByText('Tell us your name, so we know whose address this is.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Street address')).not.toBeInTheDocument()
+  })
+
+  it('goes on to an empty address form once the name is found', async () => {
+    stubServer()
+    renderRoute('/address')
+    const user = userEvent.setup()
+
+    await giveName(user)
 
     expect(
       await screen.findByText(
-        'Open the personal link we sent you to continue.',
+        'Hi, The Doe Family. Where should we send your invitation?',
       ),
     ).toBeInTheDocument()
-    expect(screen.queryByLabelText('Street address')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Street address')).toHaveValue('')
+    expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
+    await waitFor(() => expect(title()).toHaveFocus())
+  })
+
+  it('asks which household when the name matches several', async () => {
+    const { session, fetchMock } = stubServer({
+      [LOOKUP]: (init) => {
+        const { household_id } = JSON.parse(String(init?.body))
+        if (!household_id) return Response.json({ choices: [DOE, ROE] })
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await giveName(user)
+
+    await user.click(
+      await screen.findByRole('radio', { name: ROE.display_name }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+    const lookups = fetchMock.mock.calls.filter(([url]) => url === LOOKUP)
+    expect(JSON.parse(String(lookups[1][1]?.body)).household_id).toBe(ROE.id)
+  })
+
+  it('shows what the server says when nobody matches', async () => {
+    stubServer({
+      [LOOKUP]: () =>
+        Response.json({ detail: 'Please contact us' }, { status: 404 }),
+    })
+    renderRoute('/address')
+
+    await giveName(userEvent.setup())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Please contact us',
+    )
+    expect(screen.getByLabelText('First name')).toHaveValue('Jane')
+  })
+
+  it('points to the personal link when the browser would not keep the sign-in', async () => {
+    stubServer({ [LOOKUP]: () => new Response(null, { status: 204 }) })
+    renderRoute('/address')
+
+    await giveName(userEvent.setup())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "We couldn't sign you in on this browser. Please open your personal link.",
+    )
+    expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
   })
 })

@@ -3,11 +3,12 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import { AddressFieldset } from '@/components/address/AddressFieldset'
 import { SectionHeading } from '@/components/layout/SectionHeading'
+import { NameLookupForm } from '@/components/registry/NameLookupForm'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
-import { ApiError, apiPut } from '@/lib/api'
-import { isOtherHousehold } from '@/lib/household'
+import { apiPut } from '@/lib/api'
+import { isOtherHousehold, isUnauthorized } from '@/lib/household'
 import {
   EMPTY,
   focusFirstInvalid,
@@ -21,16 +22,10 @@ import {
   validateAddress,
 } from '@/lib/addressRules'
 import { HOUSEHOLD_ME_KEY, useHousehold } from '@/lib/useHousehold'
+import { BLOCKED_MESSAGE, useNameLookup } from '@/lib/useNameLookup'
 
-function SignedOut() {
-  return (
-    <p className="max-w-prose">
-      Open the personal link we sent you to continue.
-    </p>
-  )
-}
-
-// Where a guest sends their mailing address (opened from their address link). A stored address
+// Where a guest sends their mailing address. Without a personal link, they give their name first
+// (the same lookup as the claim dialog, with the same access as the link). A stored address
 // is never shown back (D8): the form always starts empty, and a note says one is on file.
 export function AddressPage() {
   const queryClient = useQueryClient()
@@ -42,6 +37,8 @@ export function AddressPage() {
   // The household a send was refused for, because the cookie had moved on to another.
   const [refusedFor, setRefusedFor] = useState<number | null>(null)
   const thanks = useRef<HTMLHeadingElement>(null)
+  // The same heading in every step but the thanks, so it can take focus as they change.
+  const title = useRef<HTMLHeadingElement>(null)
   const refocusForm = useRef(false)
 
   const save = useMutation({
@@ -61,9 +58,18 @@ export function AddressPage() {
       if (Object.keys(fieldErrors).length > 0) {
         setErrors(fieldErrors)
         focusFirstInvalid(fieldErrors)
-      } else if (!(error instanceof ApiError && error.status === 401)) {
+      } else if (!isUnauthorized(error)) {
         setGeneral(true)
       }
+    },
+  })
+
+  const lookup = useNameLookup({
+    me,
+    refused: isUnauthorized(save.error),
+    onSignedIn: () => {
+      save.reset()
+      title.current?.focus()
     },
   })
 
@@ -126,13 +132,30 @@ export function AddressPage() {
     )
   }
 
-  if (me.isPending) return <p className="text-ink-muted">Loading…</p>
-  if (
-    (me.error instanceof ApiError && me.error.status === 401) ||
-    (save.error instanceof ApiError && save.error.status === 401)
-  ) {
-    return <SignedOut />
+  const heading = (
+    <SectionHeading level={1} ref={title} tabIndex={-1}>
+      Your address
+    </SectionHeading>
+  )
+
+  // Before `me.isPending`: asking /me again mustn't take away a name being typed.
+  if (lookup.blocked || lookup.asking) {
+    return (
+      <div className="flex max-w-[720px] flex-col gap-6">
+        {heading}
+        {lookup.blocked ? (
+          <ErrorNote role="alert">{BLOCKED_MESSAGE}</ErrorNote>
+        ) : (
+          <NameLookupForm
+            intro="Tell us your name, so we know whose address this is."
+            onRecognized={lookup.onRecognized}
+          />
+        )}
+      </div>
+    )
   }
+
+  if (me.isPending) return <p className="text-ink-muted">Loading…</p>
   if (me.isError) {
     return (
       <div className="flex flex-col items-start gap-6">
@@ -144,7 +167,7 @@ export function AddressPage() {
 
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
-      <SectionHeading level={1}>Your address</SectionHeading>
+      {heading}
       <p>Hi, {me.data.display_name}. Where should we send your invitation?</p>
       {me.data.has_address && (
         <Note>
