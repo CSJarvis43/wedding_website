@@ -133,4 +133,4 @@ When a token simply expires, do steps 2 and 3.
 
 The four `R2_*` values belong only in `.env` on your own computer. Never add them to Render: the live site doesn't use them, and leaving them out means the key can't leak from the server.
 
-The site can't show photos from the bucket yet. When it can, a setting called `VITE_PHOTO_BASE_URL` is planned to hold the photo address.
+The site finds photos through a separate setting, `VITE_PHOTO_BASE_URL`, which holds the photo address (`https://photos.<domain>`, with no `/` at the end) or `none` for no photos. It isn't secret. The production site's value is in `render.production.yaml`, and the dev site uses `none`. To see the photos on your own computer, set it in `.env`. The site shows the photos listed in `frontend/src/content/collagePhotos.json`, so a change to that list appears after the next deploy.
