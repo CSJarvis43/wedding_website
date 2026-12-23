@@ -185,8 +185,12 @@ describe('toConfirmRows', () => {
           phone: '+12025550100',
           use_new_email: false,
           use_new_phone: false,
+          seen_email: null,
+          seen_phone: null,
         },
       ],
+      seen_address: null,
+      seen_name: 'Jane & John Doe',
     })
   })
 
@@ -218,6 +222,8 @@ describe('toConfirmRows', () => {
         phone: null,
         use_new_email: false,
         use_new_phone: false,
+        seen_email: null,
+        seen_phone: null,
       },
     ])
   })
@@ -266,8 +272,46 @@ describe('toConfirmRows', () => {
         phone: null,
         use_new_email: true,
         use_new_phone: false,
+        seen_email: 'old@example.com',
+        seen_phone: '+12025550111',
       },
     ])
+  })
+
+  it('sends what the preview showed as on file, so a newer value is not replaced', () => {
+    const plan = rowPlan(2, {
+      address: {
+        proposed: { ...existingAddress, city: 'Berthoud' },
+        existing: existingAddress,
+        same: false,
+        errors: [],
+      },
+      people: [
+        person({
+          email: value({
+            proposed: 'new@example.com',
+            existing: 'old@example.com',
+          }),
+        }),
+      ],
+    })
+    const picked = review(plan).map((r) => ({
+      ...r,
+      choice: {
+        ...r.choice,
+        useNewAddress: true,
+        people: { 1: { useNewEmail: true, useNewPhone: false } },
+      },
+    }))
+
+    const [sent] = toConfirmRows(picked)
+
+    expect(sent.seen_address).toEqual(existingAddress)
+    expect(sent.seen_name).toBe(plan.household!.display_name)
+    expect(sent.people[0]).toMatchObject({
+      seen_email: 'old@example.com',
+      seen_phone: null,
+    })
   })
 
   it('leaves out a value that is already the same, and people who were not found', () => {
@@ -352,6 +396,8 @@ describe('toConfirmRows', () => {
       'names_together',
       'people',
       'row',
+      'seen_address',
+      'seen_name',
       'use_new_address',
       'use_postable_name',
     ])

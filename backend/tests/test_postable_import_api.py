@@ -433,11 +433,14 @@ def test_an_existing_address_is_kept_unless_the_new_one_is_picked(admin_client, 
     home = seed_household(engine)
     give_address(engine, home, line1="9 Example Rd")
 
-    kept = confirm(admin_client, confirm_row(home))
+    kept = confirm(admin_client, confirm_row(home, seen_address=seen(line1="9 Example Rd")))
     assert kept.json()["addresses_saved"] == 0
     assert load(engine, Household, home).address_line1 == "9 Example Rd"
 
-    replaced = confirm(admin_client, confirm_row(home, use_new_address=True))
+    replaced = confirm(
+        admin_client,
+        confirm_row(home, use_new_address=True, seen_address=seen(line1="9 Example Rd")),
+    )
     assert replaced.json()["addresses_saved"] == 1
     assert load(engine, Household, home).address_line1 == "123 Example St"
 
@@ -486,7 +489,13 @@ def test_existing_contacts_are_kept_unless_the_new_ones_are_picked_one_by_one(ad
         confirm_row(
             home,
             address=None,
-            people=[person(jane, "new@example.com", "+12025550102", use_new_email=True)],
+            people=[
+                {
+                    **person(jane, "new@example.com", "+12025550102", use_new_email=True),
+                    "seen_email": "old@example.com",
+                    "seen_phone": "+12025550101",
+                }
+            ],
         ),
     )
     guest = load(engine, Guest, jane)
@@ -497,7 +506,13 @@ def test_existing_contacts_are_kept_unless_the_new_ones_are_picked_one_by_one(ad
         confirm_row(
             home,
             address=None,
-            people=[person(jane, "other@example.com", "+12025550102", use_new_phone=True)],
+            people=[
+                {
+                    **person(jane, "other@example.com", "+12025550102", use_new_phone=True),
+                    "seen_email": "new@example.com",
+                    "seen_phone": "+12025550101",
+                }
+            ],
         ),
     )
     guest = load(engine, Guest, jane)
@@ -556,7 +571,11 @@ def test_the_display_name_changes_only_when_postables_is_picked(admin_client, en
     changed = confirm(
         admin_client,
         confirm_row(
-            home, address=None, names_together=" Jane and John Doe ", use_postable_name=True
+            home,
+            address=None,
+            names_together=" Jane and John Doe ",
+            use_postable_name=True,
+            seen_name="Jane & John Doe",
         ),
     )
     assert changed.json()["names_changed"] == 1
@@ -590,6 +609,7 @@ def test_every_change_is_audited_with_the_admin_and_old_and_new_values(admin_cli
             people=[person(jane, "jane@example.com", "+12025550100")],
             names_together="Jane and John Doe",
             use_postable_name=True,
+            seen_name="Jane & John Doe",
         ),
     )
 
@@ -616,7 +636,14 @@ def test_the_response_counts_are_right(admin_client, engine):
     response = confirm(
         admin_client,
         confirm_row(a, n=2, people=[person(jane, "jane@example.com")]),
-        confirm_row(b, n=3, address=None, names_together="Smith Home", use_postable_name=True),
+        confirm_row(
+            b,
+            n=3,
+            address=None,
+            names_together="Smith Home",
+            use_postable_name=True,
+            seen_name="Home B",
+        ),
     )
 
     assert response.json() == {
@@ -833,7 +860,13 @@ def test_confirm_refuses_a_name_another_household_already_has(admin_client, engi
 
     response = confirm(
         admin_client,
-        confirm_row(roes, address=None, use_postable_name=True, names_together="the does"),
+        confirm_row(
+            roes,
+            address=None,
+            use_postable_name=True,
+            names_together="the does",
+            seen_name="The Roes",
+        ),
     )
 
     assert response.status_code == 422
@@ -854,3 +887,94 @@ def test_confirm_refuses_two_rows_that_take_the_same_new_name(admin_client, engi
 
     assert response.status_code == 422
     assert load(engine, Household, does).display_name == "The Does"
+
+
+# A value changed after the preview (#114): the import is refused, never the newer value lost.
+
+CHANGED = "changed since the preview. Preview the file again."
+
+
+def seen(**overrides) -> dict:
+    """The address on file as the preview showed it."""
+    address = {k: v for k, v in {**ADDRESS, **overrides}.items() if k != "country"}
+    return {"line2": "", **address}
+
+
+def test_an_address_added_since_the_preview_is_not_replaced(admin_client, engine):
+    home = seed_household(engine)
+    give_address(engine, home, line1="9 Example Rd")
+
+    response = confirm(admin_client, confirm_row(home, seen_address=None))
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": f"Nothing was imported. Row 2: address {CHANGED}"}
+    assert load(engine, Household, home).address_line1 == "9 Example Rd"
+
+
+def test_an_address_changed_since_the_preview_is_not_replaced(admin_client, engine):
+    home = seed_household(engine)
+    give_address(engine, home, line1="10 Example Rd")
+
+    response = confirm(
+        admin_client,
+        confirm_row(home, use_new_address=True, seen_address=seen(line1="9 Example Rd")),
+    )
+
+    assert response.status_code == 422
+    assert "address changed" in response.json()["detail"]
+    assert load(engine, Household, home).address_line1 == "10 Example Rd"
+
+
+@pytest.mark.parametrize(
+    ("field", "stored", "sent"),
+    [
+        ("email", "newer@example.com", "postable@example.com"),
+        ("phone", "+12025550111", "+12025550122"),
+    ],
+)
+def test_a_contact_changed_since_the_preview_is_not_replaced(
+    admin_client, engine, field, stored, sent
+):
+    home = seed_household(engine)
+    jane = guest_ids(engine, home)["Jane"]
+    update(engine, Guest, jane, **{field: stored})
+    one = {**person(jane, **{field: sent}), f"use_new_{field}": True, f"seen_{field}": None}
+
+    response = confirm(admin_client, confirm_row(home, address=None, people=[one]))
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": f"Nothing was imported. Row 2: {field} {CHANGED}"}
+    assert getattr(load(engine, Guest, jane), field) == stored
+
+
+def test_a_name_changed_since_the_preview_is_not_replaced(admin_client, engine):
+    home = seed_household(engine, name="The Newer Does")
+
+    response = confirm(
+        admin_client,
+        confirm_row(
+            home,
+            address=None,
+            use_postable_name=True,
+            names_together="Jane & John Doe",
+            seen_name="The Does",
+        ),
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": f"Nothing was imported. Row 2: name {CHANGED}"}
+    assert load(engine, Household, home).display_name == "The Newer Does"
+
+
+def test_a_change_to_a_value_the_row_does_not_write_is_fine(admin_client, engine):
+    home = seed_household(engine, name="The Newer Does")
+    jane = guest_ids(engine, home)["Jane"]
+    update(engine, Guest, jane, phone="+12025550111")
+
+    response = confirm(
+        admin_client,
+        confirm_row(home, people=[person(jane, email="jane@example.com")], seen_name="The Does"),
+    )
+
+    assert response.status_code == 200
+    assert load(engine, Guest, jane).phone == "+12025550111"

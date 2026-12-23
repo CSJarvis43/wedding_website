@@ -704,6 +704,9 @@ class ConfirmPerson(BaseModel):
     phone: str | None = Field(default=None, max_length=_LOOSE)
     use_new_email: bool = False
     use_new_phone: bool = False
+    # What was on file when the admin reviewed the row.
+    seen_email: str | None = Field(default=None, max_length=_LOOSE)
+    seen_phone: str | None = Field(default=None, max_length=_LOOSE)
 
 
 class ConfirmRow(BaseModel):
@@ -717,6 +720,9 @@ class ConfirmRow(BaseModel):
     use_postable_name: bool = False
     names_together: str = Field(default="", max_length=_LOOSE)
     people: list[ConfirmPerson] = Field(default_factory=list, max_length=2)
+    # What was on file when the admin reviewed the row. None is "no address".
+    seen_address: AddressFields | None = None
+    seen_name: str = Field(default="", max_length=_LOOSE)
 
 
 class ApplyResult(BaseModel):
@@ -813,6 +819,33 @@ def _keep_or_replace(stored: str | None, new: str | None, use_new: bool) -> str 
     return stored
 
 
+def _stale(row: ConfirmRow, household: Household, checked: _Checked, guests: dict) -> list[str]:
+    """The fields this row would write whose stored value isn't the one the admin reviewed.
+
+    Someone, perhaps the guest, saved a newer value since the preview. A value the row
+    doesn't send, or one already stored, can't lose anything, so it isn't compared.
+    """
+    stale: list[str] = []
+    name = row.names_together.strip()
+    if row.use_postable_name and household.display_name not in (name, row.seen_name):
+        stale.append("name")
+    if (
+        checked.address is not None
+        and not _same_address(household, checked.address)
+        and _stored_address(household) != row.seen_address
+    ):
+        stale.append("address")
+    for person, contact in checked.contacts:
+        guest = guests[person.guest_id]
+        for field_name, new, stored, seen in (
+            ("email", contact.email, guest.email, person.seen_email),
+            ("phone", contact.phone, guest.phone, person.seen_phone),
+        ):
+            if new is not None and stored not in (new, seen):
+                stale.append(field_name)
+    return stale
+
+
 def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
     """Save the reviewed rows. Nothing is written until every row has passed its checks.
 
@@ -856,6 +889,15 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
                 problems.append(_problem(row.row, "guest wasn't found."))
             elif guest.household_id != row.household_id:
                 problems.append(_problem(row.row, "guest isn't in that household."))
+    if problems:
+        raise ImportRejected(_join_problems(problems))
+
+    for item in checked:
+        row = item.row
+        problems.extend(
+            _problem(row.row, f"{what} changed since the preview. Preview the file again.")
+            for what in _stale(row, households[row.household_id], item, guests)
+        )
     if problems:
         raise ImportRejected(_join_problems(problems))
 

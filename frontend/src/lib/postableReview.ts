@@ -102,7 +102,13 @@ export type ConfirmRow = {
     phone: string | null
     use_new_email: boolean
     use_new_phone: boolean
+    seen_email: string | null
+    seen_phone: string | null
   }[]
+  // What the preview showed as on file. The server refuses the import if a value it would
+  // replace has changed since.
+  seen_address: AddressFields | null
+  seen_name: string
 }
 
 export type ConfirmResult = {
@@ -257,6 +263,8 @@ export function toConfirmRow(row: ReviewRow): ConfirmRow {
       phone,
       use_new_email: Boolean(picked?.useNewEmail),
       use_new_phone: Boolean(picked?.useNewPhone),
+      seen_email: person.email.existing,
+      seen_phone: person.phone.existing,
     })
   }
 
@@ -271,6 +279,8 @@ export function toConfirmRow(row: ReviewRow): ConfirmRow {
     use_postable_name: useName,
     names_together: useName ? plan.names_together : '',
     people,
+    seen_address: address.existing,
+    seen_name: household.display_name,
   }
 }
 
