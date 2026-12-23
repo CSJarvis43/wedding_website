@@ -13,12 +13,13 @@ from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, Response, status
 from pydantic import Field, StrictInt
-from sqlmodel import Session, col, select
+from sqlmodel import Session, select
 
 from wedding.audit import set_audit_actor
 from wedding.db import get_session
 from wedding.models import Household
 from wedding.models.household import LINK_TOKEN_PATTERN
+from wedding.visibility import household_visible
 
 GUEST_COOKIE = "guest_link"
 # The longest a browser (Chrome) will keep a cookie. Opening the link again renews it.
@@ -32,19 +33,19 @@ _TOKEN_FORMAT = re.compile(LINK_TOKEN_PATTERN)
 
 
 def not_recognized() -> HTTPException:
-    """The 401 for a request whose link cookie matches no active household."""
+    """The 401 for a request whose link cookie matches no visible household."""
     return HTTPException(status.HTTP_401_UNAUTHORIZED, "Open your personal link to continue")
 
 
 def household_for_token(session: Session, token: str) -> Household | None:
-    """The active household that owns this link token, or None.
+    """The visible household that owns this link token, or None.
 
     A token that isn't shaped like ours is rejected without a query.
     """
     if len(token) > MAX_TOKEN_LENGTH or not _TOKEN_FORMAT.fullmatch(token):
         return None
     return session.exec(
-        select(Household).where(Household.link_token == token, col(Household.deleted_at).is_(None))
+        select(Household).where(Household.link_token == token, household_visible())
     ).first()
 
 
@@ -70,7 +71,7 @@ def require_household(
 ) -> Household:
     """FastAPI dependency: the household this request's link cookie belongs to, or 401.
 
-    A cookie that is missing, malformed, or matches no active household (including after the
+    A cookie that is missing, malformed, or matches no visible household (including after the
     link was reset or the household removed) is a 401. It also marks the request's database
     session with the household as the audit actor, so its changes are logged as `household:<id>`.
     """
