@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
+import { ChevronDown, ChevronUp, Lock } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import {
   Claimers,
+  ItemPicture,
   MarkLines,
   MarkStep,
 } from '@/components/registry/AdminItemRow'
@@ -36,19 +37,6 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 import { useFocusRequest } from './useFocusRequest'
-import { useLogout } from './useLogout'
-
-function ErrorMessage({ children }: { children: string }) {
-  return (
-    <p
-      role="alert"
-      className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
 
 const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404
@@ -75,6 +63,10 @@ const ADD_FORM = 'add'
 const editForm = (id: number) => `edit-form-${id}`
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
+
+// Plain ink arrows, with no border.
+const ARROW =
+  'border-transparent text-ink hover:border-transparent hover:bg-lilac-wash hover:text-ink disabled:opacity-30 data-disabled:opacity-30'
 
 function ItemRow({
   item,
@@ -122,19 +114,29 @@ function ItemRow({
   saving: boolean
 }) {
   const questionId = `remove-question-${item.id}`
+  const marked = item.admin_marks.reduce((sum, mark) => sum + mark.quantity, 0)
 
   return (
     <li className={ROW}>
-      <h3 className="text-2xl break-words">{item.name}</h3>
-      {item.note && <p className="break-words text-ink-muted">{item.note}</p>}
-      <p className="flex flex-wrap gap-x-4 text-ink">
-        {item.price_cents !== null && (
-          <span>{formatPrice(item.price_cents)}</span>
-        )}
-        <span>
-          {item.claimed} of {item.desired} claimed
-        </span>
-      </p>
+      <div className="flex items-start gap-3">
+        <ItemPicture key={item.image_url} url={item.image_url} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-xl wrap-anywhere">{item.name}</h3>
+          {item.note && (
+            <p className="wrap-anywhere text-ink-muted">{item.note}</p>
+          )}
+          <p className="flex flex-wrap gap-x-4 text-ink">
+            {item.price_cents !== null && (
+              <span className="font-medium">
+                {formatPrice(item.price_cents)}
+              </span>
+            )}
+            <span>
+              {item.claimed} of {item.desired} claimed
+            </span>
+          </p>
+        </div>
+      </div>
       {item.admin_marks.length > 0 && (
         <MarkLines item={item} disabled={marksBusy} onRemove={onUnmark} />
       )}
@@ -152,6 +154,9 @@ function ItemRow({
         <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">
           <p id={questionId} className="min-w-0 wrap-anywhere text-ink">
             Remove {item.name}?
+            {/* Says that claims would be lost from view, never whose. */}
+            {item.claimed > marked &&
+              " Its claims are kept, but you won't see who they're from here."}
           </p>
           <Button
             size="sm"
@@ -162,9 +167,7 @@ function ItemRow({
           >
             Confirm
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
+          <TextButton
             // The Remove button is gone, so put the focus on the safe choice.
             autoFocus
             aria-describedby={questionId}
@@ -173,13 +176,17 @@ function ItemRow({
             onClick={onCancelRemove}
           >
             Cancel
-          </Button>
+          </TextButton>
         </div>
       ) : (
-        <div key="actions" className="mt-2 flex flex-wrap gap-3">
+        <div
+          key="actions"
+          className="mt-2 flex flex-wrap items-center gap-x-1 min-[480px]:gap-x-4"
+        >
           <Button
             variant="secondary"
             size="icon"
+            className={ARROW}
             aria-label={`Move ${item.name} up`}
             data-focus={`up-${item.id}`}
             disabled={first || moving}
@@ -190,6 +197,7 @@ function ItemRow({
           <Button
             variant="secondary"
             size="icon"
+            className={ARROW}
             aria-label={`Move ${item.name} down`}
             data-focus={`down-${item.id}`}
             disabled={last || moving}
@@ -207,29 +215,28 @@ function ItemRow({
               Mark covered
             </TextButton>
           )}
-          <Button
-            variant="secondary"
-            size="sm"
+          <TextButton
             aria-label={`Edit ${item.name}`}
             data-focus={`edit-${item.id}`}
+            className="min-w-11 justify-center"
             disabled={saving}
             onClick={onEdit}
           >
             Edit
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
+          </TextButton>
+          <TextButton
             aria-label={`Remove ${item.name}`}
             data-focus={`remove-${item.id}`}
             onClick={onAskRemove}
           >
             Remove
-          </Button>
+          </TextButton>
         </div>
       )}
       {removeFailed && (
-        <ErrorMessage>Couldn&apos;t remove the item. Try again.</ErrorMessage>
+        <ErrorNote role="alert" className="mt-2">
+          Couldn&apos;t remove the item. Try again.
+        </ErrorNote>
       )}
       {markError && (
         <ErrorNote role="alert" className="mt-2">
@@ -513,7 +520,6 @@ export function RegistryAdminPage() {
 
   const marksBusy = mark.isPending || unmark.isPending
 
-  const logout = useLogout()
   const items = registry.data?.items
 
   function move(index: number, step: -1 | 1) {
@@ -532,20 +538,7 @@ export function RegistryAdminPage() {
   )
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          className="min-h-11"
-          disabled={logout.isPending}
-          onClick={() => logout.mutate()}
-        >
-          Log out
-        </Button>
-      }
-    >
+    <AdminLayout nav>
       <SectionHeading
         level={1}
         className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
@@ -553,19 +546,17 @@ export function RegistryAdminPage() {
         Registry
       </SectionHeading>
 
-      {logout.isError && (
-        <ErrorMessage>Couldn&apos;t log out. Try again.</ErrorMessage>
-      )}
-
       {vanished && (
-        <ErrorMessage>That item is no longer on the registry.</ErrorMessage>
+        <ErrorNote role="alert" className="mt-6">
+          That item is no longer on the registry.
+        </ErrorNote>
       )}
 
       {reorder.isError && (
-        <ErrorMessage>
+        <ErrorNote role="alert" className="mt-6">
           {(reorder.error instanceof ApiError && reorder.error.detail) ||
             "Couldn't save the new order. Try again."}
-        </ErrorMessage>
+        </ErrorNote>
       )}
 
       {registry.data && !registry.data.revealed && (
@@ -586,9 +577,9 @@ export function RegistryAdminPage() {
         )}
         {registry.isPending && <p className="text-ink-muted">Loading…</p>}
         {registry.isError && (
-          <ErrorMessage>
+          <ErrorNote role="alert" className="mt-6">
             Couldn&apos;t load the registry. Try again.
-          </ErrorMessage>
+          </ErrorNote>
         )}
         {items?.length === 0 && <p className="text-ink-muted">No items yet.</p>}
         {items && items.length > 0 && (
@@ -598,7 +589,7 @@ export function RegistryAdminPage() {
                 <li key={item.id} className={ROW}>
                   <h3
                     id={`edit-item-${item.id}`}
-                    className="text-2xl wrap-anywhere"
+                    className="text-xl wrap-anywhere"
                   >
                     Edit {item.name}
                   </h3>

@@ -297,6 +297,109 @@ describe('who claimed what', () => {
   })
 })
 
+describe('a gift’s picture', () => {
+  afterEach(() => focusManager.setFocused(undefined))
+
+  const PICTURE = 'https://pictures.example.com/oven.jpg'
+
+  async function show(image_url: string | null) {
+    const server = { image_url }
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([item(3, 'Dutch oven', { image_url: server.image_url })]),
+    })
+    renderRoute('/admin/registry')
+    const [row] = await rows()
+    return { row, server }
+  }
+
+  const placeholder = (row: HTMLElement) =>
+    within(row).queryByRole('img', { name: 'No picture' })
+
+  it('is shown beside the name, and only for the eye', async () => {
+    const { row } = await show(PICTURE)
+
+    const picture = row.querySelector('img')
+    expect(picture).toHaveAttribute('src', PICTURE)
+    expect(picture).toHaveAttribute('alt', '')
+    expect(picture).toHaveAttribute('loading', 'lazy')
+    expect(placeholder(row)).toBeNull()
+  })
+
+  it.each([
+    ['there is none', null],
+    ['it does not load', PICTURE],
+  ])('gives way to "No picture" when %s', async (_, url) => {
+    const { row } = await show(url)
+
+    const picture = row.querySelector('img')
+    if (picture) fireEvent.error(picture)
+
+    expect(placeholder(row)).toHaveTextContent('No picture')
+    expect(row.querySelector('img')).toBeNull()
+  })
+
+  it('is tried again when the link changes', async () => {
+    const { row, server } = await show(PICTURE)
+    fireEvent.error(row.querySelector('img')!)
+
+    server.image_url = 'https://pictures.example.com/other.jpg'
+    refetch()
+
+    await waitFor(() =>
+      expect(row.querySelector('img')).toHaveAttribute('src', server.image_url),
+    )
+    expect(placeholder(row)).toBeNull()
+  })
+})
+
+describe('the remove question for a claimed gift', () => {
+  const mark = (id: number, quantity: number) => ({
+    id,
+    quantity,
+    created_at: '2027-03-01T18:00:00Z',
+  })
+  const WARNING =
+    "Remove Dutch oven? Its claims are kept, but you won't see who they're from here."
+
+  async function ask(changes: Partial<AdminItem>) {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([item(3, 'Dutch oven', changes)]),
+    })
+    renderRoute('/admin/registry')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+  }
+
+  it.each([
+    ['only households claimed it', { claimed: 2 }],
+    [
+      'households claimed more than was marked',
+      { claimed: 3, admin_marks: [mark(1, 2)] },
+    ],
+  ])('warns that the names go when %s', async (_, changes) => {
+    await ask(changes)
+
+    for (const name of ['Confirm', 'Cancel']) {
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(
+        WARNING,
+      )
+    }
+  })
+
+  it('says nothing more when every claim is a mark of ours', async () => {
+    await ask({ claimed: 3, admin_marks: [mark(1, 2), mark(2, 1)] })
+
+    expect(
+      screen.getByRole('button', { name: 'Cancel' }),
+    ).toHaveAccessibleDescription('Remove Dutch oven?')
+  })
+})
+
 describe('adding a registry item', () => {
   it('asks for a name and sends nothing when submitted empty', async () => {
     const fetchMock = stubFetch({
@@ -350,7 +453,11 @@ describe('adding a registry item', () => {
     })
     renderRoute('/admin/registry')
 
-    await addItem({ ...VALID, 'How many': '4', 'Price in dollars': '350' })
+    await addItem({
+      ...VALID,
+      'How many': '4',
+      'Price in dollars (optional)': '350',
+    })
 
     const [row] = await rows()
     expect(within(row).getByText('Dutch oven')).toBeInTheDocument()
@@ -443,6 +550,46 @@ describe('adding a registry item', () => {
   })
 })
 
+describe('the item form’s help', () => {
+  const HELP =
+    "Paste a picture's web address. Without one, guests see a placeholder."
+  const INVALID = 'Use a link starting with http:// or https://.'
+
+  async function show() {
+    stubFetch({ '/api/admin/me': me, '/api/admin/registry/items': list })
+    renderRoute('/admin/registry')
+    return (await addForm()).getByLabelText('Picture link (optional)')
+  }
+
+  it('says which fields can be left out', async () => {
+    await show()
+    const form = await addForm()
+
+    expect(form.getByLabelText('Note (optional)')).toBeInTheDocument()
+    expect(
+      form.getByLabelText('Price in dollars (optional)'),
+    ).toBeInTheDocument()
+    for (const name of ['Name', 'Store link', 'How many']) {
+      expect(form.getByLabelText(name)).toBeInTheDocument()
+    }
+  })
+
+  it('describes the picture link', async () => {
+    const link = await show()
+
+    expect(link).toHaveAccessibleDescription(HELP)
+  })
+
+  it('keeps the help ahead of an error', async () => {
+    const link = await show()
+
+    await addItem({ ...VALID, 'Picture link (optional)': 'ftp://x' })
+
+    expect(link).toHaveAccessibleDescription(`${HELP} ${INVALID}`)
+    expect(link).toBeInvalid()
+  })
+})
+
 const OVEN = item(3, 'Dutch oven', { note: 'Any color', price_cents: 35000 })
 
 async function startEditing() {
@@ -479,10 +626,12 @@ describe('editing a registry item', () => {
 
     expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
     expect(form.getByLabelText('Name')).toHaveFocus()
-    expect(form.getByLabelText('Note')).toHaveValue('Any color')
-    expect(form.getByLabelText('Price in dollars')).toHaveValue('350.00')
+    expect(form.getByLabelText('Note (optional)')).toHaveValue('Any color')
+    expect(form.getByLabelText('Price in dollars (optional)')).toHaveValue(
+      '350.00',
+    )
     expect(form.getByLabelText('Store link')).toHaveValue(OVEN.store_url)
-    expect(form.getByLabelText('Picture link')).toHaveValue('')
+    expect(form.getByLabelText('Picture link (optional)')).toHaveValue('')
     expect(form.getByLabelText('How many')).toHaveValue('4')
     expect(screen.queryByText('0 of 4 claimed')).toBeNull()
   })
@@ -512,8 +661,8 @@ describe('editing a registry item', () => {
     renderRoute('/admin/registry')
 
     const { user, form, save } = await startEditing()
-    await user.clear(form.getByLabelText('Price in dollars'))
-    await user.clear(form.getByLabelText('Note'))
+    await user.clear(form.getByLabelText('Price in dollars (optional)'))
+    await user.clear(form.getByLabelText('Note (optional)'))
     await save()
 
     await waitFor(() =>
@@ -1171,12 +1320,12 @@ describe('focus after adding an item', () => {
 
     await addItem(VALID)
     const { user, form } = await startEditing()
-    await user.click(form.getByLabelText('Note'))
+    await user.click(form.getByLabelText('Note (optional)'))
     release()
 
     await added()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(form.getByLabelText('Note')).toHaveFocus()
+    expect(form.getByLabelText('Note (optional)')).toHaveFocus()
   })
 })
 
@@ -1184,10 +1333,10 @@ describe('the form while it is saving', () => {
   const never = () => new Promise<Response>(() => {})
   const LABELS = [
     'Name',
-    'Note',
+    'Note (optional)',
     'Store link',
-    'Picture link',
-    'Price in dollars',
+    'Picture link (optional)',
+    'Price in dollars (optional)',
     'How many',
   ]
 

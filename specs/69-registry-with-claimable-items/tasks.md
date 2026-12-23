@@ -43,7 +43,7 @@ description: "Tasks for #69, Registry with claimable items"
 
 ## Phase 3: User Story 1, the couple builds the registry (P1) 🎯 MVP
 
-**Independent test**: Admin API and page tests. Quickstart scenario 1.
+**Independent test**: Admin API and page tests. Quickstart section 1.2.
 
 - [ ] T011 [US1] Write failing tests in `backend/tests/test_registry_admin_api.py` for `GET/POST /api/admin/registry/items`, `PATCH/DELETE /api/admin/registry/items/{id}` and `PUT /api/admin/registry/order` per contracts/api.md:
   - 401 without an admin. 422 for non-http(s) URLs, `desired < 1` and over-long fields.
@@ -59,7 +59,7 @@ description: "Tasks for #69, Registry with claimable items"
 
 ## Phase 4: User Story 2, anyone browses (P1)
 
-**Independent test**: Public list and `RegistryPage` tests. Quickstart scenarios 2–3.
+**Independent test**: Public list and `RegistryPage` tests. Quickstart section 4.1.
 
 - [ ] T018 [US2] Write failing tests in `backend/tests/test_registry_api.py` for `GET /api/registry/items`:
   - No cookie needed. Order is `(position, id)`. Removed items are excluded.
@@ -143,15 +143,15 @@ Task IDs T046–T052 were added after the first draft, so they're out of numeric
 
 ## Phase 9: Polish and docs
 
-- [ ] T042 [P] Add **D23: Registry** to `docs/decisions.md`:
+- [ ] T042 [P] Add **D24: Registry** to `docs/decisions.md`:
   - The registry: on-site, claims as rows with a computed count, the per-item row lock, `REGISTRY_REVEAL_AT` enforced through one serializer, `image_url` until #73, and offset paging.
   - The safeguards against accidental spoilers (research R14): claims are hidden when an admin session is present, the "Signed in as" header with sign-out, and the note by Copy link. Plus the #37 caveat.
   - Name lookup: link-level access including the address, and the rate limit (10 attempts per 15 minutes per IP, successes count).
   - Lookup signs in with the D22 `guest_link` cookie, as D22's note planned, because lookup grants the same access as the link. The RSVP shared word was considered and dropped (a hurdle for older guests), so no signed cookie is needed.
   - Remove "Registry" from "Still open".
-- [ ] T043 [P] Update `docs/data-model.md`: the two tables, a registry_claim row in "Personal data", a note in "How guests get in" that lookup sets the same cookie (pointing to D23), "Registry" removed from "Deferred", and the lookup rate-limit numbers.
+- [ ] T043 [P] Update `docs/data-model.md`: the two tables, a registry_claim row in "Personal data", a note in "How guests get in" that lookup sets the same cookie (pointing to D24), "Registry" removed from "Deferred", and the lookup rate-limit numbers.
 - [ ] T044 Run `frontend-designer` to audit `RegistryPage`, `RegistryItemCard`, `ClaimDialog`, `NameLookupForm`, `dialog` and `RegistryAdminPage` against `docs/design/STYLE_GUIDE.md`. Add any new contrast pairings to the guide.
-- [ ] T045 Walk through `quickstart.md` scenarios 1–13 locally and fix what fails.
+- [ ] T045 Write `quickstart.md` as a registry test plan (#77–#83) that someone with no context can run. A full-site test run executes it later, not this task.
 
 ---
 
@@ -159,7 +159,7 @@ Task IDs T046–T052 were added after the first draft, so they're out of numeric
 
 - A (T001–T010) → B, C, E1, F. D depends on nothing in A (it needs #74's 422 handler on `main`).
 - E2 needs C, D and E1. F needs A and B (its tests make claims with `registry.claim`).
-- Each PR writes its own part of D23 and the data model. F finalizes them.
+- Each PR writes its own part of D24 and the data model. F finalizes them.
 
 ## Parallel examples
 
@@ -182,4 +182,4 @@ MVP = A + B + C: the couple publishes a browsable registry. D, E1 and E2 add cla
 | E2 | Claim, lookup and undo on the registry page | T031–T037, T052 | C, D, E1 |
 | F | Reveal-gated admin view and marks | T038–T041 | A, B |
 | G | "Signed in as" header and sign out | T046–T049 | — (can ship any time) |
-| — | Docs and polish | T042–T045, as each PR lands. F finalizes D23 | — |
+| — | Docs and polish | T042–T045, as each PR lands. F finalizes D24 | — |

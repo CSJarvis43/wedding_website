@@ -17,7 +17,6 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 import { AdminLayout } from './AdminLayout'
 import { HouseholdForm } from './HouseholdForm'
 import { plural } from './importHelpers'
-import { useLogout } from './useLogout'
 
 type HouseholdSummary = {
   id: number
@@ -197,25 +196,11 @@ export function HouseholdsPage() {
     queryFn: () => apiGet<HouseholdSummary[]>('/api/admin/households'),
   })
   useLoginRedirect(households.error)
-  const logout = useLogout()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          className="min-h-11"
-          disabled={logout.isPending}
-          onClick={() => logout.mutate()}
-        >
-          Log out
-        </Button>
-      }
-    >
+    <AdminLayout nav>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SectionHeading
           level={1}
@@ -256,12 +241,6 @@ export function HouseholdsPage() {
           }
           onClose={() => setAdding(false)}
         />
-      )}
-
-      {logout.isError && (
-        <ErrorNote role="alert" className="mt-6">
-          Couldn&apos;t log out. Try again.
-        </ErrorNote>
       )}
 
       <div className="mt-8">
