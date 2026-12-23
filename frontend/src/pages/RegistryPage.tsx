@@ -220,6 +220,9 @@ export function RegistryPage() {
         <Button onClick={() => void refetch()}>Try again</Button>
       </div>
     )
+  } else if (items.length === 0 && removed.length > 0) {
+    // Their claims are listed below, so "isn't up yet" would be wrong.
+    body = null
   } else if (items.length === 0) {
     body = <p>The registry isn&apos;t up yet. Check back soon.</p>
   } else {

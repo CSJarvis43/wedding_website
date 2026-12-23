@@ -143,3 +143,29 @@ describe('SiteHeader signed-in row', () => {
     expect(pending).toBeDisabled()
   })
 })
+
+describe('SiteHeader sign-out with no connection', () => {
+  it('keeps the name and says it did not sign out', async () => {
+    let offline = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (offline || url === SIGNOUT) {
+          offline = true
+          throw new TypeError('Failed to fetch')
+        }
+        return doe()
+      }),
+    )
+    const user = userEvent.setup()
+    renderHeader()
+    await screen.findByText(/Signed in as/)
+
+    await user.click(screen.getByRole('button', { name: SIGNED_OUT_LABEL }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't sign out. Check your connection and try again.",
+    )
+    expect(screen.getByText('The Doe Family')).toBeInTheDocument()
+  })
+})

@@ -2840,4 +2840,29 @@ describe('removed gifts', () => {
     expect(removed.getByText('The Doe Family')).toBeInTheDocument()
     expect(removed.queryByRole('button')).toBeNull()
   })
+
+  it('accounts for what an admin marked covered', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        Response.json({
+          revealed: false,
+          reveal_at: '2099-01-01T00:00:00Z',
+          items: [],
+          removed: [
+            {
+              ...gone,
+              claimed: 3,
+              claimers: undefined,
+              admin_marks: [
+                { id: 1, quantity: 2, created_at: '2027-01-01T00:00:00Z' },
+              ],
+            },
+          ],
+        }),
+    })
+    renderRoute('/admin/registry')
+
+    expect(await screen.findByText('2 marked by you')).toBeInTheDocument()
+  })
 })

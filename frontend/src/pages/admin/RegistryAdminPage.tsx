@@ -278,6 +278,12 @@ function RemovedGifts({ items }: { items: AdminItem[] }) {
             <p className="text-ink">
               {item.claimed} of {item.desired} claimed
             </p>
+            {item.admin_marks.length > 0 && (
+              <p className="text-ink-muted">
+                {item.admin_marks.reduce((sum, m) => sum + m.quantity, 0)}{' '}
+                marked by you
+              </p>
+            )}
             {item.claimers && item.claimers.length > 0 && (
               <Claimers itemId={item.id} claimers={item.claimers} />
             )}

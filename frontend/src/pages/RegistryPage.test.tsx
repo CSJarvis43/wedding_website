@@ -533,3 +533,19 @@ describe('RegistryPage: a claim on a removed gift', () => {
     expect(callsTo(fetchMock, `${CLAIMS}/7`)).toBe(1)
   })
 })
+
+describe('RegistryPage: every gift removed', () => {
+  it('does not call the registry unready above a claimed gift', async () => {
+    const removed = { ...claim(7, 99, 1), removed_item_name: 'Old kettle' }
+    stubFetch({
+      [ME]: signedIn,
+      [PAGE_0]: ok(makePage(1, 0, null)),
+      [CLAIMS]: claimsOf([removed]),
+    })
+    renderPage()
+
+    await screen.findByRole('list', { name: 'Claimed, but no longer listed' })
+
+    expect(screen.queryByText(/isn't up yet/)).toBeNull()
+  })
+})
