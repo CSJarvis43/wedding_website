@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { cn } from 'cn'
 
 import { buildCollage, type CollagePhoto, type CollageTile } from './collage'
@@ -63,6 +65,8 @@ export function PhotoCollage({
 }
 
 function Tile({ tile }: { tile: CollageTile }) {
+  const [failed, setFailed] = useState(false)
+
   if (!tile.photo) {
     return (
       <div
@@ -74,6 +78,16 @@ function Tile({ tile }: { tile: CollageTile }) {
       </div>
     )
   }
+  if (failed) {
+    // Without this, browsers draw their broken-image icon in the tile.
+    return (
+      <div
+        data-slot="collage-failed"
+        style={{ height: tile.height }}
+        className="shrink-0 bg-sage-wash"
+      />
+    )
+  }
   return (
     <img
       src={tile.photo.src}
@@ -81,7 +95,8 @@ function Tile({ tile }: { tile: CollageTile }) {
       loading="lazy"
       decoding="async"
       style={{ height: tile.height }}
-      // The wash shows while a photo loads, and stays if it fails.
+      onError={() => setFailed(true)}
+      // The wash shows while a photo loads.
       className="w-full shrink-0 bg-sage-wash object-cover"
     />
   )

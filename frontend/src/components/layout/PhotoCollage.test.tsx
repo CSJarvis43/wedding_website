@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { PhotoCollage } from './PhotoCollage'
@@ -84,5 +84,23 @@ describe('PhotoCollage', () => {
     expect(
       container.querySelectorAll('[data-slot="collage-placeholder"]').length,
     ).toBeGreaterThan(0)
+  })
+
+  it('leaves a plain tile of the same size when a photo fails to load', () => {
+    const { container } = render(
+      <PhotoCollage photos={photos} direction="up" />,
+    )
+    const before = container.querySelectorAll('img').length
+    const img = container.querySelector('img')!
+    const height = img.style.height
+
+    fireEvent.error(img)
+
+    expect(container.querySelectorAll('img')).toHaveLength(before - 1)
+    const tile = container.querySelector<HTMLElement>(
+      '[data-slot="collage-failed"]',
+    )!
+    expect(tile.style.height).toBe(height)
+    expect(tile).toBeEmptyDOMElement()
   })
 })
