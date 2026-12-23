@@ -67,10 +67,19 @@ def _csv_lines(data: bytes) -> Iterator[list[str]]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise SpreadsheetError("The CSV file must be saved as UTF-8.") from None
+    # Strict, or an unclosed quote silently swallows every later row into one value.
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    start = 1  # the line the row being read begins on
     try:
-        yield from csv.reader(io.StringIO(text, newline=""))
-    except csv.Error as error:
-        raise SpreadsheetError(f"The CSV file couldn't be read: {error}.") from None
+        for values in reader:
+            yield values
+            start = reader.line_num + 1
+    except csv.Error:
+        # csv's own message ("unexpected end of data") means nothing to an admin.
+        raise SpreadsheetError(
+            "The CSV file couldn't be read. "
+            f"Check the quote marks in the row starting on line {start}."
+        ) from None
 
 
 def _xlsx_lines(data: bytes) -> Iterator[list[str]]:
