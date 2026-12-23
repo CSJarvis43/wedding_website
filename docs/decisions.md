@@ -589,6 +589,26 @@ This is a request that well-behaved search engines follow, not access control. A
 
 ---
 
+## D31: Maybe guests are imported but hidden until invited (2026-12-23)
+
+**Context:** The couple is undecided about some people. An import had no way to say so, and everyone imported was an invitee (#130).
+
+**Decision:**
+- `guest.maybe` marks one guest as not invited yet. Existing guests are invited.
+- A maybe guest is invisible to guests. A household with a maybe and no invited guest behaves as if it isn't there: its link, cookie and name lookup answer exactly like unknown ones. The token doesn't change, so inviting someone brings the same link back.
+- Guest-facing queries take these conditions from `wedding/visibility.py`. The RSVP, gallery and upload routes must use it when they're built.
+- A guest who has an RSVP answer, or whom the household added as a plus-one, can't be marked maybe.
+- The guest import takes an optional `Maybe` column: `yes` or `maybe` marks a maybe, `no` or blank means invited. It never changes an existing guest's flag (D18). Admins change it on the guest form.
+- The Postable import still matches maybes. It's admin only.
+
+**Why:** The whole list can be imported once. One shared rule makes a missed condition less likely.
+
+**Rejected:** A flag on the household (an invited person can have an undecided partner). Leaving undecided people out of the import (they'd be added one at a time). Hiding answers already given when someone is un-invited (every RSVP count would have to skip them).
+
+**Limits:** Guests see a household's display name, which the flag doesn't filter, so a name that mentions a maybe person shows them.
+
+---
+
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
