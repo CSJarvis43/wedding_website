@@ -1,0 +1,120 @@
+import { useState } from 'react'
+
+import { FormDialog, TextField } from './FormDialog'
+import { rejectedFields, useHouseholdWrite, writeError } from './householdApi'
+
+const FIELDS = [
+  'first_name',
+  'last_name',
+  'nickname',
+  'email',
+  'phone',
+] as const
+type Field = (typeof FIELDS)[number]
+
+const LABELS: Record<Field, string> = {
+  first_name: 'First name',
+  last_name: 'Last name',
+  nickname: 'Nickname (optional)',
+  email: 'Email (optional)',
+  phone: 'Phone (optional)',
+}
+
+// What to say when the server rejects a field.
+const SERVER_MESSAGE: Record<Field, string> = {
+  first_name: 'Check the first name.',
+  last_name: 'Check the last name.',
+  nickname: 'Check the nickname.',
+  email: 'Check the email address.',
+  phone: 'Check the phone number.',
+}
+
+const REQUIRED: Partial<Record<Field, string>> = {
+  first_name: 'Enter a first name.',
+  last_name: 'Enter a last name.',
+}
+
+const inputId = (field: Field) => `guest-${field}`
+
+export type GuestInput = {
+  first_name: string
+  last_name: string
+  nickname: string | null
+  email: string | null
+  phone: string | null
+}
+
+export function GuestForm({
+  title,
+  initial,
+  save,
+  onDone,
+  onClose,
+}: {
+  title: string
+  initial?: GuestInput
+  save: (input: GuestInput) => Promise<unknown>
+  onDone: () => void
+  onClose: () => void
+}) {
+  const [values, setValues] = useState<Record<Field, string>>({
+    first_name: initial?.first_name ?? '',
+    last_name: initial?.last_name ?? '',
+    nickname: initial?.nickname ?? '',
+    email: initial?.email ?? '',
+    phone: initial?.phone ?? '',
+  })
+  const [missing, setMissing] = useState<Field[]>([])
+  const write = useHouseholdWrite(save, onDone)
+  const rejected = rejectedFields(write.error)
+
+  const submit = () => {
+    const blank = FIELDS.filter(
+      (field) => REQUIRED[field] && !values[field].trim(),
+    )
+    setMissing(blank)
+    if (blank.length > 0) {
+      document.getElementById(inputId(blank[0]))?.focus()
+      return
+    }
+    write.mutate({
+      first_name: values.first_name,
+      last_name: values.last_name,
+      // Every field is sent: a blank one clears what's stored.
+      nickname: values.nickname.trim() || null,
+      email: values.email.trim() || null,
+      phone: values.phone.trim() || null,
+    })
+  }
+
+  return (
+    <FormDialog
+      title={title}
+      submitLabel="Save"
+      pending={write.isPending}
+      error={writeError(write.error)}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      {FIELDS.map((field) => (
+        <TextField
+          key={field}
+          id={inputId(field)}
+          label={LABELS[field]}
+          type={
+            field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'
+          }
+          value={values[field]}
+          onChange={(value) => setValues((v) => ({ ...v, [field]: value }))}
+          error={
+            missing.includes(field)
+              ? REQUIRED[field]
+              : rejected.includes(field)
+                ? SERVER_MESSAGE[field]
+                : undefined
+          }
+        />
+      ))}
+    </FormDialog>
+  )
+}

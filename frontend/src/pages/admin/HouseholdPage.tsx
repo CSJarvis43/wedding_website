@@ -1,26 +1,30 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { TextLink } from '@/components/ui/text-link'
-import { ApiError, apiGet } from '@/lib/api'
+import { TextButton, TextLink } from '@/components/ui/text-link'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api'
 import { formatPhone } from '@/lib/phone'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { type Address, AddressSection } from './AddressSection'
 import { AdminLayout } from './AdminLayout'
 import { BackLink } from './BackLink'
+import { GuestForm } from './GuestForm'
+import { HouseholdForm } from './HouseholdForm'
+import { RemoveDialog } from './RemoveDialog'
 
 type HouseholdDetail = {
   id: number
   display_name: string
   plus_one_allowance: number
   guests: {
+    id: number
     first_name: string
     last_name: string
     nickname: string | null
@@ -32,6 +36,13 @@ type HouseholdDetail = {
   address_submitted_at: string | null
   links: Record<string, string>
 }
+
+type Dialog =
+  | { kind: 'household' }
+  | { kind: 'add-guest' }
+  | { kind: 'guest'; guest: HouseholdDetail['guests'][number] }
+  | { kind: 'remove-household' }
+  | { kind: 'remove-guest'; guest: HouseholdDetail['guests'][number] }
 
 const COPY_FAILED = "Couldn't copy. Select the link and copy it."
 
@@ -109,6 +120,13 @@ export function HouseholdPage() {
     !validId ||
     (household.error instanceof ApiError && household.error.status === 404)
   const data = household.data
+  // Which dialog is open.
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const close = () => setDialog(null)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  // Where focus goes when a removed guest's buttons are gone.
+  const guestsHeading = useRef<HTMLHeadingElement>(null)
 
   return (
     <AdminLayout nav>
@@ -132,15 +150,103 @@ export function HouseholdPage() {
           >
             {data.display_name}
           </SectionHeading>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setDialog({ kind: 'household' })}
+            >
+              Edit household
+            </Button>
+            <TextButton onClick={() => setDialog({ kind: 'remove-household' })}>
+              Remove household
+            </TextButton>
+          </div>
+          {dialog?.kind === 'household' && (
+            <HouseholdForm
+              title="Edit household"
+              initial={data}
+              save={({ display_name, plus_one_allowance }) =>
+                apiPatch(`/api/admin/households/${data.id}`, {
+                  display_name,
+                  plus_one_allowance,
+                })
+              }
+              onDone={close}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'remove-household' && (
+            <RemoveDialog
+              name={data.display_name}
+              consequence="Their link stops working and they drop off the list. Any gifts they claimed stay marked as taken. You can restore them from the Removed page."
+              remove={() => apiDelete(`/api/admin/households/${data.id}`)}
+              stale={['households', 'removed']}
+              onDone={() => {
+                // Dropped, so a later visit doesn't show the removed household from cache.
+                queryClient.removeQueries({
+                  queryKey: ['admin', 'household', id],
+                })
+                void navigate('/admin')
+              }}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'remove-guest' && (
+            <RemoveDialog
+              name={`${dialog.guest.first_name} ${dialog.guest.last_name}`}
+              consequence="They drop off this household. You can restore them from the Removed page."
+              remove={() =>
+                apiDelete(
+                  `/api/admin/households/${data.id}/guests/${dialog.guest.id}`,
+                )
+              }
+              onDone={() => {
+                close()
+                // After the dialog has let go of focus.
+                setTimeout(() => guestsHeading.current?.focus())
+              }}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'add-guest' && (
+            <GuestForm
+              title="Add guest"
+              save={(input) =>
+                apiPost(`/api/admin/households/${data.id}/guests`, input)
+              }
+              onDone={close}
+              onClose={close}
+            />
+          )}
+          {dialog?.kind === 'guest' && (
+            <GuestForm
+              title="Edit guest"
+              initial={dialog.guest}
+              save={(input) =>
+                apiPatch(
+                  `/api/admin/households/${data.id}/guests/${dialog.guest.id}`,
+                  input,
+                )
+              }
+              onDone={close}
+              onClose={close}
+            />
+          )}
 
           <div className="mt-8 grid gap-8 md:grid-cols-[3fr_2fr] md:gap-12">
             <section aria-labelledby="guests-heading" className="min-w-0">
-              <h2 id="guests-heading" className="text-2xl">
+              <h2
+                id="guests-heading"
+                ref={guestsHeading}
+                tabIndex={-1}
+                className="text-2xl"
+              >
                 Guests
               </h2>
               <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
-                {data.guests.map((guest, index) => (
-                  <li key={index} className="px-4 py-3 break-words text-ink">
+                {data.guests.map((guest) => (
+                  <li key={guest.id} className="px-4 py-3 break-words text-ink">
                     <span>
                       {guest.first_name} {guest.last_name}
                     </span>
@@ -175,12 +281,36 @@ export function HouseholdPage() {
                         )}
                       </div>
                     )}
+                    <div className="flex flex-wrap gap-x-5">
+                      <TextButton
+                        aria-label={`Edit ${guest.first_name} ${guest.last_name}`}
+                        onClick={() => setDialog({ kind: 'guest', guest })}
+                      >
+                        Edit
+                      </TextButton>
+                      <TextButton
+                        aria-label={`Remove ${guest.first_name} ${guest.last_name}`}
+                        onClick={() =>
+                          setDialog({ kind: 'remove-guest', guest })
+                        }
+                      >
+                        Remove
+                      </TextButton>
+                    </div>
                   </li>
                 ))}
               </ul>
               <p className="mt-3 text-ink">
                 Plus-ones allowed: {data.plus_one_allowance}
               </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => setDialog({ kind: 'add-guest' })}
+              >
+                Add guest
+              </Button>
             </section>
 
             <div className="flex min-w-0 flex-col gap-8">
