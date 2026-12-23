@@ -16,6 +16,7 @@ import { type Address, AddressSection } from './AddressSection'
 import { AdminLayout } from './AdminLayout'
 import { BackLink } from './BackLink'
 import { GuestForm } from './GuestForm'
+import { HistoryPanel } from './HistoryPanel'
 import { HouseholdForm } from './HouseholdForm'
 import { RemoveDialog } from './RemoveDialog'
 
@@ -340,7 +341,7 @@ export function HouseholdPage() {
             </div>
           </div>
 
-          {/* #37: audit history panel goes here */}
+          <HistoryPanel key={id} id={id} />
         </>
       )}
     </AdminLayout>

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { historyPage } from '../../test/history'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -47,6 +48,7 @@ function stubHousehold(body: unknown = household, status = 200) {
   return stubFetch({
     '/api/admin/me': me,
     '/api/admin/households/7': () => Response.json(body, { status }),
+    '/api/admin/households/7/history': () => historyPage(),
   })
 }
 

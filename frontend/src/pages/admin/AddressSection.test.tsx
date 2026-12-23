@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { historyEntry, historyPage } from '../../test/history'
 import { renderRoute } from '../../test/renderRoute'
 import { stubFetch } from '../../test/stubFetch'
 
@@ -50,7 +51,12 @@ const saved = () => new Response(null, { status: 204 })
 // The household's API as it behaves around a save: the GET shows what `stored` holds, and
 // `put` chooses the answer to the PUT. Set `get` to answer the GET in the fake's place.
 function fakeHousehold(start = household(), put: () => unknown = saved) {
-  const state = { stored: start, get: null as (() => unknown) | null }
+  const state = {
+    stored: start,
+    get: null as (() => unknown) | null,
+    // Set to answer the history in the fake's place.
+    history: null as (() => unknown) | null,
+  }
   const fetchMock = stubFetch({
     '/api/admin/me': me,
     '/api/admin/households': () => Response.json([]),
@@ -59,6 +65,9 @@ function fakeHousehold(start = household(), put: () => unknown = saved) {
     [HOUSEHOLD]: () =>
       (state.get?.() ?? Response.json(state.stored)) as Response,
     [ADDRESS_URL]: () => put() as Response,
+    [`${HOUSEHOLD}/history`]: () =>
+      (state.history?.() ?? historyPage()) as Response,
+    '/api/admin/households/8/history': () => historyPage(),
   })
   const puts = () => fetchMock.mock.calls.filter(([url]) => url === ADDRESS_URL)
   const gets = () =>
@@ -1092,5 +1101,82 @@ describe('AddressSection', () => {
       await screen.findByRole('alert')
       expect(closes()).toBe(true)
     })
+  })
+})
+
+describe('the history after an address save', () => {
+  const entry = (id: number, subject: string) =>
+    historyEntry({ id, table: 'household', subject })
+
+  const history = () => within(screen.getByRole('region', { name: 'History' }))
+
+  async function save() {
+    const tab = user()
+    await tab.click(screen.getByRole('button', { name: 'Replace address' }))
+    await tab.type(fields().line2, 'Apt 4')
+    await tab.click(saveButton())
+    await screen.findByText('Address saved')
+  }
+
+  it('is read again, with the new change', async () => {
+    let stored = [entry(1, 'Before')]
+    const { state } = fakeHousehold(household(), () => {
+      stored = [entry(2, 'After'), ...stored]
+      return saved()
+    })
+    state.history = () => historyPage(stored)
+    renderRoute('/admin/households/7')
+    await screen.findByText(/Before/)
+
+    await save()
+
+    expect(await history().findByText(/After/)).toBeInTheDocument()
+  })
+
+  // The save cancels reads under the household's key, the history among them.
+  it('is not left empty when its first read is still out', async () => {
+    const first = held()
+    let reads = 0
+    const { state } = fakeHousehold()
+    state.history = () =>
+      reads++ === 0 ? first.reply() : historyPage([entry(2, 'After')])
+    renderRoute('/admin/households/7')
+    await screen.findByRole('button', { name: 'Replace address' })
+    await waitFor(() => expect(reads).toBe(1))
+
+    await save()
+    expect(await history().findByText(/After/)).toBeInTheDocument()
+
+    await act(async () => first.release(historyPage([entry(1, 'Before')])))
+    expect(history().queryByText(/Before/)).not.toBeInTheDocument()
+    expect(history().queryByText('Loading…')).not.toBeInTheDocument()
+  })
+
+  it('is read again when an older page is still out', async () => {
+    let stored = [entry(2, 'Newer')]
+    const older = held()
+    const { state } = fakeHousehold(household(), () => {
+      stored = [entry(3, 'After'), ...stored]
+      return saved()
+    })
+    let reads = 0
+    state.history = () => historyPage(stored, 2)
+    const fake = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (url !== `${HOUSEHOLD}/history?before=2`) return fake(url, init)
+      reads++
+      return older.reply()
+    })
+    renderRoute('/admin/households/7')
+    await screen.findByText(/Newer/)
+    await user().click(screen.getByRole('button', { name: 'Show older' }))
+    expect(reads).toBe(1)
+
+    await save()
+
+    expect(await history().findByText(/After/)).toBeInTheDocument()
+    expect(history().getByText(/Newer/)).toBeInTheDocument()
+    const button = history().getByRole('button', { name: 'Show older' })
+    expect(button).not.toHaveAttribute('aria-disabled', 'true')
   })
 })

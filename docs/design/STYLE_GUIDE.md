@@ -341,6 +341,17 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 - Leaving the page while the save is out is held: a note panel (`role="status"`) says "Saving the address. You'll leave this page when it's done.", with a "Leave without waiting" text button. It goes on once saved and stays if the save fails. Closing the tab brings up the browser's prompt.
 - "Address saved" is announced (`role="status"`). The date under the address reads "Updated [date]".
 
+### History panel
+- On the household page, below both columns, under a "History" heading in Bodoni 24px. It lists what the audit log holds for the household, newest first.
+- Filters: "What", "Action" and "Changed by" (`ui/select`), then "From" and "To" date fields, all 44px. One column, two from 480px, three from 768px. A "Clear filters" text button is always there, and no filter is ever disabled.
+- "From" and "To" are whole days in the browser's time zone, which times are also shown in. From after To is an error note under the filters, linked from both fields. A date that isn't finished asks for nothing and shows no rows.
+- White rows with hairline separators. First line: what and action (Jost 500), then who it's about. Second: who changed it and when, in ink-muted. Then a line for each field: an update reads old (ink-muted) → new (ink), and "changed to" for screen readers.
+- Secrets show no values: "Personal link changed (not shown)".
+- Until the reveal, a line with a lock icon says when gift claims appear, and "What" has no "Gift claim" option. It isn't a note panel, since the address form has the page's one.
+- "Loading…", "No changes recorded yet.", "No changes match these filters." and the offline line are announced (`role="status"`).
+- "Show older" is a small secondary button. It's `aria-disabled` at 50% opacity while the list is being read, so it keeps focus. When the last page removes it, focus goes to the first new row.
+- A failure is an error note (`role="alert"`) and keeps the rows already shown: above the list, or under it for "Show older".
+
 ### Registry list
 - White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
 - 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks inline in the row, one question open on the page at a time: the quantity picker when more than one is left, or "Mark [name] as covered?" for the last one, then "Mark covered" and "Cancel". If the list changes so nothing is left, it says "This gift is already covered." with "Cancel" only.

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AddressFields } from '@/lib/addressRules'
+import { historyPage } from '../../test/history'
 import { renderRoute } from '@/test/renderRoute'
 import { stubFetch } from '@/test/stubFetch'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
@@ -78,6 +79,7 @@ async function outcome(form: keyof typeof FORMS, values: AddressFields) {
         links: {},
       }),
     [url]: () => new Promise<Response>(() => {}),
+    '/api/admin/households/7/history': () => historyPage(),
   })
   renderRoute(path)
   const user = userEvent.setup()
