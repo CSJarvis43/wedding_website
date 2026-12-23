@@ -376,6 +376,26 @@ describe('AddressPage', () => {
     expect(putCalls(fetchMock)).toHaveLength(1)
   })
 
+  it('holds every field while sending, so nothing typed is thrown away', async () => {
+    stubFetch({
+      [ME]: () => me(),
+      [ADDRESS]: () => new Promise<Response>(() => {}) as never,
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+    await send(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+    const street = screen.getByLabelText('Street address')
+
+    await user.type(street, ' and more')
+    await user.selectOptions(screen.getByLabelText('State'), 'NY')
+
+    expect(street).toHaveValue(FILLED.line1)
+    expect(street).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByLabelText('State')).toHaveValue(FILLED.state)
+  })
+
   it('after sending, "Send a different address" shows the note and an empty form with focus on line 1', async () => {
     let onFile = false
     stubFetch({

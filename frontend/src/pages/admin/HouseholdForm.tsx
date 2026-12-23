@@ -80,6 +80,7 @@ export function HouseholdForm({
         id={NAME_ID}
         label="Household name"
         value={name}
+        held={write.isPending}
         onChange={(value) => {
           setName(value)
           touch('display_name')
@@ -93,11 +94,14 @@ export function HouseholdForm({
           <select
             id={ALLOWANCE_ID}
             value={allowance}
+            aria-disabled={write.isPending || undefined}
             onChange={(event) => {
+              // A select has no readOnly: a held one ignores the choice.
+              if (write.isPending) return
               setAllowance(Number(event.target.value))
               touch('plus_one_allowance')
             }}
-            className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink"
+            className="h-[52px] w-full appearance-none border border-field-border bg-surface pr-10 pl-4 text-base text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {Array.from({ length: MAX_PLUS_ONES + 1 }, (_, n) => (
               <option key={n} value={n}>

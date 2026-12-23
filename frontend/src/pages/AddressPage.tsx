@@ -154,7 +154,12 @@ export function AddressPage() {
       )}
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
-        <AddressFieldset values={values} errors={errors} onChange={change} />
+        <AddressFieldset
+          values={values}
+          errors={errors}
+          onChange={change}
+          held={save.isPending}
+        />
 
         {/* Only once /me has the new name. */}
         {refusedFor !== null && me.data.id !== refusedFor && (

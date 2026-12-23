@@ -121,6 +121,7 @@ export function GuestForm({
             field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'
           }
           value={values[field]}
+          held={write.isPending}
           onChange={(value) => {
             setValues((v) => ({ ...v, [field]: value }))
             setEdited((set) => new Set(set).add(field))

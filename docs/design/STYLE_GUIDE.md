@@ -206,6 +206,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 
 - A link or button that stands alone is at least 44px tall. Links inside a sentence aren't.
 - While the request a button started is out, it's `pending`: a 16px spinner and "Saving…" ("Removing…", "Looking…", "Logging in…") replace its label, at 50% opacity, `aria-disabled` so it keeps focus, and it takes no clicks. Use `Button`'s `pending` prop. The spinner turns only with `motion-safe`.
+- A form holds its fields while its save is out, so nothing typed is thrown away: read-only (a select ignores changes), `aria-disabled` and faded to 60%, so they keep focus.
 - A text button (Cancel, Undo, Edit) looks like a text link. Underline offset is 4px; disabled is 50% opacity.
 - `<a>` navigates, `<button>` acts. The shared components are `TextLink` and `TextButton`.
 
