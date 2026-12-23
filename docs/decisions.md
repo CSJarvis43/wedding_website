@@ -329,6 +329,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Decision:** Opening the link posts the token to `POST /api/household/session`, which sets an `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api` cookie, `guest_link`, holding the household's `link_token` itself (400 days, renewed each time the link is opened). The dependency `require_household` looks the household up by that token on every request, and answers 401 if the cookie is missing, malformed, or matches no active household. It also records the household as the audit actor, `household:<id>` (D15).
 - **One token, many links.** A household has one token and each guest page has its own link, `/h/<token>/<page>`: `address` first, `rsvp` later. Every link signs the guest in the same way and then goes to its page, and only pages in a fixed list are followed (anything else goes to `/welcome`). Resetting the token breaks every link at once.
+- **A write names the household the page shows** (#113). Opening a second household's link changes the cookie under a tab still showing the first, so the address save, the claim and the undo (as a query parameter) send `household_id` (from `/me`) and get a 409 if it isn't the cookie's. The cookie still decides who the household is: the id can only refuse a write.
 - **The SPA owns `/h/*`** (D20 proxies only `/api/*`). `OpenLinkPage` posts the token in the body, so it stays out of access logs, then replaces its history entry. Both Blueprints send `Referrer-Policy: no-referrer` on `/h/*`, so nothing that page loads can leak the token in `Referer`. Link previews in iMessage or Slack run no JavaScript, so they never set a cookie.
 - **Failures are all one 404** (`Link not found`): unknown, malformed, over-long, or removed. They are logged with a short hash of the token, never the token, and counted per client IP (20 failures per 15 minutes, then 429, in memory like D17's).
 - Responses under `/api/household` are never cached.
@@ -516,6 +517,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 **Decision:**
 - Admins edit, add, remove and restore households and guests under `/api/admin/households`. Changes go through ORM objects, so the audit log (D15) records them. No migration.
+- An edit changes only the fields it sends (#113, amending "the dialog sends every field"). The household and guest dialogs send what the admin edited, and a null clears a nickname, email or phone, so a form opened before another change doesn't put the old values back. Two edits of the same field still mean the last one wins.
 - Removing is a soft delete (D10). A removed household keeps its registry claims, and they still count as covered.
 - Among active rows, household names are unique, and so are guests' first and last names within a household, compared with `clean_name()`. Imports and name lookup rely on them. Adding, renaming or restoring into a name in use is refused. Duplicates that already exist can still be edited.
 - The plus-one allowance is 0 to 10, and not below the number of guests the household has added.

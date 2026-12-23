@@ -53,7 +53,8 @@ export function GuestForm({
 }: {
   title: string
   initial?: GuestInput
-  save: (input: GuestInput) => Promise<unknown>
+  // An edit is given only the fields the admin edited.
+  save: (input: Partial<GuestInput>) => Promise<unknown>
   onDone: () => void
   onClose: () => void
 }) {
@@ -65,6 +66,9 @@ export function GuestForm({
     phone: initial?.phone ?? '',
   })
   const [missing, setMissing] = useState<Field[]>([])
+  // Fields the admin has edited, even back to what they were: after a lost answer the server
+  // may not hold what this form opened with.
+  const [edited, setEdited] = useState<ReadonlySet<Field>>(new Set())
   const write = useHouseholdWrite(save, onDone)
   const rejected = rejectedFields(write.error)
 
@@ -77,14 +81,26 @@ export function GuestForm({
       document.getElementById(inputId(blank[0]))?.focus()
       return
     }
-    write.mutate({
+    const input: GuestInput = {
       first_name: values.first_name,
       last_name: values.last_name,
-      // Every field is sent: a blank one clears what's stored.
+      // A blank one clears what's stored.
       nickname: values.nickname.trim() || null,
       email: values.email.trim() || null,
       phone: values.phone.trim() || null,
-    })
+    }
+    if (!initial) {
+      write.mutate(input)
+      return
+    }
+    // Only those, so a form opened before another change can't write the old values back.
+    if (edited.size === 0) {
+      onClose()
+      return
+    }
+    write.mutate(
+      Object.fromEntries([...edited].map((field) => [field, input[field]])),
+    )
   }
 
   return (
@@ -105,7 +121,11 @@ export function GuestForm({
             field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'
           }
           value={values[field]}
-          onChange={(value) => setValues((v) => ({ ...v, [field]: value }))}
+          held={write.isPending}
+          onChange={(value) => {
+            setValues((v) => ({ ...v, [field]: value }))
+            setEdited((set) => new Set(set).add(field))
+          }}
           error={
             missing.includes(field)
               ? REQUIRED[field]

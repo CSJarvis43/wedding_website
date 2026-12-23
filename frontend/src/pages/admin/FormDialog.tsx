@@ -12,6 +12,7 @@ import { TextButton } from '@/components/ui/text-link'
 export function FormDialog({
   title,
   submitLabel,
+  pendingLabel,
   pending,
   error,
   onSubmit,
@@ -21,6 +22,8 @@ export function FormDialog({
 }: {
   title: string
   submitLabel: string
+  // Shown with the spinner. "Saving…" if left out.
+  pendingLabel?: string
   pending: boolean
   error: string | null
   onSubmit: () => void
@@ -49,9 +52,8 @@ export function FormDialog({
             <Button
               type="submit"
               size="sm"
-              // Still focusable, so keyboard users keep their place.
-              disabled={pending}
-              focusableWhenDisabled
+              pending={pending}
+              pendingLabel={pendingLabel}
             >
               {submitLabel}
             </Button>
@@ -77,6 +79,7 @@ export function TextField({
   onChange,
   error,
   type = 'text',
+  held = false,
 }: {
   id: string
   label: string
@@ -84,6 +87,8 @@ export function TextField({
   onChange: (value: string) => void
   error?: string
   type?: string
+  // A save is out: refuses edits, which would be thrown away, but keeps focus.
+  held?: boolean
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -94,6 +99,9 @@ export function TextField({
         // These are other people's details, not the admin's own.
         autoComplete="off"
         value={value}
+        readOnly={held}
+        aria-disabled={held || undefined}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}

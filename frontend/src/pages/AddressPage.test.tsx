@@ -10,7 +10,7 @@ const ME = '/api/household/me'
 const ADDRESS = '/api/household/address'
 
 const me = (has_address = false) =>
-  Response.json({ display_name: 'The Doe Family', has_address })
+  Response.json({ id: 1, display_name: 'The Doe Family', has_address })
 
 const saved = () => new Response(null, { status: 204 })
 
@@ -174,8 +174,46 @@ describe('AddressPage', () => {
       city: 'Anytown',
       state: 'CO',
       zip: '80513',
+      household_id: 1,
     })
     expect(screen.queryByLabelText('Street address')).not.toBeInTheDocument()
+  })
+
+  it('keeps what was typed and says who is signed in when another link took over', async () => {
+    let household = { id: 1, display_name: 'The Doe Family' }
+    let puts = 0
+    const fetchMock = stubFetch({
+      [ME]: () => Response.json({ ...household, has_address: false }),
+      [ADDRESS]: () =>
+        ++puts === 1
+          ? Response.json(
+              { detail: "You're now signed in as another household" },
+              { status: 409 },
+            )
+          : saved(),
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+    household = { id: 2, display_name: 'The Roe Family' }
+
+    await send(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "You're now signed in as The Roe Family. Check that's right, then send again.",
+    )
+    expect(screen.getByLabelText('Street address')).toHaveValue(FILLED.line1)
+    expect(
+      screen.queryByRole('heading', { name: 'Thank you!' }),
+    ).not.toBeInTheDocument()
+
+    await send(user)
+
+    await screen.findByRole('heading', { name: 'Thank you!' })
+    const bodies = putCalls(fetchMock).map(
+      ([, init]) => JSON.parse(init?.body as string).household_id,
+    )
+    expect(bodies).toEqual([1, 2])
   })
 
   it.each([
@@ -321,8 +359,8 @@ describe('AddressPage', () => {
     },
   )
 
-  it('disables the button while sending', async () => {
-    stubFetch({
+  it('disables the button while sending, and sends once', async () => {
+    const fetchMock = stubFetch({
       [ME]: () => me(),
       [ADDRESS]: () => new Promise<Response>(() => {}) as never,
     })
@@ -332,11 +370,30 @@ describe('AddressPage', () => {
 
     await send(user)
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Send address' }),
-      ).toBeDisabled(),
-    )
+    const button = await screen.findByRole('button', { name: 'Saving…' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.type(screen.getByLabelText('ZIP code'), '{Enter}')
+    expect(putCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('holds every field while sending, so nothing typed is thrown away', async () => {
+    stubFetch({
+      [ME]: () => me(),
+      [ADDRESS]: () => new Promise<Response>(() => {}) as never,
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+    await send(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+    const street = screen.getByLabelText('Street address')
+
+    await user.type(street, ' and more')
+    await user.selectOptions(screen.getByLabelText('State'), 'NY')
+
+    expect(street).toHaveValue(FILLED.line1)
+    expect(street).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByLabelText('State')).toHaveValue(FILLED.state)
   })
 
   it('after sending, "Send a different address" shows the note and an empty form with focus on line 1', async () => {

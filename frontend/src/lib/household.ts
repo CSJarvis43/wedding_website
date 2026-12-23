@@ -18,6 +18,16 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
 }
 
+// The server refused a write because the cookie now names another household than the page
+// shows: a second household's link was opened in this browser.
+export function isOtherHousehold(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.detail === "You're now signed in as another household"
+  )
+}
+
 // The household's own claims. Pass `enabled` once /me has said who that is.
 export function useMyClaims(enabled: boolean) {
   return useQuery({

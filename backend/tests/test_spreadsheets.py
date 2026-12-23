@@ -231,3 +231,30 @@ def test_exactly_max_rows_is_allowed():
 def test_file_over_the_size_limit_is_rejected():
     with pytest.raises(SpreadsheetTooLarge):
         parse("guests.csv", b"a" * (MAX_BYTES + 1))
+
+
+CSV_HEADER = "Household,First name,Last name,Notes\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # An unclosed quote would swallow every later row into one value.
+        'A,Ann,Doe,"5ft tall\nB,Bo,Doe,\nC,Cy,Doe,\n',
+        'A,Ann,Doe,"5ft" tall\n',
+        'A,Ann,Doe,"5ft\nB,"Bo",Doe,\n',
+    ],
+)
+def test_a_csv_with_a_broken_quote_is_rejected_naming_the_row(body):
+    data = (CSV_HEADER + "Z,Zed,Doe,\n" + body).encode()
+
+    with pytest.raises(SpreadsheetError, match="quote marks in the row starting on line 3"):
+        parse("guests.csv", data)
+
+
+def test_a_quote_inside_an_unquoted_value_is_kept():
+    data = (CSV_HEADER + 'A,Ann,Doe "DJ",\n').encode()
+
+    [row] = parse("guests.csv", data)
+
+    assert row.values["Last name"] == 'Doe "DJ"'

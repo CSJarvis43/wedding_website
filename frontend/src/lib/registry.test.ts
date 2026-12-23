@@ -47,7 +47,7 @@ describe('admin registry requests', () => {
       '/api/admin/registry/items': () => Response.json({}, { status: 201 }),
     })
 
-    await createItem(input)
+    await createItem(input, [])
 
     const init = fetchMock.mock.calls[0][1]
     expect(init?.method).toBe('POST')

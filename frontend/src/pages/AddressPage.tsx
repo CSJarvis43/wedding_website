@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
 import { ApiError, apiPut } from '@/lib/api'
+import { isOtherHousehold } from '@/lib/household'
 import {
   EMPTY,
   focusFirstInvalid,
@@ -38,17 +39,24 @@ export function AddressPage() {
   const [errors, setErrors] = useState<AddressErrors>({})
   const [general, setGeneral] = useState(false)
   const [sent, setSent] = useState(false)
+  // The household a send was refused for, because the cookie had moved on to another.
+  const [refusedFor, setRefusedFor] = useState<number | null>(null)
   const thanks = useRef<HTMLHeadingElement>(null)
   const refocusForm = useRef(false)
 
   const save = useMutation({
-    mutationFn: (address: AddressFields) =>
+    mutationFn: (address: AddressFields & { household_id: number }) =>
       apiPut('/api/household/address', address),
     onSuccess: () => {
       setSent(true)
       void queryClient.invalidateQueries({ queryKey: HOUSEHOLD_ME_KEY })
     },
-    onError: (error) => {
+    onError: (error, { household_id }) => {
+      if (isOtherHousehold(error)) {
+        setRefusedFor(household_id)
+        void queryClient.invalidateQueries({ queryKey: ['household'] })
+        return
+      }
       const fieldErrors = serverFieldErrors(error)
       if (Object.keys(fieldErrors).length > 0) {
         setErrors(fieldErrors)
@@ -75,14 +83,17 @@ export function AddressPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
+    if (save.isPending) return
     setGeneral(false)
+    setRefusedFor(null)
     const result = validateAddress(values)
     setErrors(result.errors)
     if (result.address === null) {
       focusFirstInvalid(result.errors)
       return
     }
-    save.mutate(result.address)
+    if (!me.data) return
+    save.mutate({ ...result.address, household_id: me.data.id })
   }
 
   // Before the checks on `me`: once the address is saved, a failed refresh of `me` mustn't hide
@@ -143,13 +154,25 @@ export function AddressPage() {
       )}
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
-        <AddressFieldset values={values} errors={errors} onChange={change} />
+        <AddressFieldset
+          values={values}
+          errors={errors}
+          onChange={change}
+          held={save.isPending}
+        />
 
+        {/* Only once /me has the new name. */}
+        {refusedFor !== null && me.data.id !== refusedFor && (
+          <ErrorNote role="alert">
+            You&apos;re now signed in as {me.data.display_name}. Check
+            that&apos;s right, then send again.
+          </ErrorNote>
+        )}
         {general && (
           <ErrorNote role="alert">Something went wrong. Try again.</ErrorNote>
         )}
         <div>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" pending={save.isPending}>
             Send address
           </Button>
         </div>

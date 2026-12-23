@@ -147,6 +147,7 @@ export function MarkStep({
             size="sm"
             data-focus={`confirm-mark-${item.id}`}
             disabled={disabled}
+            pending={pending}
             onClick={() => onMark(quantity)}
           >
             Mark covered

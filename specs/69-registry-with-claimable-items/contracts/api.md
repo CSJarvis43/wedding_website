@@ -59,6 +59,8 @@ Requires a household. Body: `{"item_id": int, "quantity": int ≥ 1}`.
 
 ### `DELETE /api/household/registry/claims/{claim_id}`
 
+Takes `?household_id=`, the household the page shows (#113). 409 "You're now signed in as another household" if it isn't the cookie's.
+
 Requires a household. `403` as above when an admin session is present. `204` if the claim is this household's. `404` otherwise (another household's, an admin mark, or missing). Not 403, so it doesn't confirm someone else's claim exists.
 
 ### `POST /api/household/signout`

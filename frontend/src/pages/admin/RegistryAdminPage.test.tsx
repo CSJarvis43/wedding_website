@@ -1351,7 +1351,9 @@ describe('the form while it is saving', () => {
     const form = await addItem(VALID)
 
     for (const label of LABELS) {
-      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+      await waitFor(() =>
+        expect(form.getByLabelText(label)).toHaveAttribute('readonly'),
+      )
     }
   })
 
@@ -1368,7 +1370,9 @@ describe('the form while it is saving', () => {
     await save()
 
     for (const label of LABELS) {
-      await waitFor(() => expect(form.getByLabelText(label)).toBeDisabled())
+      await waitFor(() =>
+        expect(form.getByLabelText(label)).toHaveAttribute('readonly'),
+      )
     }
   })
 })
@@ -1597,9 +1601,34 @@ describe('cleanup and pending state', () => {
       await addItem(VALID)
     }
 
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: submit })[0]).toBeDisabled(),
-    )
+    // Its label gives way to the spinner's.
+    const busy = await screen.findByRole('button', { name: 'Saving…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByRole('button', { name: submit })).toBeNull()
+  })
+
+  it('sends one new item when Add item is pressed twice at once', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? new Promise<Response>(() => {}) : listOf([]),
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+    const form = await addForm()
+    for (const [label, value] of Object.entries(VALID)) {
+      await user.type(form.getByLabelText(label), value)
+    }
+    const add = form.getByRole('button', { name: 'Add item' })
+
+    // Both before React has redrawn the button.
+    act(() => {
+      add.click()
+      add.click()
+    })
+
+    await screen.findByRole('button', { name: 'Saving…' })
+    expect(writes(fetchMock)).toHaveLength(1)
   })
 })
 
@@ -1878,7 +1907,8 @@ describe('a mark that cannot be saved', () => {
 
     await markOven(user)
 
-    await waitFor(() => expect(named('Mark covered')).toBeDisabled())
+    const busy = await screen.findByRole('button', { name: 'Saving…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
     expect(named('Cancel')).toBeDisabled()
     expect(named('Mark covered: Bath towels')).toBeDisabled()
   })
@@ -2012,11 +2042,12 @@ describe('a mark that cannot be saved', () => {
       "Couldn't mark it covered. Try again.",
     )
     await focused('Mark covered')
+    // Once on load, once to see whether it saved, and once to refresh.
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => url === '/api/admin/registry/items',
       ),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
   })
 
   it('keeps the error in its row when another step is opened meanwhile', async () => {
@@ -2604,5 +2635,138 @@ describe('focus while a save has not been reported finished', () => {
     await finish()
 
     await focused('Remove mark: 1 on Dutch oven')
+  })
+})
+
+describe('a save whose answer is lost', () => {
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+  const UNSURE = "We couldn't tell if that saved. Check before trying again."
+  const ITEMS = '/api/admin/registry/items'
+  const MARKS = '/api/admin/registry/items/3/marks'
+  const added = item(9, 'Dutch oven', {
+    store_url: 'https://store.example.com/dutch-oven',
+  })
+
+  it('counts a new item that turns out to be there as saved', async () => {
+    let current: AdminItem[] = []
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => {
+        if (init?.method !== 'POST') return listOf(current)
+        current = [added]
+        return lost()
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem(VALID)
+
+    expect(await rows()).toHaveLength(1)
+    await waitFor(async () =>
+      expect((await addForm()).getByLabelText('Name')).toHaveValue(''),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+
+  it('says a new item failed when the list does not have it', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => (init?.method === 'POST' ? lost() : listOf([])),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save the item. Try again.",
+    )
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+  })
+
+  it('says it cannot tell when the list cannot be read either', async () => {
+    let down = false
+    stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => {
+        if (init?.method === 'POST') down = true
+        return down ? lost() : listOf([])
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem(VALID)
+
+    expect(await screen.findByText(UNSURE)).toBeInTheDocument()
+  })
+
+  it('counts a mark that turns out to be there as saved', async () => {
+    let current = item(3, 'Dutch oven', { desired: 1 })
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: () => listOf([current]),
+      [MARKS]: () => {
+        current = {
+          ...current,
+          claimed: 1,
+          admin_marks: [{ id: 5, quantity: 1, created_at: 'x' }],
+        }
+        return lost()
+      },
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Mark covered: Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Mark covered' }))
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: /Mark covered/ })).toBeNull(),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+})
+
+describe('buttons and fields while a request is out', () => {
+  const never = () => new Promise<Response>(() => {})
+
+  it('keeps focus and holds the fields while an item saves', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': (init) =>
+        init?.method === 'POST' ? never() : listOf([]),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    const busy = await form.findByRole('button', { name: 'Saving…' })
+    expect(busy).toHaveFocus()
+    const name = form.getByLabelText('Name')
+    expect(name).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.type(name, ' and more')
+    expect(name).toHaveValue('Dutch oven')
+  })
+
+  it('shows a spinner while an item is removed', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([item(3, 'Dutch oven')]),
+      '/api/admin/registry/items/3': never,
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    const busy = await screen.findByRole('button', { name: 'Removing…' })
+    expect(busy).toHaveFocus()
   })
 })

@@ -13,6 +13,8 @@ from wedding.addresses import AddressIn, apply_address, lock_household
 from wedding.db import get_session
 from wedding.guest_auth import (
     GUEST_COOKIE,
+    ShownHouseholdId,
+    check_shown_household,
     household_for_token,
     link_limiter,
     lookup_limiter,
@@ -116,6 +118,8 @@ CurrentHousehold = Annotated[Household, Depends(require_household)]
 
 
 class HouseholdMe(BaseModel):
+    # Sent back with each write, so the server can tell the page is out of date.
+    id: int
     display_name: str
     # Whether an address is on file, never the address itself: a guest is never shown it back (D8).
     has_address: bool
@@ -124,16 +128,24 @@ class HouseholdMe(BaseModel):
 @router.get("/me")
 def me(household: CurrentHousehold) -> HouseholdMe:
     return HouseholdMe(
-        display_name=household.display_name, has_address=household.address_line1 is not None
+        id=household.id,
+        display_name=household.display_name,
+        has_address=household.address_line1 is not None,
     )
 
 
+class GuestAddressIn(AddressIn):
+    household_id: ShownHouseholdId
+
+
 @router.put("/address", status_code=status.HTTP_204_NO_CONTENT)
-def save_address(address: AddressIn, household: CurrentHousehold, session: DbSession) -> None:
+def save_address(address: GuestAddressIn, household: CurrentHousehold, session: DbSession) -> None:
     """Save the household's mailing address, replacing any earlier one.
 
-    The household is the cookie's, never the body's. Nothing here returns an address.
+    The household is the cookie's, never the body's: the body's id can only refuse the save.
+    Nothing here returns an address.
     """
+    check_shown_household(household, address.household_id)
     # The token too, so a link reset while this waits for the lock ends the save.
     locked = lock_household(session, household.id, Household.link_token == household.link_token)
     if locked is None:

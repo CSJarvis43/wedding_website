@@ -139,6 +139,7 @@ describe('editing a household', () => {
   it('marks a field the server rejects', async () => {
     stub({ [BASE]: invalid('display_name') })
     const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '!')
 
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
@@ -158,6 +159,7 @@ describe('editing a household', () => {
       await screen.findByRole('button', { name: 'Edit household' }),
     )
 
+    await user.type(screen.getByLabelText('Household name'), '!')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
@@ -221,17 +223,45 @@ describe('adding and editing guests', () => {
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Only what was edited, so a form opened before another change can't undo it.
+    expect(sent(fetchMock, 'PATCH')).toEqual([[GUEST, { email: null }]])
+  })
+
+  it.each(['Edit Jane Doe', 'Edit household'])(
+    '%s: saving an untouched form closes it and sends nothing',
+    async (button) => {
+      const fetchMock = stub({ [GUEST]: noContent })
+      const { user, dialog } = await open(button)
+
+      await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(sent(fetchMock, 'PATCH')).toEqual([])
+    },
+  )
+
+  it('sends a field typed back to what it was, in case a lost save changed it', async () => {
+    const fetchMock = stub({ [GUEST]: noContent })
+    const { user, dialog } = await open('Edit Jane Doe')
+    const first = dialog.getByLabelText('First name')
+
+    await user.type(first, 't{Backspace}')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent(fetchMock, 'PATCH')).toEqual([[GUEST, { first_name: 'Jane' }]])
+  })
+
+  it('sends only the plus-ones when only they were changed', async () => {
+    const fetchMock = stub({ [BASE]: noContent })
+    const { user, dialog } = await open('Edit household')
+
+    await user.selectOptions(dialog.getByLabelText('Plus-ones allowed'), '3')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(sent(fetchMock, 'PATCH')).toEqual([
-      [
-        GUEST,
-        {
-          first_name: 'Jane',
-          last_name: 'Doe',
-          nickname: null,
-          email: null,
-          phone: '+12025550100',
-        },
-      ],
+      [BASE, { plus_one_allowance: 3 }],
     ])
   })
 
@@ -255,6 +285,7 @@ describe('adding and editing guests', () => {
     stub({ [GUEST]: invalid('phone') })
     const { user, dialog } = await open('Edit Jane Doe')
 
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
@@ -394,6 +425,7 @@ describe('while and after saving', () => {
     stub({ [`${BASE}/guests/1`]: invalid('phone') })
     const { user, dialog } = await open('Edit Jane Doe')
 
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
@@ -411,6 +443,7 @@ describe('while and after saving', () => {
           : Response.json(household),
     })
     const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '!')
     const save = dialog.getByRole('button', { name: 'Save' })
 
     await user.click(save)
@@ -420,6 +453,62 @@ describe('while and after saving', () => {
     expect(save).not.toHaveAttribute('disabled')
     expect(save).toHaveFocus()
     expect(sent(fetchMock, 'PATCH')).toHaveLength(1)
+  })
+
+  it.each([
+    ['Edit Jane Doe', 'First name', `${BASE}/guests/1`],
+    ['Edit household', 'Household name', BASE],
+  ])(
+    '%s: holds the fields while saving, so nothing typed is thrown away',
+    async (button, label, url) => {
+      stubFetch({
+        '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+        [BASE]: () => Response.json(household),
+        [url]: (init) =>
+          init?.method
+            ? new Promise<Response>(() => {})
+            : Response.json(household),
+      })
+      const { user, dialog } = await open(button)
+      const field = dialog.getByLabelText(label)
+      await user.type(field, '2')
+      const typed = (field as HTMLInputElement).value
+      await user.click(dialog.getByRole('button', { name: 'Save' }))
+      await dialog.findByRole('button', { name: 'Saving…' })
+
+      await user.type(field, ' and more')
+
+      expect(field).toHaveValue(typed)
+      expect(field).toHaveAttribute('aria-disabled', 'true')
+      expect(field).toHaveFocus()
+      if (button === 'Edit household') {
+        const plusOnes = dialog.getByLabelText('Plus-ones allowed')
+        await user.selectOptions(plusOnes, '5')
+        expect(plusOnes).toHaveValue('1')
+      }
+    },
+  )
+
+  it('reads the household again when the answer to a save is lost', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      [BASE]: (init) =>
+        init?.method
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Response.json(household),
+    })
+    const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '2')
+    const reads = () =>
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === BASE && !init?.method,
+      ).length
+    const before = reads()
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await dialog.findByRole('alert')
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
   })
 
   it('never lists a household after it was removed', async () => {

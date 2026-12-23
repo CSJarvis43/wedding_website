@@ -10,11 +10,13 @@ import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
 import { ApiError, apiPost } from '@/lib/api'
 import {
+  isOtherHousehold,
   isUnauthorized,
   refreshClaims,
   resetHousehold,
   useMyClaims,
 } from '@/lib/household'
+import { MaybeSavedError } from '@/lib/lostAnswer'
 import {
   claimItem,
   isWebLink,
@@ -61,13 +63,19 @@ export function ClaimDialog({
     mutationKey,
     // Offline, fail at once rather than queue and send after the guest has moved on.
     networkMode: 'always',
-    mutationFn: (count: number) => claimItem(item.id, count),
+    mutationFn: (sent: { quantity: number; householdId: number }) =>
+      claimItem(item.id, sent.quantity, sent.householdId, claims.data?.claims),
     // Awaited, so the page is up to date before the thank-you appears.
     onSuccess: () => refreshClaims(queryClient),
     onError: async (error) => {
       // Not awaited: the message shouldn't wait for /me to be asked again.
       if (isUnauthorized(error)) {
         void resetHousehold(queryClient)
+        return
+      }
+      // Another household's link took over: ask again who this is, and what's theirs.
+      if (isOtherHousehold(error)) {
+        await queryClient.invalidateQueries({ queryKey: ['household'] })
         return
       }
       // Any other failure may still have saved the claim, if only the answer was lost.
@@ -137,12 +145,12 @@ export function ClaimDialog({
   }
 
   const send = () => {
-    if (sending.current || signingOut()) return
+    if (sending.current || signingOut() || !me.data) return
     sending.current = true
     leave.reset()
     // Kept, since sending clears the refusal it came from.
     setLastLeft(left)
-    claim.mutate(quantity)
+    claim.mutate({ quantity, householdId: me.data.id })
   }
 
   const back = <TextButton onClick={onClose}>Back to the registry</TextButton>
@@ -286,9 +294,13 @@ export function ClaimDialog({
       </p>
       {error ? (
         <ErrorNote role="alert">
-          {onlyLeft(error) === null
-            ? 'Something went wrong. Try again.'
-            : `Only ${left} left`}
+          {isOtherHousehold(error)
+            ? `You're now signed in as ${me.data.display_name}. Check that's right, then try again.`
+            : error instanceof MaybeSavedError
+              ? error.message
+              : onlyLeft(error) === null
+                ? 'Something went wrong. Try again.'
+                : `Only ${left} left`}
         </ErrorNote>
       ) : null}
       {leave.isError ? (
@@ -297,8 +309,13 @@ export function ClaimDialog({
         </ErrorNote>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Button disabled={busy || leaving} focusableWhenDisabled onClick={send}>
-          {busy ? 'Saving…' : "Yes, I'll get this"}
+        <Button
+          pending={busy}
+          disabled={leaving}
+          focusableWhenDisabled
+          onClick={send}
+        >
+          Yes, I&apos;ll get this
         </Button>
         <TextButton onClick={onClose}>Cancel</TextButton>
       </div>

@@ -114,8 +114,94 @@ describe('claiming a gift', () => {
 
     await dialog.findByRole('heading', { name: 'Thank you!' })
     expect(server.sent()).toEqual([
-      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 2 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 2, household_id: 1 },
+      ],
     ])
+  })
+
+  it('says who is now signed in when another link took over, and claims nothing', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    // A second tab opened another household's link: the cookie changed, this page didn't.
+    server.state.household = 'The Roe Family'
+    server.state.post = () =>
+      answer(409, "You're now signed in as another household")
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      "You're now signed in as The Roe Family. Check that's right, then try again.",
+    )
+    expect(dialog.getByText('Claiming as The Roe Family')).toBeInTheDocument()
+    expect(server.sent()).toEqual([
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 1, household_id: 1 },
+      ],
+    ])
+  })
+
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+  const UNSURE = "We couldn't tell if that saved. Check before trying again."
+
+  it('thanks the guest when the claim saved but its answer was lost', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(server.sent()).toHaveLength(1)
+  })
+
+  it("does not take another household's claim for this one", async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      // A second household's link takes over the cookie, and it has such a claim already.
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      server.state.me = () =>
+        Response.json({
+          id: 2,
+          display_name: 'The Roe Family',
+          has_address: false,
+        })
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(UNSURE)
+    expect(dialog.queryByRole('heading', { name: 'Thank you!' })).toBeNull()
+  })
+
+  it('says it cannot tell when the claim and the check both fail', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      vi.stubGlobal('fetch', lost)
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(UNSURE)
   })
 
   it('thanks the guest, links to the store and marks the card', async () => {
@@ -640,9 +726,21 @@ describe('a gift covered by your own claim', () => {
       return answer(500)
     }
     await user.click(await confirm(dialog))
-    await dialog.findByRole('alert')
 
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(dialog.queryByText(/Someone else/)).not.toBeInTheDocument()
+  })
+
+  it('says how much is yours when the rest went to someone else', async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { desired: 2, claimed: 1 })],
+      claims: [fakeClaim(9, 1, 1)],
+    })
+    renderRegistry()
+    const { user, dialog } = await openClaim('Get another')
+    server.state.items = [fakeItem(1, { desired: 2, claimed: 2 })]
     server.state.post = () => answer(409, 'Only 0 left')
+
     await user.click(await confirm(dialog))
 
     expect(await dialog.findByText(covered(1))).toBeInTheDocument()
@@ -779,7 +877,11 @@ describe('a guest who is not signed in', () => {
         '/api/household/lookup',
         { first_name: 'Jane', last_name: 'Doe' },
       ],
-      ['POST', '/api/household/registry/claims', { item_id: 2, quantity: 1 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 2, quantity: 1, household_id: 1 },
+      ],
     ])
   })
 
@@ -850,7 +952,11 @@ describe('a guest who is not signed in', () => {
     server.state.me = null
     await act(async () =>
       me.release(
-        Response.json({ display_name: 'The Doe Family', has_address: false }),
+        Response.json({
+          id: 1,
+          display_name: 'The Doe Family',
+          has_address: false,
+        }),
       ),
     )
     expect(await confirm(dialog)).toBeInTheDocument()
@@ -1034,7 +1140,11 @@ describe('"Not you?" on the confirm step', () => {
 
     await dialog.findByRole('heading', { name: 'Thank you!' })
     expect(claimPosts(server)).toEqual([
-      ['POST', '/api/household/registry/claims', { item_id: 1, quantity: 1 }],
+      [
+        'POST',
+        '/api/household/registry/claims',
+        { item_id: 1, quantity: 1, household_id: 1 },
+      ],
     ])
     expect(screen.getByText('Yours (2)')).toBeInTheDocument()
   })

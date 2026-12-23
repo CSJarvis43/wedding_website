@@ -54,7 +54,11 @@ describe('GuestLayout signed-in row', () => {
   it('shows who is signed in on the layout, so every guest page has it', async () => {
     stubMatchMedia({ [DESKTOP]: true })
     stubMe(() =>
-      Response.json({ display_name: 'The Doe Family', has_address: false }),
+      Response.json({
+        id: 1,
+        display_name: 'The Doe Family',
+        has_address: false,
+      }),
     )
     renderLayout()
 

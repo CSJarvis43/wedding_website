@@ -167,11 +167,8 @@ export function HouseholdPage() {
             <HouseholdForm
               title="Edit household"
               initial={data}
-              save={({ display_name, plus_one_allowance }) =>
-                apiPatch(`/api/admin/households/${data.id}`, {
-                  display_name,
-                  plus_one_allowance,
-                })
+              save={(changes) =>
+                apiPatch(`/api/admin/households/${data.id}`, changes)
               }
               onDone={close}
               onClose={close}

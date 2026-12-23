@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TextButton } from '@/components/ui/text-link'
 import { Textarea } from '@/components/ui/textarea'
+import { MaybeSavedError } from '@/lib/lostAnswer'
 import { ApiError } from '@/lib/api'
 import {
   centsToDollars,
@@ -79,6 +80,7 @@ function serverMessage(error: unknown): string {
     return `Check these fields: ${refused.map((f) => LABELS[f]).join(', ')}.`
   }
   if (error instanceof ApiError && error.detail) return error.detail
+  if (error instanceof MaybeSavedError) return error.message
   return "Couldn't save the item. Try again."
 }
 
@@ -115,6 +117,8 @@ export function AdminItemForm({
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    // The button keeps focus while pending, so Enter can still reach the form.
+    if (pending) return
     const found = validateItem(fields)
     setErrors(found)
     if (Object.keys(found).length === 0) onSubmit(inputOf(fields))
@@ -135,6 +139,9 @@ export function AdminItemForm({
       value: fields[name],
       onChange: (event: { target: { value: string } }) =>
         setFields({ ...fields, [name]: event.target.value }),
+      // Typing during a save would be thrown away. Read-only, so focus stays.
+      readOnly: pending,
+      'aria-disabled': pending || undefined,
       'aria-invalid': errorId ? true : undefined,
       'aria-describedby': describedBy || undefined,
     }
@@ -169,9 +176,7 @@ export function AdminItemForm({
       className="max-w-[720px]"
       onSubmit={submit}
     >
-      {/* Disabled while saving: typing would be thrown away, and Cancel couldn't
-          recall the request. */}
-      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4 [&_:is(input,textarea)[aria-disabled=true]]:cursor-not-allowed [&_:is(input,textarea)[aria-disabled=true]]:opacity-60">
         {field(
           'name',
           <Input
@@ -230,12 +235,18 @@ export function AdminItemForm({
             type="submit"
             size="sm"
             data-focus={focusId && `${focusId}-submit`}
+            pending={pending}
           >
             {submitLabel}
           </Button>
-          {onCancel && <TextButton onClick={onCancel}>Cancel</TextButton>}
+          {/* The request can't be recalled, so don't offer to. */}
+          {onCancel && (
+            <TextButton disabled={pending} onClick={onCancel}>
+              Cancel
+            </TextButton>
+          )}
         </div>
-      </fieldset>
+      </div>
     </form>
   )
 }

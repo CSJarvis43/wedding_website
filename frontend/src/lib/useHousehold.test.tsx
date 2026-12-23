@@ -24,7 +24,11 @@ describe('useHousehold', () => {
   it('returns the household from /me', async () => {
     stubFetch({
       [ME]: () =>
-        Response.json({ display_name: 'The Doe Family', has_address: false }),
+        Response.json({
+          id: 1,
+          display_name: 'The Doe Family',
+          has_address: false,
+        }),
     })
     const { wrapper } = setup()
 
@@ -32,6 +36,7 @@ describe('useHousehold', () => {
 
     await waitFor(() =>
       expect(result.current.data).toEqual({
+        id: 1,
         display_name: 'The Doe Family',
         has_address: false,
       }),
@@ -55,6 +60,7 @@ describe('useHousehold', () => {
     const fetchMock = stubFetch({})
     const { queryClient, wrapper } = setup()
     queryClient.setQueryData(HOUSEHOLD_ME_KEY, {
+      id: 1,
       display_name: 'The Doe Family',
       has_address: true,
     })

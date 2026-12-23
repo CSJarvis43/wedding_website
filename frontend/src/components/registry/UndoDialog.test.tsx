@@ -99,13 +99,32 @@ describe('undoing a claim', () => {
 
     await dialogGone()
     expect(server.sent()).toEqual([
-      ['DELETE', '/api/household/registry/claims/8', undefined],
+      ['DELETE', '/api/household/registry/claims/8?household_id=1', undefined],
     ])
     expect(screen.getByText('Yours (1)')).toBeInTheDocument()
     expect(screen.getByText('4 of 5 still needed')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus(),
     )
+  })
+
+  it("says so, and stays open, when another household's link has taken over", async () => {
+    const server = twoClaims()
+    renderRegistry()
+    const { user, dialog } = await openUndo()
+    server.state.household = 'The Roe Family'
+    server.state.remove = () =>
+      answer(409, "You're now signed in as another household")
+
+    await user.click(undo(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      "You're now signed in as The Roe Family, so nothing was undone.",
+    )
+    expect(dialog.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(
+      dialog.getByRole('button', { name: 'Back to the registry' }),
+    ).toBeInTheDocument()
   })
 
   it('goes to the claim button once nothing is yours', async () => {

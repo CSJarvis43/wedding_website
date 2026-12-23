@@ -228,7 +228,8 @@ def test_after_a_lookup_the_guest_can_read_their_household_and_save_an_address(
     assert me.status_code == 200
     assert me.json()["display_name"] == "The Doe Family"
 
-    assert client.put("/api/household/address", json=ADDRESS).status_code == 204
+    sent = {**ADDRESS, "household_id": me.json()["id"]}
+    assert client.put("/api/household/address", json=sent).status_code == 204
     with Session(engine) as session:
         actors = session.exec(
             select(AuditLog.actor).where(

@@ -261,7 +261,7 @@ def send_to_both(client, engine, body) -> list[tuple]:
     admins = add_household(engine, "The Roe Family", "fake-token-000000000005", **EARLIER_ADDRESS)
     assert client.post("/api/household/session", json={"token": guest_token}).status_code == 204
     login(client)
-    from_guest = client.put("/api/household/address", json=body)
+    from_guest = client.put("/api/household/address", json={**body, "household_id": guests.id})
     from_admin = put_address(client, admins.id, body)
     return [(from_guest, stored(engine, guests.id)), (from_admin, stored(engine, admins.id))]
 

@@ -142,10 +142,10 @@ export function NameLookupForm({
     <Button
       type="submit"
       className="self-start"
-      disabled={busy}
-      focusableWhenDisabled
+      pending={busy}
+      pendingLabel="Looking…"
     >
-      {busy ? 'Looking…' : label}
+      {label}
     </Button>
   )
 

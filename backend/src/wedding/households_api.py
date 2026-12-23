@@ -62,10 +62,9 @@ def _nickname(value: str | None) -> str | None:
 
 
 class GuestIn(ContactIn):
-    """A guest as the admin form sends one. Email and phone are checked as imports check them.
+    """A new guest as the admin form sends one. Email and phone are checked as imports check them.
 
-    Every field is required, though the optional ones may be null: a field left out of an edit
-    would otherwise clear what's stored.
+    Every field is required, though the optional ones may be null.
     """
 
     first_name: Name
@@ -73,6 +72,24 @@ class GuestIn(ContactIn):
     nickname: Annotated[str | None, AfterValidator(_nickname)]
     email: str | None
     phone: str | None
+
+
+# An edit changes only the fields it sends (#113): a form opened before another change would
+# otherwise write the old values back over it. The defaults are never validated or applied, so
+# a name or allowance left out is kept, and one sent as null is a 422.
+
+
+class HouseholdPatch(BaseModel):
+    display_name: Annotated[Name, AfterValidator(_household_name)] = ""
+    plus_one_allowance: Annotated[StrictInt, Field(ge=0, le=MAX_PLUS_ONES)] = 0
+
+
+class GuestPatch(ContactIn):
+    """Null clears a nickname, email or phone. They're checked as for a new guest."""
+
+    first_name: Name = ""
+    last_name: Name = ""
+    nickname: Annotated[str | None, AfterValidator(_nickname)] = None
 
 
 def _conflict(message: str) -> HTTPException:
@@ -226,18 +243,21 @@ def list_removed(_admin: CurrentAdmin, session: DbSession) -> Removed:
 
 @router.patch("/{household_id}", status_code=status.HTTP_204_NO_CONTENT)
 def edit_household(
-    household_id: int, body: HouseholdIn, _admin: CurrentAdmin, session: DbSession
+    household_id: int, body: HouseholdPatch, _admin: CurrentAdmin, session: DbSession
 ) -> None:
     lock_imports(session)
     household = _household(session, household_id)
+    changes = body.model_dump(exclude_unset=True)
+    name = changes.get("display_name", household.display_name)
     # Only a changed name is checked, so duplicates that already exist can still be edited.
-    if clean_name(body.display_name) != clean_name(household.display_name):
-        _check_household_name_free(session, body.display_name, household.id)
-    added = _added_plus_ones(session, household.id)
-    if body.plus_one_allowance < added:
-        raise _conflict(f"This household has already added {added}.")
-    household.display_name = body.display_name
-    household.plus_one_allowance = body.plus_one_allowance
+    if clean_name(name) != clean_name(household.display_name):
+        _check_household_name_free(session, name, household.id)
+    if "plus_one_allowance" in changes:
+        added = _added_plus_ones(session, household.id)
+        if changes["plus_one_allowance"] < added:
+            raise _conflict(f"This household has already added {added}.")
+    for field, value in changes.items():
+        setattr(household, field, value)
     session.commit()
 
 
@@ -257,14 +277,18 @@ def add_guest(
 
 @router.patch("/{household_id}/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)
 def edit_guest(
-    household_id: int, guest_id: int, body: GuestIn, _admin: CurrentAdmin, session: DbSession
+    household_id: int, guest_id: int, body: GuestPatch, _admin: CurrentAdmin, session: DbSession
 ) -> None:
     lock_imports(session)
     household = _household(session, household_id)
     guest = _guest(session, household, guest_id)
-    if _guest_key(body.first_name, body.last_name) != _guest_key(guest.first_name, guest.last_name):
-        _check_guest_name_free(session, household, body.first_name, body.last_name, guest.id)
-    _apply_guest(guest, body)
+    changes = body.model_dump(exclude_unset=True)
+    first = changes.get("first_name", guest.first_name)
+    last = changes.get("last_name", guest.last_name)
+    if _guest_key(first, last) != _guest_key(guest.first_name, guest.last_name):
+        _check_guest_name_free(session, household, first, last, guest.id)
+    for field, value in changes.items():
+        setattr(guest, field, value)
     session.commit()
 
 

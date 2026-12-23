@@ -64,7 +64,11 @@ describe('OpenLinkPage', () => {
     stubFetch({
       [SESSION]: opened,
       [ME]: () =>
-        Response.json({ display_name: 'The Doe Family', has_address: false }),
+        Response.json({
+          id: 1,
+          display_name: 'The Doe Family',
+          has_address: false,
+        }),
     })
     const router = renderRoute(`/h/${TOKEN}/address`)
 
@@ -266,6 +270,7 @@ describe('OpenLinkPage', () => {
       defaultOptions: { queries: { retry: false } },
     })
     queryClient.setQueryData(['household', 'me'], {
+      id: 1,
       display_name: 'The Doe Family',
       has_address: false,
     })

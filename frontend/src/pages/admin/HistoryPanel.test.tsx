@@ -772,6 +772,7 @@ describe('HistoryPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Edit Jane Doe' }))
     const dialog = within(await screen.findByRole('dialog'))
 
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
@@ -797,6 +798,7 @@ describe('HistoryPanel', () => {
       await screen.findByRole('button', { name: 'Edit Jane Doe' }),
     )
     const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText('First name'), 't')
     await user.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),

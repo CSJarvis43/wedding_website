@@ -236,7 +236,9 @@ function Preview({
       <div className="mt-10">
         <Button
           className="h-auto min-h-11 py-2 whitespace-normal"
-          disabled={nothingToAdd || confirming}
+          disabled={nothingToAdd}
+          pending={confirming}
+          pendingLabel="Importing…"
           onClick={onConfirm}
         >
           Add {plural(counts.new_households, 'household', 'households')} and{' '}
@@ -262,6 +264,11 @@ export function ImportGuestsPage() {
     onSuccess: () => {
       preview.reset()
       void queryClient.invalidateQueries({ queryKey: ['admin', 'households'] })
+      // Household pages already read hold the old details.
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'household'],
+        refetchType: 'all',
+      })
     },
   })
   useLoginRedirect(preview.error ?? confirm.error)
@@ -294,7 +301,7 @@ export function ImportGuestsPage() {
         className="mt-8 flex max-w-[720px] flex-col gap-4 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!file) return
+          if (!file || preview.isPending) return
           confirm.reset()
           preview.mutate(file)
         }}
@@ -321,7 +328,9 @@ export function ImportGuestsPage() {
           type="submit"
           variant="secondary"
           className="h-11 min-h-11 sm:mb-7"
-          disabled={!file || preview.isPending}
+          disabled={!file}
+          pending={preview.isPending}
+          pendingLabel="Reading…"
         >
           Preview
         </Button>
