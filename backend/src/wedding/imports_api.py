@@ -50,8 +50,9 @@ router = APIRouter(prefix="/api/admin/imports", tags=["admin"])
 TEMPLATE_COLUMNS = [*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]
 # Obviously fake examples, showing that one household spans several rows.
 TEMPLATE_EXAMPLES = [
-    ["The Doe Family", "Jane", "Doe", "", 1],
-    ["The Doe Family", "John", "Doe", "Johnny", 1],
+    ["The Doe Family", "Jane", "Doe", "", 1, ""],
+    ["The Doe Family", "John", "Doe", "Johnny", 1, ""],
+    ["The Doe Family", "Jim", "Doe", "", 1, "maybe"],
 ]
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
