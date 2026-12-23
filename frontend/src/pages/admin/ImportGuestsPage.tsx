@@ -30,12 +30,14 @@ export type GuestRow = {
   last_name: string
   nickname: string
   plus_ones: string
+  maybe: string
 }
 
 type PlannedGuest = {
   first_name: string
   last_name: string
   nickname: string | null
+  maybe: boolean
   status: 'new' | 'existing'
 }
 
@@ -55,7 +57,8 @@ export type ImportPlan = {
   counts: {
     new_households: number
     existing_households: number
-    new_guests: number
+    new_guests: number // invited ones
+    new_maybe_guests: number
     existing_guests: number
     flagged_rows: number
   }
@@ -65,7 +68,8 @@ const TEMPLATE_BASE = '/api/admin/imports/guests/template'
 
 function guestName(guest: PlannedGuest) {
   const nickname = guest.nickname ? ` “${guest.nickname}”` : ''
-  return `${guest.first_name}${nickname} ${guest.last_name}`
+  const maybe = guest.maybe ? ' (maybe)' : ''
+  return `${guest.first_name}${nickname} ${guest.last_name}${maybe}`
 }
 
 type ConfirmResult = { households_created: number; guests_created: number }
@@ -130,7 +134,7 @@ function Preview({
       h.status === 'existing' &&
       (h.note || h.guests.some((g) => g.status === 'existing')),
   )
-  const nothingToAdd = counts.new_guests === 0
+  const nothingToAdd = counts.new_guests + counts.new_maybe_guests === 0
 
   return (
     <div className="mt-10">
@@ -142,6 +146,9 @@ function Preview({
           {plural(counts.new_households, 'new household', 'new households')}
         </li>
         <li>{plural(counts.new_guests, 'new guest', 'new guests')}</li>
+        {counts.new_maybe_guests > 0 && (
+          <li>{counts.new_maybe_guests} maybe</li>
+        )}
         {counts.existing_guests > 0 && (
           <li>
             {plural(
@@ -246,8 +253,11 @@ function Preview({
           pendingLabel="Importing…"
           onClick={onConfirm}
         >
-          Add {plural(counts.new_households, 'household', 'households')} and{' '}
+          Add {plural(counts.new_households, 'household', 'households')}
+          {counts.new_maybe_guests > 0 ? ',' : ' and'}{' '}
           {plural(counts.new_guests, 'guest', 'guests')}
+          {counts.new_maybe_guests > 0 &&
+            ` and ${counts.new_maybe_guests} maybe`}
         </Button>
       </div>
     </div>
@@ -290,8 +300,9 @@ export function ImportGuestsPage() {
 
       <p className="mt-6 max-w-[720px] text-ink">
         Fill in a template with one row per guest. Guests with the same
-        household name become one household. Uploading the same file again only
-        adds what&apos;s new. Download the{' '}
+        household name become one household. Put &ldquo;yes&rdquo; in the Maybe
+        column for anyone you haven&apos;t decided to invite. Uploading the same
+        file again only adds what&apos;s new. Download the{' '}
         <a href={`${TEMPLATE_BASE}.csv`} download className={textLinkClass}>
           CSV template
         </a>{' '}
