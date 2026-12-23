@@ -579,3 +579,62 @@ describe('AddressPage without a personal link', () => {
     expect(screen.queryByLabelText('First name')).not.toBeInTheDocument()
   })
 })
+
+describe('a sign-in that ends while the address is being typed', () => {
+  it('asks for the name again after a refused save, then sends from an empty form', async () => {
+    let refuse = true
+    const { session, fetchMock } = stubServer({
+      [ADDRESS]: () => {
+        if (!refuse) return saved()
+        refuse = false
+        session.as = null
+        return notSignedIn()
+      },
+    })
+    session.as = DOE
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await screen.findByText(/^Signed in as/)
+    await fillIn(user)
+    await send(user)
+
+    expect(await screen.findByLabelText('First name')).toBeInTheDocument()
+    await waitFor(() => expect(title()).toHaveFocus())
+    // The header no longer says they're signed in.
+    await waitFor(() =>
+      expect(screen.queryByText(/^Signed in as/)).not.toBeInTheDocument(),
+    )
+
+    await giveName(user)
+
+    expect(await screen.findByLabelText('Street address')).toHaveValue('')
+    expect(screen.getByLabelText('ZIP code')).toHaveValue('')
+    await fillIn(user)
+    await send(user)
+    expect(
+      await screen.findByRole('heading', { name: 'Thank you!' }),
+    ).toBeInTheDocument()
+    expect(putCalls(fetchMock)).toHaveLength(2)
+  })
+
+  it('never shows a half-typed address to the next household', async () => {
+    const { session } = stubServer({
+      [LOOKUP]: () => {
+        session.as = ROE
+        return new Response(null, { status: 204 })
+      },
+    })
+    session.as = DOE
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+
+    await user.click(screen.getByRole('button', { name: 'Not you? Sign out' }))
+    await giveName(user)
+
+    expect(await screen.findByText(/^Hi, The Roe Family\./)).toBeInTheDocument()
+    for (const label of ['Street address', 'City', 'State', 'ZIP code']) {
+      expect(screen.getByLabelText(label)).toHaveValue('')
+    }
+  })
+})

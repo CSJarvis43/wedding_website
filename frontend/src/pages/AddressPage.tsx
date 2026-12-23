@@ -8,7 +8,11 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
 import { apiPut } from '@/lib/api'
-import { isOtherHousehold, isUnauthorized } from '@/lib/household'
+import {
+  isOtherHousehold,
+  isUnauthorized,
+  resetHousehold,
+} from '@/lib/household'
 import {
   EMPTY,
   focusFirstInvalid,
@@ -54,11 +58,17 @@ export function AddressPage() {
         void queryClient.invalidateQueries({ queryKey: ['household'] })
         return
       }
+      // The sign-in ended: the page asks for a name again.
+      if (isUnauthorized(error)) {
+        title.current?.focus()
+        void resetHousehold(queryClient)
+        return
+      }
       const fieldErrors = serverFieldErrors(error)
       if (Object.keys(fieldErrors).length > 0) {
         setErrors(fieldErrors)
         focusFirstInvalid(fieldErrors)
-      } else if (!isUnauthorized(error)) {
+      } else {
         setGeneral(true)
       }
     },
@@ -73,12 +83,22 @@ export function AddressPage() {
     },
   })
 
+  // Whoever gives their name next may be someone else, so what was typed goes at once.
+  if (lookup.asking && values !== EMPTY) {
+    setValues(EMPTY)
+    setErrors({})
+    setGeneral(false)
+    setRefusedFor(null)
+  }
+
   // Move focus to what just changed, so a screen reader or keyboard user isn't left behind.
   useEffect(() => {
     if (sent) thanks.current?.focus()
     else if (refocusForm.current) {
       refocusForm.current = false
-      document.getElementById(INPUT_ID.line1)?.focus()
+      // No form if they have signed out since: the name lookup's title instead.
+      const line1 = document.getElementById(INPUT_ID.line1)
+      ;(line1 ?? title.current)?.focus()
     }
   }, [sent])
 
