@@ -544,6 +544,23 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D28: A first home page, and the address form without a link (2026-12-23)
+
+**Context:** The home page was only a heading, and the address form could only be reached from a personal link, so the site couldn't be shared (#112).
+
+**Decision:**
+- The home page has the date, the names, the venue's address (linked to Google Maps), and a card each for the address form and the registry. The venue's street address is public.
+- The guest nav links to the address form and the registry. There is no RSVP button until there is an RSVP page.
+- A signed-out guest on `/address` gives their name first, with D24's lookup. It grants the same access as before: a stored address is still never shown (D8). The claim dialog and the address page share the sign-in logic (`useNameLookup`).
+- An address being typed is cleared as soon as the name lookup shows.
+- The photo panes (D19) are hidden while there are no photos, and the page is one centered column.
+
+**Why:** Guests can use the site from one link sent to everybody. Clearing the form keeps one guest's address from the next person on a shared device. Placeholder tiles look unfinished to a guest.
+
+**Rejected:** An address form open to anyone (nothing would tie the address to a household). Keeping what was typed for the same household only (a second rule, for a rare case).
+
+---
+
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
