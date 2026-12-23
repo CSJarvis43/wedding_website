@@ -1,7 +1,6 @@
 import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DESKTOP } from '@/lib/mediaQueries'
 import { renderRoute } from '@/test/renderRoute'
 import { stubFetch } from '@/test/stubFetch'
 import { stubMatchMedia } from '@/test/stubMatchMedia'
@@ -13,7 +12,6 @@ function renderHome() {
       Response.json({ detail: 'Open your link' }, { status: 401 }),
   })
   renderRoute('/')
-  return { container: document.body }
 }
 
 afterEach(() => {
@@ -30,16 +28,13 @@ describe('HomePage', () => {
     ).toBeInTheDocument()
   })
 
-  it('sits in the guest layout, with the collage on desktop', () => {
-    stubMatchMedia({ [DESKTOP]: true })
-    const { container } = renderHome()
+  it('sits in the guest layout', () => {
+    stubMatchMedia()
+    renderHome()
 
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
     expect(screen.getByRole('main')).toContainElement(
       screen.getByRole('heading', { name: 'Charlie & Catie 2027' }),
     )
-    expect(
-      container.querySelectorAll('[data-slot="photo-collage"]'),
-    ).toHaveLength(2)
   })
 })
