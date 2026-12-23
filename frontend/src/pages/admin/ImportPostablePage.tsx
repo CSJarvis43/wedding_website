@@ -546,7 +546,12 @@ export function ImportPostablePage() {
   const preview = useMutation({
     mutationFn: (upload: File) =>
       apiUpload<PostablePlan>('/api/admin/imports/postable/preview', upload),
-    onSuccess: (plan) => setRows(initialReview(plan)),
+    onMutate: () => previewGeneration.current,
+    // A new file's preview runs while an older one may still be on its way. Only the newest
+    // may fill the review: this handler runs for every one of them.
+    onSuccess: (plan, _upload, generation) => {
+      if (generation === previewGeneration.current) setRows(initialReview(plan))
+    },
   })
   useLoginRedirect(preview.error)
   const households = useQuery({

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -1430,6 +1430,44 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     expect(
       screen.getByRole('button', { name: /^Import \d+ rows?$/ }),
     ).toBeEnabled()
+  })
+})
+
+describe('ImportPostablePage: a slow preview', () => {
+  it('is dropped when another file has been previewed since', async () => {
+    const first = deferred()
+    let previews = 0
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => {
+        previews += 1
+        return previews === 1
+          ? first.promise
+          : Response.json(
+              postablePlan([rowPlan(2, { names_together: 'Newfile Person' })]),
+            )
+      },
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    await user.upload(
+      screen.getByLabelText(/spreadsheet/i),
+      csvFile('second.csv'),
+    )
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    await screen.findByText('Newfile Person')
+
+    await act(async () =>
+      first.release(
+        Response.json(
+          postablePlan([rowPlan(2, { names_together: 'Oldfile Person' })]),
+        ),
+      ),
+    )
+
+    expect(screen.getByText('Newfile Person')).toBeInTheDocument()
+    expect(screen.queryByText('Oldfile Person')).toBeNull()
   })
 })
 
