@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { Lock } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -124,6 +125,14 @@ function searchFor(
   return { search: query.toString() }
 }
 
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
 const ORDER_ERROR = '“From” is after “To”.'
 
 function DateFilter({
@@ -244,6 +253,25 @@ export function HistoryPanel({ id }: { id: string }) {
     setFilters((current) => ({ ...current, [name]: value }))
 
   const entries = history.data?.pages.flatMap((page) => page.entries) ?? []
+
+  // When gift claims appear: null once they have, undefined until an answer says. Kept
+  // apart from the rows, which a change of filter drops.
+  const [hiddenUntil, setHiddenUntil] = useState<string | null>()
+  const pages = history.data?.pages
+  // A later page can be the first to say they've appeared.
+  const answered = pages?.some((page) => page.claims_hidden_until === null)
+    ? null
+    : pages?.[0]?.claims_hidden_until
+  // They're never hidden again, whatever an older answer says.
+  if (answered !== undefined && hiddenUntil !== null) {
+    if (answered !== hiddenUntil) setHiddenUntil(answered)
+  }
+  const { registry_claim: claimLabel, ...otherTables } = TABLE_LABELS
+  const tables = {
+    [ALL]: 'Everything',
+    ...otherTables,
+    ...(hiddenUntil === null && { registry_claim: claimLabel! }),
+  }
   // Hidden while another try is under way, so a second failure is announced again. A 401
   // leaves for the login page.
   const failed =
@@ -290,7 +318,7 @@ export function HistoryPanel({ id }: { id: string }) {
           id="history-table"
           label="What"
           value={filters.table}
-          items={{ [ALL]: 'Everything', ...TABLE_LABELS }}
+          items={tables}
           onChange={set('table')}
         />
         <Filter
@@ -338,6 +366,13 @@ export function HistoryPanel({ id }: { id: string }) {
       >
         Clear filters
       </TextButton>
+      {/* Not a `Note`: there's at most one per page, and the address form has one. */}
+      {hiddenUntil && (
+        <p className="mt-2 flex items-start gap-2 text-ink-muted">
+          <Lock aria-hidden="true" className="mt-1 size-4 shrink-0" />
+          <span>Gift claims are hidden until {formatDay(hiddenUntil)}.</span>
+        </p>
+      )}
       {/* Always rendered, so the text is announced when it appears. */}
       <div role="status" className="mt-3 text-ink-muted empty:mt-0">
         {problem === 'unfinished' && <p>Finish the date to see changes.</p>}

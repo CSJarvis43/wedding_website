@@ -577,4 +577,76 @@ describe('HistoryPanel', () => {
       expect(region.getByRole('status')).toBeEmptyDOMElement()
     })
   })
+
+  describe('gift claims', () => {
+    // Noon UTC, so it's the same day in every zone the site is used from.
+    const REVEAL = '2027-11-20T12:00:00Z'
+    const NOTE = 'Gift claims are hidden until November 20, 2027.'
+
+    async function options(user: ReturnType<typeof userEvent.setup>) {
+      await user.click((await panel()).getByRole('combobox', { name: 'What' }))
+      await screen.findByRole('option', { name: 'Guest' })
+      return screen.getAllByRole('option').map((option) => option.textContent)
+    }
+
+    it('says when they appear, and offers no filter for them', async () => {
+      stubHistory({
+        [HISTORY]: () => historyPage([historyEntry()], null, REVEAL),
+      })
+      renderRoute('/admin/households/7')
+
+      expect(await (await panel()).findByText(NOTE)).toBeInTheDocument()
+      expect(await options(userEvent.setup())).not.toContain('Gift claim')
+    })
+
+    it('offers the filter and no note once they are revealed', async () => {
+      stubHistory({ [HISTORY]: () => historyPage([historyEntry()]) })
+      renderRoute('/admin/households/7')
+      await (await panel()).findByRole('listitem')
+
+      expect((await panel()).queryByText(/Gift claims/)).not.toBeInTheDocument()
+      expect(await options(userEvent.setup())).toContain('Gift claim')
+    })
+
+    it('offers neither before the first answer', async () => {
+      stubHistory({ [HISTORY]: () => new Promise<Response>(() => {}) })
+      renderRoute('/admin/households/7')
+
+      expect(await options(userEvent.setup())).not.toContain('Gift claim')
+      expect(screen.queryByText(/Gift claims/)).not.toBeInTheDocument()
+    })
+
+    it('keeps the note while other filters are being read', async () => {
+      stubHistory({
+        [HISTORY]: () => historyPage([historyEntry()], null, REVEAL),
+        [`${HISTORY}?action=delete`]: () => new Promise<Response>(() => {}),
+      })
+      renderRoute('/admin/households/7')
+      const region = await panel()
+      await region.findByText(NOTE)
+
+      await choose(userEvent.setup(), 'Action', 'Deleted')
+
+      expect(region.getByText(NOTE)).toBeInTheDocument()
+    })
+
+    it('drops the note when an older page says they are revealed', async () => {
+      stubHistory({
+        [HISTORY]: () => historyPage([historyEntry({ id: 4 })], 4, REVEAL),
+        [`${HISTORY}?before=4`]: () =>
+          historyPage([historyEntry({ id: 3 })], null, null),
+      })
+      renderRoute('/admin/households/7')
+      const region = await panel()
+      await region.findByText(NOTE)
+      const user = userEvent.setup()
+
+      await user.click(region.getByRole('button', { name: 'Show older' }))
+
+      await waitFor(() =>
+        expect(region.queryByText(NOTE)).not.toBeInTheDocument(),
+      )
+      expect(await options(user)).toContain('Gift claim')
+    })
+  })
 })
