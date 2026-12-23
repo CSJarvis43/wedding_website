@@ -16,6 +16,7 @@ import {
   resetHousehold,
   useMyClaims,
 } from '@/lib/household'
+import { MaybeSavedError } from '@/lib/lostAnswer'
 import {
   claimItem,
   isWebLink,
@@ -63,7 +64,7 @@ export function ClaimDialog({
     // Offline, fail at once rather than queue and send after the guest has moved on.
     networkMode: 'always',
     mutationFn: (sent: { quantity: number; householdId: number }) =>
-      claimItem(item.id, sent.quantity, sent.householdId),
+      claimItem(item.id, sent.quantity, sent.householdId, claims.data?.claims),
     // Awaited, so the page is up to date before the thank-you appears.
     onSuccess: () => refreshClaims(queryClient),
     onError: async (error) => {
@@ -295,9 +296,11 @@ export function ClaimDialog({
         <ErrorNote role="alert">
           {isOtherHousehold(error)
             ? `You're now signed in as ${me.data.display_name}. Check that's right, then try again.`
-            : onlyLeft(error) === null
-              ? 'Something went wrong. Try again.'
-              : `Only ${left} left`}
+            : error instanceof MaybeSavedError
+              ? error.message
+              : onlyLeft(error) === null
+                ? 'Something went wrong. Try again.'
+                : `Only ${left} left`}
         </ErrorNote>
       ) : null}
       {leave.isError ? (

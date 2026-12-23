@@ -1,3 +1,4 @@
+import { sendAndCheck } from './lostAnswer'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
 
 // An item as guests see it. It never says who claimed anything.
@@ -59,12 +60,27 @@ export function claimItem(
   quantity: number,
   // The household the page shows, not who to claim for: that's the cookie's.
   householdId: number,
+  // The household's claims before this one, to tell whether it saved.
+  before: Claim[] | undefined,
 ): Promise<unknown> {
-  return apiPost(CLAIMS_PATH, {
-    item_id: itemId,
-    quantity,
-    household_id: householdId,
-  })
+  return sendAndCheck<unknown>(
+    () =>
+      apiPost(CLAIMS_PATH, {
+        item_id: itemId,
+        quantity,
+        household_id: householdId,
+      }),
+    async () => {
+      const { claims } = await fetchMyClaims()
+      if (!before) throw new Error('nothing to compare with')
+      return claims.find(
+        (claim) =>
+          claim.item_id === itemId &&
+          claim.quantity === quantity &&
+          !before.some((old) => old.id === claim.id),
+      )
+    },
+  )
 }
 
 export function undoClaim(claimId: number): Promise<void> {
@@ -142,8 +158,24 @@ export function getAdminItems(): Promise<AdminRegistry> {
   return apiGet<AdminRegistry>(`${ADMIN_PATH}/items`)
 }
 
-export function createItem(input: ItemInput): Promise<AdminItem> {
-  return apiPost<AdminItem>(`${ADMIN_PATH}/items`, input)
+export function createItem(
+  input: ItemInput,
+  // The items on the list before this one, to tell whether it saved.
+  before: AdminItem[] | undefined,
+): Promise<AdminItem> {
+  return sendAndCheck(
+    () => apiPost<AdminItem>(`${ADMIN_PATH}/items`, input),
+    async () => {
+      const { items } = await getAdminItems()
+      if (!before) throw new Error('nothing to compare with')
+      return items.find(
+        (item) =>
+          item.name === input.name &&
+          item.store_url === input.store_url &&
+          !before.some((old) => old.id === item.id),
+      )
+    },
+  )
 }
 
 export function updateItem(
@@ -158,8 +190,26 @@ export function deleteItem(id: number): Promise<void> {
 }
 
 // An admin's mark: a claim with no household.
-export function markCovered(id: number, quantity: number): Promise<AdminItem> {
-  return apiPost<AdminItem>(`${ADMIN_PATH}/items/${id}/marks`, { quantity })
+export function markCovered(
+  id: number,
+  quantity: number,
+  // The item's marks before this one, to tell whether it saved.
+  before: AdminItem['admin_marks'] | undefined,
+): Promise<AdminItem> {
+  return sendAndCheck(
+    () => apiPost<AdminItem>(`${ADMIN_PATH}/items/${id}/marks`, { quantity }),
+    async () => {
+      const { items } = await getAdminItems()
+      if (!before) throw new Error('nothing to compare with')
+      const item = items.find((other) => other.id === id)
+      const added = item?.admin_marks.some(
+        (mark) =>
+          mark.quantity === quantity &&
+          !before.some((old) => old.id === mark.id),
+      )
+      return added ? item : undefined
+    },
+  )
 }
 
 export function removeMark(markId: number): Promise<void> {

@@ -2038,11 +2038,12 @@ describe('a mark that cannot be saved', () => {
       "Couldn't mark it covered. Try again.",
     )
     await focused('Mark covered')
+    // Once on load, once to see whether it saved, and once to refresh.
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => url === '/api/admin/registry/items',
       ),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
   })
 
   it('keeps the error in its row when another step is opened meanwhile', async () => {
@@ -2630,5 +2631,98 @@ describe('focus while a save has not been reported finished', () => {
     await finish()
 
     await focused('Remove mark: 1 on Dutch oven')
+  })
+})
+
+describe('a save whose answer is lost', () => {
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+  const UNSURE = "We couldn't tell if that saved. Check before trying again."
+  const ITEMS = '/api/admin/registry/items'
+  const MARKS = '/api/admin/registry/items/3/marks'
+  const added = item(9, 'Dutch oven', {
+    store_url: 'https://store.example.com/dutch-oven',
+  })
+
+  it('counts a new item that turns out to be there as saved', async () => {
+    let current: AdminItem[] = []
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => {
+        if (init?.method !== 'POST') return listOf(current)
+        current = [added]
+        return lost()
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem(VALID)
+
+    expect(await rows()).toHaveLength(1)
+    await waitFor(async () =>
+      expect((await addForm()).getByLabelText('Name')).toHaveValue(''),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toHaveLength(1)
+  })
+
+  it('says a new item failed when the list does not have it', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => (init?.method === 'POST' ? lost() : listOf([])),
+    })
+    renderRoute('/admin/registry')
+
+    const form = await addItem(VALID)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save the item. Try again.",
+    )
+    expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
+  })
+
+  it('says it cannot tell when the list cannot be read either', async () => {
+    let down = false
+    stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: (init) => {
+        if (init?.method === 'POST') down = true
+        return down ? lost() : listOf([])
+      },
+    })
+    renderRoute('/admin/registry')
+
+    await addItem(VALID)
+
+    expect(await screen.findByText(UNSURE)).toBeInTheDocument()
+  })
+
+  it('counts a mark that turns out to be there as saved', async () => {
+    let current = item(3, 'Dutch oven', { desired: 1 })
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      [ITEMS]: () => listOf([current]),
+      [MARKS]: () => {
+        current = {
+          ...current,
+          claimed: 1,
+          admin_marks: [{ id: 5, quantity: 1, created_at: 'x' }],
+        }
+        return lost()
+      },
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Mark covered: Dutch oven' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Mark covered' }))
+
+    expect(await screen.findByText('1 marked by you')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: /Mark covered/ })).toBeNull(),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes(fetchMock)).toHaveLength(1)
   })
 })

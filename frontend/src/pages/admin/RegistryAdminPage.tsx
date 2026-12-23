@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
 import { TextButton } from '@/components/ui/text-link'
+import { MaybeSavedError } from '@/lib/lostAnswer'
 import { ApiError } from '@/lib/api'
 import {
   type AdminItem,
@@ -292,7 +293,11 @@ export function RegistryAdminPage() {
   // Two clicks in one tick both come before `isPending` renders, and would add two items.
   const adding = useRef(false)
   const create = useMutation({
-    mutationFn: createItem,
+    mutationFn: (input: ItemInput) =>
+      createItem(
+        input,
+        queryClient.getQueryData<AdminRegistry>(REGISTRY_ADMIN_KEY)?.items,
+      ),
     onSuccess: () => {
       setAdded((count) => count + 1)
       clearStale()
@@ -300,7 +305,11 @@ export function RegistryAdminPage() {
       focusOn(`${ADD_FORM}-name`)
       return refresh()
     },
-    onError: () => focusOn(`${ADD_FORM}-submit`),
+    onError: () => {
+      // The list may hold what a lost answer didn't say. Not awaited: it can wait offline.
+      void refresh()
+      focusOn(`${ADD_FORM}-submit`)
+    },
     onSettled: () => {
       adding.current = false
     },
@@ -367,7 +376,14 @@ export function RegistryAdminPage() {
   const mark = useMutation({
     // Offline, fail at once rather than queue and send after the admin has moved on.
     networkMode: 'always',
-    mutationFn: ({ id, quantity }: MarkRequest) => markCovered(id, quantity),
+    mutationFn: ({ id, quantity }: MarkRequest) =>
+      markCovered(
+        id,
+        quantity,
+        queryClient
+          .getQueryData<AdminRegistry>(REGISTRY_ADMIN_KEY)
+          ?.items.find((item) => item.id === id)?.admin_marks,
+      ),
     onSuccess: async (saved, { id }) => {
       clearStale()
       showSaved(saved)
@@ -516,7 +532,9 @@ export function RegistryAdminPage() {
   function markErrorFor(item: AdminItem) {
     if (!markFailed(item)) return null
     if (onlyLeft(mark.error) === null) {
-      return "Couldn't mark it covered. Try again."
+      return mark.error instanceof MaybeSavedError
+        ? mark.error.message
+        : "Couldn't mark it covered. Try again."
     }
     if (step?.id === item.id && step.step === 'mark') return null
     const left = leftFor(item)

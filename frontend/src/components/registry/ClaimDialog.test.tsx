@@ -147,6 +147,40 @@ describe('claiming a gift', () => {
     ])
   })
 
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+  const UNSURE = "We couldn't tell if that saved. Check before trying again."
+
+  it('thanks the guest when the claim saved but its answer was lost', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      server.state.claims = [fakeClaim(9, 1, 1)]
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(server.sent()).toHaveLength(1)
+  })
+
+  it('says it cannot tell when the claim and the check both fail', async () => {
+    const server = fakeRegistry()
+    renderRegistry()
+    const { user, dialog } = await openClaim()
+    await dialog.findByText(`Claiming as ${DOE}`)
+    server.state.post = () => {
+      vi.stubGlobal('fetch', lost)
+      return lost()
+    }
+
+    await user.click(await confirm(dialog))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(UNSURE)
+  })
+
   it('thanks the guest, links to the store and marks the card', async () => {
     fakeRegistry()
     renderRegistry()
@@ -669,9 +703,21 @@ describe('a gift covered by your own claim', () => {
       return answer(500)
     }
     await user.click(await confirm(dialog))
-    await dialog.findByRole('alert')
 
+    await dialog.findByRole('heading', { name: 'Thank you!' })
+    expect(dialog.queryByText(/Someone else/)).not.toBeInTheDocument()
+  })
+
+  it('says how much is yours when the rest went to someone else', async () => {
+    const server = fakeRegistry({
+      items: [fakeItem(1, { desired: 2, claimed: 1 })],
+      claims: [fakeClaim(9, 1, 1)],
+    })
+    renderRegistry()
+    const { user, dialog } = await openClaim('Get another')
+    server.state.items = [fakeItem(1, { desired: 2, claimed: 2 })]
     server.state.post = () => answer(409, 'Only 0 left')
+
     await user.click(await confirm(dialog))
 
     expect(await dialog.findByText(covered(1))).toBeInTheDocument()

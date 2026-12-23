@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TextButton } from '@/components/ui/text-link'
 import { Textarea } from '@/components/ui/textarea'
+import { MaybeSavedError } from '@/lib/lostAnswer'
 import { ApiError } from '@/lib/api'
 import {
   centsToDollars,
@@ -79,6 +80,7 @@ function serverMessage(error: unknown): string {
     return `Check these fields: ${refused.map((f) => LABELS[f]).join(', ')}.`
   }
   if (error instanceof ApiError && error.detail) return error.detail
+  if (error instanceof MaybeSavedError) return error.message
   return "Couldn't save the item. Try again."
 }
 
