@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from wedding.models import Guest, Household
 from wedding.names import clean_name
+from wedding.visibility import guest_visible
 
 MIN_PREFIX_LETTERS = 3
 SHORT_NAME_LETTERS = 5
@@ -66,7 +67,7 @@ def _first_name_matches(typed: str, stored: str | None) -> bool:
 def match_households(session: Session, first_name: str, last_name: str) -> list[Household]:
     """The active households with a guest whose names match the typed ones, ordered by id.
 
-    Guests added by a household and removed guests or households are never matched.
+    Maybe guests, guests added by a household and removed guests or households are never matched.
     """
     first = clean_name(first_name)
     last = clean_name(last_name)
@@ -76,7 +77,7 @@ def match_households(session: Session, first_name: str, last_name: str) -> list[
         select(Guest, Household)
         .join(Household, col(Guest.household_id) == col(Household.id))
         .where(
-            col(Guest.deleted_at).is_(None),
+            guest_visible(),
             col(Household.deleted_at).is_(None),
             col(Guest.added_by_household).is_(False),
         )

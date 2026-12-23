@@ -237,3 +237,16 @@ def test_after_a_lookup_the_guest_can_read_their_household_and_save_an_address(
             )
         ).all()
     assert actors == [f"household:{households['doe']}"]
+
+
+def test_a_maybe_guest_gets_the_same_answer_as_an_unknown_name(client, households, engine):
+    with Session(engine) as session:
+        guest = session.exec(select(Guest).where(Guest.household_id == households["doe"])).one()
+        guest.maybe = True
+        session.commit()
+
+    response = lookup(client)
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND
+    assert "set-cookie" not in response.headers
