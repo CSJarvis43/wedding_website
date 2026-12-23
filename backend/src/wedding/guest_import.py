@@ -168,22 +168,35 @@ def plan_import(
         valid_rows.extend(group.rows)
         given = next(iter(group.plus_ones.values()), None)
         match = existing.get(key)
-        guests_there = known_guests.get(match.id, set()) if match else set()
-        guests = [
-            PlannedGuest(
-                first_name=r.first_name,
-                last_name=r.last_name,
-                nickname=r.nickname or None,
-                status="existing"
-                if (clean_name(r.first_name), clean_name(r.last_name)) in guests_there
-                else "new",
+        guests_there = known_guests.get(match.id, {}) if match else {}
+        guests: list[PlannedGuest] = []
+        # An import only adds (D18), so say which of the file's nicknames won't be saved.
+        kept_nicknames: list[str] = []
+        for r in group.rows:
+            name = (clean_name(r.first_name), clean_name(r.last_name))
+            there = name in guests_there
+            nickname = guests_there[name] if there else r.nickname or None
+            if there and r.nickname and r.nickname != nickname:
+                who = f"{r.first_name} {r.last_name}"
+                kept = (
+                    f"{who}’s nickname stays “{nickname}”."
+                    if nickname
+                    else (f"{who} gets no nickname.")
+                )
+                kept_nicknames.append(f"{kept} The file says “{r.nickname}”.")
+            guests.append(
+                PlannedGuest(
+                    first_name=r.first_name,
+                    last_name=r.last_name,
+                    nickname=nickname,
+                    status="existing" if there else "new",
+                )
             )
-            for r in group.rows
-        ]
         if match:
             note = None
             if given is not None and given != match.plus_one_allowance:
                 note = f"Plus-ones stays at {match.plus_one_allowance}. The file says {given}."
+            note = " ".join(filter(None, [note, *kept_nicknames])) or None
             households.append(
                 PlannedHousehold(
                     id=match.id,
@@ -333,7 +346,7 @@ def _flag_removed(
     session: Session,
     groups: dict[str, _Group],
     existing: dict[str, Household],
-    known_guests: dict[int, set[tuple[str, str]]],
+    known_guests: dict[int, dict[tuple[str, str], str | None]],
     flagged: dict[int, str],
 ) -> None:
     """Flag and drop the rows of removed households and guests, so a re-import can't add them
@@ -364,7 +377,7 @@ def _flag_removed(
         # Every active household with this name, since duplicates made earlier still exist.
         gone = {
             guest for id_ in same_named[key] for guest in removed_guests.get(id_, set())
-        } - known_guests.get(match.id, set())
+        } - known_guests.get(match.id, {}).keys()
         kept = []
         for r in group.rows:
             if (clean_name(r.first_name), clean_name(r.last_name)) in gone:
@@ -376,8 +389,8 @@ def _flag_removed(
 
 def _existing_guests(
     session: Session, household_ids: list[int], *, removed: bool = False
-) -> dict[int, set[tuple[str, str]]]:
-    """Cleaned (first, last) names of active (or removed) guests, by household."""
+) -> dict[int, dict[tuple[str, str], str | None]]:
+    """Active (or removed) guests by household: cleaned (first, last) name to stored nickname."""
     if not household_ids:
         return {}
     deleted = col(Guest.deleted_at)
@@ -386,9 +399,8 @@ def _existing_guests(
         .where(col(Guest.household_id).in_(household_ids))
         .where(deleted.is_not(None) if removed else deleted.is_(None))
     )
-    found: dict[int, set[tuple[str, str]]] = {}
+    found: dict[int, dict[tuple[str, str], str | None]] = {}
     for guest in guests:
-        found.setdefault(guest.household_id, set()).add(
-            (clean_name(guest.first_name), clean_name(guest.last_name))
-        )
+        key = (clean_name(guest.first_name), clean_name(guest.last_name))
+        found.setdefault(guest.household_id, {})[key] = guest.nickname
     return found

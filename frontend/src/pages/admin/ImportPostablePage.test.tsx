@@ -727,6 +727,41 @@ describe('ImportPostablePage: picking new or existing values', () => {
   })
 })
 
+describe('ImportPostablePage: picking a value in a skipped row', () => {
+  const skipped = rowPlan(2, {
+    default_action: 'skip',
+    display_name: {
+      postable: 'Jane and John Doe',
+      differs: true,
+      errors: [],
+    },
+  })
+
+  it('ticks "Import this row", and unticking the pick leaves it', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [HOUSEHOLDS_URL]: () => Response.json(households),
+      [PREVIEW_URL]: () => Response.json(postablePlan([skipped])),
+    })
+    renderRoute('/admin/import/postable')
+    const user = await choose(csvFile())
+    const include = await screen.findByRole('checkbox', {
+      name: 'Import this row',
+    })
+    expect(include).not.toBeChecked()
+    const useName = screen.getByRole('checkbox', {
+      name: "Use Postable's name",
+    })
+
+    await user.click(useName)
+    expect(include).toBeChecked()
+
+    await user.click(include)
+    await user.click(useName)
+    expect(include).not.toBeChecked()
+  })
+})
+
 describe('ImportPostablePage: confirming', () => {
   const CONFIRM_URL = '/api/admin/imports/postable'
   const janeRow = rowPlan(2, {
@@ -1276,7 +1311,8 @@ describe('ImportPostablePage: a household change that is still loading', () => {
     }
     expect(ticks()).toEqual([false, false, false, false])
     await user.click(boxes(/Row 2/)[0])
-    expect(ticks()).toEqual([true, false, false, false])
+    // Picking a new value includes the row.
+    expect(ticks()).toEqual([true, false, false, true])
   })
 
   describe('when the household is changed again before the answer', () => {

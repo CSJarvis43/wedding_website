@@ -246,6 +246,18 @@ function HouseholdSelect({
   )
 }
 
+// How many new values the admin has picked in a row.
+function picks(choice: ReviewRow['choice']) {
+  return [
+    choice.useNewAddress,
+    choice.usePostableName,
+    ...Object.values(choice.people).flatMap((p) => [
+      p.useNewEmail,
+      p.useNewPhone,
+    ]),
+  ].filter(Boolean).length
+}
+
 function RowPanel({
   item,
   households,
@@ -292,8 +304,12 @@ function RowPanel({
   useLoginRedirect(resolve.error)
   const addressId = useId()
   const nameId = useId()
-  const setChoice = (patch: Partial<ReviewRow['choice']>) =>
-    onChange({ ...item, choice: { ...item.choice, ...patch } })
+  const setChoice = (patch: Partial<ReviewRow['choice']>) => {
+    const choice = { ...item.choice, ...patch }
+    // Picking a new value asks for it to be saved, so its row is included.
+    if (picks(choice) > picks(item.choice)) choice.apply = true
+    onChange({ ...item, choice })
+  }
   const reasonId = useId()
   const importable = hasImportable(plan)
   const nothingToChange =

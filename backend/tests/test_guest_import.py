@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from wedding.guest_import import GuestRow, plan_import, rows_from_spreadsheet
 from wedding.models import Guest, Household
@@ -341,3 +341,23 @@ def test_a_guest_removed_from_a_duplicate_household_is_not_added_to_the_other(se
     plan = plan_import(session, [row(2, "The Doe Family", "John", "Doe")])
 
     assert [f.row for f in plan.flagged] == [2]
+
+
+@pytest.mark.parametrize(
+    ("stored", "note"),
+    [
+        ("JJ", "Jane Doe’s nickname stays “JJ”. The file says “Janey”."),
+        (None, "Jane Doe gets no nickname. The file says “Janey”."),
+    ],
+)
+def test_an_existing_guest_shows_the_nickname_that_is_kept(session, stored, note):
+    add_household(session, "The Doe Family", guests=[("Jane", "Doe")])
+    guest = session.exec(select(Guest)).one()
+    guest.nickname = stored
+    session.commit()
+
+    plan = plan_import(session, [row(2, "The Doe Family", "Jane", "Doe", nickname="Janey")])
+
+    (household,) = plan.households
+    assert [g.nickname for g in household.guests] == [stored]
+    assert household.note == note
