@@ -562,6 +562,18 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ---
 
+## D29: Site photos: a public R2 bucket, listed by a committed file (2026-12-23)
+
+**Context:** The collage panes (D19) need the couple's own photos, and photos are never committed to this public repo. D5's bucket is for guest uploads and stays private.
+
+**Decision:** The site's own images go in a second, public R2 bucket, separate from guest uploads. Collage photos go under `collage/`, and `registry/` is reserved for #73. A committed JSON file lists the object keys. A local command imports photos with a token that can only read and write this bucket, so the deployed API holds no R2 credentials for them. Production serves them from a custom domain on Cloudflare, and `r2.dev` is for local previews only.
+
+**Why:** R2 public access is per bucket, so separate buckets keep guest photos private. A committed list needs no server code or extra request, and changes are reviewed like any other.
+
+**Rejected:** Sharing the guest upload bucket (it would become public). Listing the bucket from the API (credentials on the server and a request on every page). Committing the photos (public repo, kept in history). An admin page now (more work than an occasional command). `r2.dev` in production (rate-limited, uncached, and Cloudflare says not to).
+
+---
+
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
