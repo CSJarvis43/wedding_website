@@ -187,13 +187,21 @@ def undo_claim(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# Admin management (#77). Every admin response is built by `admin_items`, so the reveal-gated
-# `claimers` list (#82) is added in this one place.
+# Admin management (#77). Every admin response is built by `admin_items`, the one place that
+# decides whether `claimers` is in it (#82).
 
 
-def admin_item(item: RegistryItem, claimed: int, admin_marks: list[RegistryClaim]) -> dict:
-    """An item as admins see it: the real claimed count (never clamped) and the admin's marks."""
-    return {
+def admin_item(
+    item: RegistryItem,
+    claimed: int,
+    admin_marks: list[RegistryClaim],
+    claimers: list[dict] | None = None,
+) -> dict:
+    """An item as admins see it: the real claimed count (never clamped) and the admin's marks.
+
+    `claimers` is None before the reveal, which leaves the key out altogether.
+    """
+    shown = {
         **public_item(item, claimed),
         "claimed": claimed,
         "position": item.position,
@@ -203,6 +211,9 @@ def admin_item(item: RegistryItem, claimed: int, admin_marks: list[RegistryClaim
             for mark in admin_marks
         ],
     }
+    if claimers is not None:
+        shown["claimers"] = claimers
+    return shown
 
 
 MAX_DESIRED = 1000  # a typo can't make a nine-digit gift count
@@ -263,6 +274,10 @@ class ItemPatch(BaseModel):
         return note or None
 
 
+class MarkIn(BaseModel):
+    quantity: Int4
+
+
 class Order(BaseModel):
     ids: list[StrictInt] = Field(max_length=1000)
 
@@ -271,8 +286,36 @@ CurrentAdmin = Annotated[AdminUser, Depends(require_admin)]
 Now = Annotated[datetime, Depends(get_now)]
 
 
-def admin_items(session: Session, items: list[RegistryItem]) -> list[dict]:
-    """Every admin response is built here: one totals query and one marks query for all items."""
+def claimers_by_item(session: Session, item_ids: list[int]) -> dict[int, list[dict]]:
+    """Who claimed each item, oldest first. Only call this once claims are revealed.
+
+    Removed households are included: their claims still count towards the total.
+    """
+    claimers: dict[int, list[dict]] = {item_id: [] for item_id in item_ids}
+    if item_ids:
+        for claim, display_name in session.exec(
+            select(RegistryClaim, Household.display_name)
+            .join(Household, col(Household.id) == col(RegistryClaim.household_id))
+            .where(col(RegistryClaim.item_id).in_(item_ids))
+            .order_by(col(RegistryClaim.id))
+        ):
+            claimers[claim.item_id].append(
+                {
+                    "claim_id": claim.id,
+                    "household_id": claim.household_id,
+                    "display_name": display_name,
+                    "quantity": claim.quantity,
+                    "created_at": claim.created_at,
+                }
+            )
+    return claimers
+
+
+def admin_items(session: Session, items: list[RegistryItem], now: datetime) -> list[dict]:
+    """Every admin response is built here, with one query of each kind for all the items.
+
+    Before the reveal the claimers aren't queried, so no household name is even loaded.
+    """
     ids = [item.id for item in items]
     claimed = registry.totals(session, ids)
     marks: dict[int, list[RegistryClaim]] = {item_id: [] for item_id in ids}
@@ -283,7 +326,11 @@ def admin_items(session: Session, items: list[RegistryItem]) -> list[dict]:
             .order_by(col(RegistryClaim.id))
         ):
             marks[mark.item_id].append(mark)
-    return [admin_item(item, claimed[item.id], marks[item.id]) for item in items]
+    revealed = registry.claims_revealed(now, get_settings().registry_reveal_at)
+    claimers = claimers_by_item(session, ids) if revealed else {}
+    return [
+        admin_item(item, claimed[item.id], marks[item.id], claimers.get(item.id)) for item in items
+    ]
 
 
 def active_items(session: Session) -> list[RegistryItem]:
@@ -302,12 +349,12 @@ def admin_list_items(_admin: CurrentAdmin, session: DbSession, now: Now) -> dict
     return {
         "revealed": registry.claims_revealed(now, reveal_at),
         "reveal_at": reveal_at,
-        "items": admin_items(session, active_items(session)),
+        "items": admin_items(session, active_items(session), now),
     }
 
 
 @admin_router.post("/items", status_code=status.HTTP_201_CREATED)
-def create_item(body: ItemCreate, _admin: CurrentAdmin, session: DbSession) -> dict:
+def create_item(body: ItemCreate, _admin: CurrentAdmin, session: DbSession, now: Now) -> dict:
     last = session.exec(
         select(func.max(RegistryItem.position)).where(col(RegistryItem.deleted_at).is_(None))
     ).one()
@@ -322,7 +369,7 @@ def create_item(body: ItemCreate, _admin: CurrentAdmin, session: DbSession) -> d
     )
     session.add(item)
     session.commit()
-    return admin_items(session, [item])[0]
+    return admin_items(session, [item], now)[0]
 
 
 def active_item(session: Session, item_id: int) -> RegistryItem:
@@ -341,18 +388,62 @@ def active_item(session: Session, item_id: int) -> RegistryItem:
 
 
 @admin_router.patch("/items/{item_id}")
-def edit_item(item_id: int, body: ItemPatch, _admin: CurrentAdmin, session: DbSession) -> dict:
+def edit_item(
+    item_id: int, body: ItemPatch, _admin: CurrentAdmin, session: DbSession, now: Now
+) -> dict:
     item = active_item(session, item_id)
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(item, "quantity_desired" if field == "desired" else field, value)
     session.commit()
-    return admin_items(session, [item])[0]
+    return admin_items(session, [item], now)[0]
 
 
 @admin_router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_item(item_id: int, _admin: CurrentAdmin, session: DbSession) -> None:
     """Soft delete: the claims stay, and the audit log records the change (D15)."""
     active_item(session, item_id).deleted_at = datetime.now(UTC)
+    session.commit()
+
+
+@admin_router.post("/items/{item_id}/marks", status_code=status.HTTP_201_CREATED)
+def mark_covered(
+    item_id: int, body: MarkIn, _admin: CurrentAdmin, session: DbSession, now: Now
+) -> dict:
+    """Mark units of an item as covered: a claim with no household.
+
+    It goes through `registry.claim`, so the item's row lock stops a mark and a guest's claim
+    both taking the last unit. As for a guest's claim, the response is built before the commit.
+    """
+    try:
+        if not 1 <= item_id <= MAX_INT:  # no row has another id
+            raise registry.ItemNotFound
+        registry.claim(session, item_id, None, body.quantity)
+    except registry.ItemNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found") from None
+    except registry.NotEnoughLeft as short:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only {short.remaining} left") from None
+    result = admin_items(session, [session.get(RegistryItem, item_id)], now)[0]
+    session.commit()
+    return result
+
+
+@admin_router.delete("/marks/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_mark(
+    claim_id: Annotated[int, Path(ge=1, le=MAX_INT)], _admin: CurrentAdmin, session: DbSession
+) -> None:
+    """Take back an admin's mark.
+
+    A household's claim is a 404, the same as a missing id, so the answer never says that one
+    exists.
+    """
+    mark = session.exec(
+        select(RegistryClaim).where(
+            RegistryClaim.id == claim_id, col(RegistryClaim.household_id).is_(None)
+        )
+    ).one_or_none()
+    if mark is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Mark not found")
+    session.delete(mark)
     session.commit()
 
 

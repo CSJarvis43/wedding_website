@@ -1,9 +1,10 @@
 """The admin registry API: serializers, list, create, edit, remove and reorder."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from pg_helpers import add_household
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
@@ -165,8 +166,6 @@ def test_list_has_active_items_in_position_then_id_order(signed_in, engine):
 
 
 def test_list_counts_household_claims_and_admin_marks(signed_in, engine):
-    from pg_helpers import add_household
-
     item_id = add_item(engine, desired=4)
     with engine.begin() as conn:
         household_id = add_household(conn)
@@ -192,14 +191,76 @@ def test_list_shows_the_real_count_when_an_item_is_over_claimed(signed_in, engin
     assert (item["claimed"], item["over_claimed"]) == (3, True)
 
 
-def test_list_has_no_claimers_even_after_the_reveal(signed_in, engine):
-    add_item(engine)
-    app.dependency_overrides[get_now] = lambda: datetime(2100, 1, 1, tzinfo=UTC)
+# Claimers (#82). The test settings' reveal date is 2099-01-01 UTC.
+
+REVEAL_AT = datetime(2099, 1, 1, tzinfo=UTC)
+JUST_BEFORE = REVEAL_AT - timedelta(microseconds=1)
+FAMILY = "The Doe Family"
+
+
+def set_now(moment: datetime) -> None:
+    app.dependency_overrides[get_now] = lambda: moment
+
+
+def make_family(engine, **fields) -> int:
+    with engine.begin() as conn:
+        return add_household(conn, display_name=FAMILY, **fields)
+
+
+def assert_hides_claimers(response) -> None:
+    assert response.is_success
+    for leak in ('"claimers"', '"household_id"', '"display_name"', FAMILY):
+        assert leak not in response.text
+
+
+def test_before_the_reveal_no_response_names_a_claimer(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 2)
+    set_now(JUST_BEFORE)
+
+    listed = signed_in.get(ITEMS)
+
+    assert listed.json()["revealed"] is False
+    assert_hides_claimers(listed)
+    assert_hides_claimers(signed_in.patch(f"{ITEMS}/{item_id}", json={"note": "Any colour"}))
+    assert_hides_claimers(signed_in.post(ITEMS, json=VALID))
+
+
+@pytest.mark.parametrize("now", [REVEAL_AT, REVEAL_AT + timedelta(days=1)], ids=["at", "after"])
+def test_from_the_reveal_on_each_item_lists_its_claimers(signed_in, engine, now):
+    item_id = add_item(engine, desired=4)
+    add_item(engine, "Stand mixer", position=1)
+    family = make_family(engine)
+    removed = make_family(engine, deleted_at=datetime.now(UTC))
+    add_claim(engine, item_id, family, 1)
+    add_claim(engine, item_id, None, 1)
+    add_claim(engine, item_id, removed, 2)
+    set_now(now)
 
     body = signed_in.get(ITEMS).json()
 
     assert body["revealed"] is True
-    assert "claimers" not in body["items"][0]
+    oven, mixer = body["items"]
+    assert mixer["claimers"] == []
+    first, second = oven["claimers"]
+    assert set(first) == {"claim_id", "household_id", "display_name", "quantity", "created_at"}
+    assert first["claim_id"] < second["claim_id"]
+    assert (first["household_id"], first["display_name"], first["quantity"]) == (family, FAMILY, 1)
+    # A removed household's claim still counts, so it is still listed.
+    assert (second["household_id"], second["quantity"]) == (removed, 2)
+    assert datetime.fromisoformat(first["created_at"]).tzinfo is not None
+
+
+def test_create_and_patch_answers_have_claimers_from_the_reveal(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 1)
+    set_now(REVEAL_AT)
+
+    patched = signed_in.patch(f"{ITEMS}/{item_id}", json={"note": "Any colour"}).json()
+    created = signed_in.post(ITEMS, json=VALID).json()
+
+    assert [claimer["display_name"] for claimer in patched["claimers"]] == [FAMILY]
+    assert created["claimers"] == []
 
 
 # Create
@@ -509,6 +570,147 @@ def test_remove_requires_login(client, engine):
 
     assert client.delete(item_url(item_id)).status_code == 401
     assert stored(engine, item_id).deleted_at is None
+
+
+# Mark covered (#82)
+
+
+def marks_url(item_id) -> str:
+    return f"{ITEMS}/{item_id}/marks"
+
+
+def claim_quantities(engine) -> list[tuple[int | None, int]]:
+    """Every claim as (household_id, quantity), oldest first. None is an admin's mark."""
+    with Session(engine) as session:
+        claims = session.exec(select(RegistryClaim).order_by(RegistryClaim.id))
+        return [(claim.household_id, claim.quantity) for claim in claims]
+
+
+def test_mark_requires_login(client, engine):
+    item_id = add_item(engine)
+
+    assert client.post(marks_url(item_id), json={"quantity": 1}).status_code == 401
+    assert claim_quantities(engine) == []
+
+
+def test_mark_returns_the_item_with_the_new_count(signed_in, engine):
+    item_id = add_item(engine, desired=4)
+
+    response = signed_in.post(marks_url(item_id), json={"quantity": 3})
+
+    assert response.status_code == 201
+    body = response.json()
+    assert (body["id"], body["claimed"], body["desired"]) == (item_id, 3, 4)
+    assert [mark["quantity"] for mark in body["admin_marks"]] == [3]
+    assert datetime.fromisoformat(body["admin_marks"][0]["created_at"]).tzinfo is not None
+    assert claim_quantities(engine) == [(None, 3)]
+
+
+def test_mark_is_audited_with_the_admin_as_actor(signed_in, engine, admin):
+    item_id = add_item(engine)
+
+    signed_in.post(marks_url(item_id), json={"quantity": 1})
+
+    [row] = audit_rows(engine, "registry_claim", "insert")
+    assert (row.actor, row.household_id) == (f"admin:{admin.id}", None)
+
+
+def test_mark_of_a_missing_or_removed_item_is_404(signed_in, engine):
+    removed = add_item(engine, "Removed", deleted_at=datetime.now(UTC))
+
+    for item_id in (9999, removed, 0, 2**31):
+        response = signed_in.post(marks_url(item_id), json={"quantity": 1})
+        assert (response.status_code, response.json()) == (404, {"detail": "Item not found"})
+
+
+@pytest.mark.parametrize("quantity", [0, True, 1.5, "2"])
+def test_mark_rejects_a_bad_quantity(signed_in, engine, quantity):
+    item_id = add_item(engine)
+
+    response = signed_in.post(marks_url(item_id), json={"quantity": quantity})
+
+    assert response.status_code == 422
+    assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
+    assert claim_quantities(engine) == []
+
+
+def test_mark_cannot_cover_more_than_is_left(signed_in, engine):
+    item_id = add_item(engine, desired=3)
+    add_claim(engine, item_id, make_family(engine), 2)
+
+    too_many = signed_in.post(marks_url(item_id), json={"quantity": 2})
+    signed_in.post(marks_url(item_id), json={"quantity": 1})
+    none_left = signed_in.post(marks_url(item_id), json={"quantity": 1})
+
+    assert (too_many.status_code, too_many.json()) == (409, {"detail": "Only 1 left"})
+    assert (none_left.status_code, none_left.json()) == (409, {"detail": "Only 0 left"})
+    assert [quantity for _, quantity in claim_quantities(engine)] == [2, 1]
+
+
+def test_mark_answer_names_claimers_only_from_the_reveal(signed_in, engine):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, make_family(engine), 1)
+
+    set_now(JUST_BEFORE)
+    assert_hides_claimers(signed_in.post(marks_url(item_id), json={"quantity": 1}))
+
+    set_now(REVEAL_AT)
+    body = signed_in.post(marks_url(item_id), json={"quantity": 1}).json()
+    assert [claimer["display_name"] for claimer in body["claimers"]] == [FAMILY]
+
+
+# Remove a mark (#82)
+
+
+def mark_url(claim_id) -> str:
+    return f"/api/admin/registry/marks/{claim_id}"
+
+
+def claim_ids(engine) -> list[int]:
+    with Session(engine) as session:
+        return list(session.exec(select(RegistryClaim.id).order_by(RegistryClaim.id)))
+
+
+def test_remove_mark_requires_login(client, engine):
+    add_claim(engine, add_item(engine), None, 1)
+    [mark_id] = claim_ids(engine)
+
+    assert client.delete(mark_url(mark_id)).status_code == 401
+    assert claim_quantities(engine) == [(None, 1)]
+
+
+def test_remove_mark_restores_the_count_and_is_audited(signed_in, engine, admin):
+    item_id = add_item(engine)
+    add_claim(engine, item_id, None, 2)
+    [mark_id] = claim_ids(engine)
+
+    response = signed_in.delete(mark_url(mark_id))
+
+    assert response.status_code == 204
+    [item] = signed_in.get(ITEMS).json()["items"]
+    assert (item["claimed"], item["admin_marks"]) == (0, [])
+    [row] = audit_rows(engine, "registry_claim", "delete")
+    assert row.actor == f"admin:{admin.id}"
+
+
+def test_remove_mark_never_touches_a_household_claim(signed_in, engine):
+    item_id = add_item(engine)
+    family = make_family(engine)
+    add_claim(engine, item_id, family, 1)
+    add_claim(engine, item_id, None, 1)
+    household_claim, mark = claim_ids(engine)
+    assert signed_in.delete(mark_url(mark)).status_code == 204
+
+    # The same answer for someone's claim as for no claim, so it can't be used to probe.
+    for claim_id in (household_claim, 9999, mark):
+        response = signed_in.delete(mark_url(claim_id))
+        assert (response.status_code, response.json()) == (404, {"detail": "Mark not found"})
+    assert claim_quantities(engine) == [(family, 1)]
+
+
+@pytest.mark.parametrize("claim_id", [0, 2**31])
+def test_remove_mark_rejects_an_impossible_id(signed_in, claim_id):
+    assert signed_in.delete(mark_url(claim_id)).status_code == 422
 
 
 # Reorder

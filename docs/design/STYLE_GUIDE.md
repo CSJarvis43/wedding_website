@@ -343,14 +343,13 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 
 ### Registry list
 - White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
-- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks how many; where that step appears is decided in [#82](https://github.com/CSJarvis43/wedding_website/issues/82).
-- A gift marked by an admin shows "N marked by you" and a "Remove mark" text button.
+- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks inline in the row, one question open on the page at a time: the quantity picker when more than one is left, or "Mark [name] as covered?" for the last one, then "Mark covered" and "Cancel". If the list changes so nothing is left, it says "This gift is already covered." with "Cancel" only.
+- Each mark an admin made is its own line, "N marked by you" with a "Remove mark" text button. With two or more, the lines are numbered: "N marked by you (mark 1 of 2)".
 - More claimed than wanted is an error note: "N more claimed than you asked for".
 - Before the reveal, a note panel with a lock icon above the list: "Who claimed what appears on [date]. Until then, you only see how many are covered."
 - After the reveal the banner goes, and each item lists its claimers under a hairline and a "From" eyebrow: name, quantity, date.
 
 Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (no picture; the arrows, "Edit" and "Remove" are terracotta-bordered buttons; the name is 24px).
-Not built yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (mark covered and remove mark, over-claimed note, reveal banner, claimers).
 
 ### Item form
 - At most 720px wide. Fields are 44px tall; price and quantity sit side by side from 640px. Optional fields say "(optional)" in the label.

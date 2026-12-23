@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api'
 
 // An item as guests see it. It never says who claimed anything.
 export type RegistryItem = {
@@ -62,6 +62,13 @@ export function undoClaim(claimId: number): Promise<void> {
   return apiDelete(`${CLAIMS_PATH}/${claimId}`)
 }
 
+// The number in a 409's "Only N left", or null for anything else.
+export function onlyLeft(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const found = /^Only (\d+) left$/.exec(error.detail ?? '')
+  return found ? Number(found[1]) : null
+}
+
 // Only http(s) links are ever rendered.
 export function isWebLink(url: string): boolean {
   return /^https?:\/\//.test(url)
@@ -76,12 +83,33 @@ export function formatPrice(cents: number): string {
   return dollars.format(cents / 100)
 }
 
+// Colorado, where the wedding is, so a date reads the same from any browser.
+const longDate = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long',
+  timeZone: 'America/Denver',
+})
+
+export function formatDate(iso: string): string {
+  return longDate.format(new Date(iso))
+}
+
 // Admin management. Admins see the real claimed count, which can exceed `desired`.
+
+// One household's claim.
+export type Claimer = {
+  claim_id: number
+  household_id: number
+  display_name: string
+  quantity: number
+  created_at: string
+}
 
 export type AdminItem = RegistryItem & {
   position: number
   over_claimed: boolean
   admin_marks: { id: number; quantity: number; created_at: string }[]
+  // Left out until the reveal date.
+  claimers?: Claimer[]
 }
 
 export type AdminRegistry = {
@@ -118,6 +146,15 @@ export function updateItem(
 
 export function deleteItem(id: number): Promise<void> {
   return apiDelete(`${ADMIN_PATH}/items/${id}`)
+}
+
+// An admin's mark: a claim with no household.
+export function markCovered(id: number, quantity: number): Promise<AdminItem> {
+  return apiPost<AdminItem>(`${ADMIN_PATH}/items/${id}/marks`, { quantity })
+}
+
+export function removeMark(markId: number): Promise<void> {
+  return apiDelete(`${ADMIN_PATH}/marks/${markId}`)
 }
 
 export function saveOrder(ids: number[]): Promise<void> {

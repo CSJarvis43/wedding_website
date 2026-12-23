@@ -325,6 +325,9 @@ export function HouseholdPage() {
                 <h2 id="links-heading" className="text-2xl">
                   Personal link
                 </h2>
+                <p className="mt-2 text-ink-muted">
+                  Opening this link signs you in as this household.
+                </p>
                 <div className="mt-3">
                   <CopyableLink
                     id="address-link"
