@@ -296,9 +296,41 @@ def test_household_list_shows_non_removed_households_with_guest_counts_and_addre
             "id": ids["does"],
             "display_name": "Jane Doe & John Doe",
             "guest_count": 2,
+            "maybe_count": 0,
             "has_address": True,
         },
-        {"id": ids["roe"], "display_name": "Richard Roe", "guest_count": 0, "has_address": False},
+        {
+            "id": ids["roe"],
+            "display_name": "Richard Roe",
+            "guest_count": 0,
+            "maybe_count": 0,
+            "has_address": False,
+        },
+    ]
+
+
+def test_the_household_list_counts_maybe_guests_apart_from_invited_ones(client, admin, engine):
+    ids = add_households(engine)
+    with Session(engine) as session:
+        for first, removed in (("Janet", None), ("Jim", EARLIER)):
+            for household_id in (ids["does"], ids["roe"]):
+                session.add(
+                    Guest(
+                        household_id=household_id,
+                        first_name=first,
+                        last_name="Doe",
+                        maybe=True,
+                        deleted_at=removed,
+                    )
+                )
+        session.commit()
+    login(client)
+
+    rows = client.get("/api/admin/households").json()
+
+    assert [(r["id"], r["guest_count"], r["maybe_count"]) for r in rows] == [
+        (ids["does"], 2, 1),
+        (ids["roe"], 0, 1),
     ]
 
 
