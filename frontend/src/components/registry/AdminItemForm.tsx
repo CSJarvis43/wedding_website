@@ -4,6 +4,7 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TextButton } from '@/components/ui/text-link'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
 import {
@@ -54,6 +55,14 @@ const LABELS: Record<keyof ItemFields, string> = {
   store_url: 'Store link',
   image_url: 'Picture link',
   desired: 'How many',
+}
+
+// Marked in the label only: the server-error message keeps the plain names.
+const OPTIONAL: (keyof ItemFields)[] = ['note', 'price', 'image_url']
+
+const HELP: Partial<Record<keyof ItemFields, string>> = {
+  image_url:
+    "Paste a picture's web address. Without one, guests see a placeholder.",
 }
 
 // The form fields the server's 422 named. It calls the price `price_cents`.
@@ -124,28 +133,39 @@ export function AdminItemForm({
     if (Object.keys(found).length === 0) onSubmit(inputOf(fields))
   }
 
-  // What every control needs, with its error linked to it.
+  // What every control needs, with its help and then its error linked to it.
   function control(name: keyof ItemFields) {
-    const describedBy = errors[name]
+    const errorId = errors[name]
       ? `${id}-${name}-error`
       : refused.includes(name)
         ? serverErrorId
         : undefined
+    const describedBy = [HELP[name] && `${id}-${name}-help`, errorId]
+      .filter(Boolean)
+      .join(' ')
     return {
       id: `${id}-${name}`,
       value: fields[name],
       onChange: (event: { target: { value: string } }) =>
         setFields({ ...fields, [name]: event.target.value }),
-      'aria-invalid': describedBy ? true : undefined,
-      'aria-describedby': describedBy,
+      'aria-invalid': errorId ? true : undefined,
+      'aria-describedby': describedBy || undefined,
     }
   }
 
-  function field(name: keyof ItemFields, label: string, input: ReactNode) {
+  function field(name: keyof ItemFields, input: ReactNode) {
+    const label = OPTIONAL.includes(name)
+      ? `${LABELS[name]} (optional)`
+      : LABELS[name]
     return (
       <div className="flex flex-col gap-2">
         <Label htmlFor={`${id}-${name}`}>{label}</Label>
         {input}
+        {HELP[name] && (
+          <p id={`${id}-${name}-help`} className="text-sm text-ink-muted">
+            {HELP[name]}
+          </p>
+        )}
         {errors[name] && (
           <Alert id={`${id}-${name}-error`}>{errors[name]}</Alert>
         )}
@@ -165,46 +185,56 @@ export function AdminItemForm({
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         {field(
           'name',
-          LABELS.name,
           <Input
             {...control('name')}
+            className="h-11"
             data-focus={focusId && `${focusId}-name`}
             maxLength={200}
             // Editing swaps a row for this form, which would otherwise drop the focus.
             autoFocus={initial !== undefined}
           />,
         )}
-        {field(
-          'note',
-          LABELS.note,
-          <Textarea {...control('note')} maxLength={1000} />,
-        )}
+        {field('note', <Textarea {...control('note')} maxLength={1000} />)}
         {field(
           'store_url',
-          LABELS.store_url,
-          <Input {...control('store_url')} inputMode="url" maxLength={2000} />,
+          <Input
+            className="h-11"
+            {...control('store_url')}
+            inputMode="url"
+            maxLength={2000}
+          />,
         )}
         {field(
           'image_url',
-          LABELS.image_url,
-          <Input {...control('image_url')} inputMode="url" maxLength={2000} />,
+          <Input
+            className="h-11"
+            {...control('image_url')}
+            inputMode="url"
+            maxLength={2000}
+          />,
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           {field(
             'price',
-            LABELS.price,
-            <Input {...control('price')} inputMode="decimal" />,
+            <Input
+              className="h-11"
+              {...control('price')}
+              inputMode="decimal"
+            />,
           )}
           {field(
             'desired',
-            LABELS.desired,
-            <Input {...control('desired')} inputMode="numeric" />,
+            <Input
+              className="h-11"
+              {...control('desired')}
+              inputMode="numeric"
+            />,
           )}
         </div>
         {serverError != null && (
           <Alert id={serverErrorId}>{serverMessage(serverError)}</Alert>
         )}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <Button
             type="submit"
             size="sm"
@@ -212,16 +242,7 @@ export function AdminItemForm({
           >
             {submitLabel}
           </Button>
-          {onCancel && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onCancel}
-            >
-              Cancel
-            </Button>
-          )}
+          {onCancel && <TextButton onClick={onCancel}>Cancel</TextButton>}
         </div>
       </fieldset>
     </form>

@@ -453,7 +453,11 @@ describe('adding a registry item', () => {
     })
     renderRoute('/admin/registry')
 
-    await addItem({ ...VALID, 'How many': '4', 'Price in dollars': '350' })
+    await addItem({
+      ...VALID,
+      'How many': '4',
+      'Price in dollars (optional)': '350',
+    })
 
     const [row] = await rows()
     expect(within(row).getByText('Dutch oven')).toBeInTheDocument()
@@ -546,6 +550,46 @@ describe('adding a registry item', () => {
   })
 })
 
+describe('the item form’s help', () => {
+  const HELP =
+    "Paste a picture's web address. Without one, guests see a placeholder."
+  const INVALID = 'Use a link starting with http:// or https://.'
+
+  async function show() {
+    stubFetch({ '/api/admin/me': me, '/api/admin/registry/items': list })
+    renderRoute('/admin/registry')
+    return (await addForm()).getByLabelText('Picture link (optional)')
+  }
+
+  it('says which fields can be left out', async () => {
+    await show()
+    const form = await addForm()
+
+    expect(form.getByLabelText('Note (optional)')).toBeInTheDocument()
+    expect(
+      form.getByLabelText('Price in dollars (optional)'),
+    ).toBeInTheDocument()
+    for (const name of ['Name', 'Store link', 'How many']) {
+      expect(form.getByLabelText(name)).toBeInTheDocument()
+    }
+  })
+
+  it('describes the picture link', async () => {
+    const link = await show()
+
+    expect(link).toHaveAccessibleDescription(HELP)
+  })
+
+  it('keeps the help ahead of an error', async () => {
+    const link = await show()
+
+    await addItem({ ...VALID, 'Picture link (optional)': 'ftp://x' })
+
+    expect(link).toHaveAccessibleDescription(`${HELP} ${INVALID}`)
+    expect(link).toBeInvalid()
+  })
+})
+
 const OVEN = item(3, 'Dutch oven', { note: 'Any color', price_cents: 35000 })
 
 async function startEditing() {
@@ -582,10 +626,12 @@ describe('editing a registry item', () => {
 
     expect(form.getByLabelText('Name')).toHaveValue('Dutch oven')
     expect(form.getByLabelText('Name')).toHaveFocus()
-    expect(form.getByLabelText('Note')).toHaveValue('Any color')
-    expect(form.getByLabelText('Price in dollars')).toHaveValue('350.00')
+    expect(form.getByLabelText('Note (optional)')).toHaveValue('Any color')
+    expect(form.getByLabelText('Price in dollars (optional)')).toHaveValue(
+      '350.00',
+    )
     expect(form.getByLabelText('Store link')).toHaveValue(OVEN.store_url)
-    expect(form.getByLabelText('Picture link')).toHaveValue('')
+    expect(form.getByLabelText('Picture link (optional)')).toHaveValue('')
     expect(form.getByLabelText('How many')).toHaveValue('4')
     expect(screen.queryByText('0 of 4 claimed')).toBeNull()
   })
@@ -615,8 +661,8 @@ describe('editing a registry item', () => {
     renderRoute('/admin/registry')
 
     const { user, form, save } = await startEditing()
-    await user.clear(form.getByLabelText('Price in dollars'))
-    await user.clear(form.getByLabelText('Note'))
+    await user.clear(form.getByLabelText('Price in dollars (optional)'))
+    await user.clear(form.getByLabelText('Note (optional)'))
     await save()
 
     await waitFor(() =>
@@ -1274,12 +1320,12 @@ describe('focus after adding an item', () => {
 
     await addItem(VALID)
     const { user, form } = await startEditing()
-    await user.click(form.getByLabelText('Note'))
+    await user.click(form.getByLabelText('Note (optional)'))
     release()
 
     await added()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(form.getByLabelText('Note')).toHaveFocus()
+    expect(form.getByLabelText('Note (optional)')).toHaveFocus()
   })
 })
 
@@ -1287,10 +1333,10 @@ describe('the form while it is saving', () => {
   const never = () => new Promise<Response>(() => {})
   const LABELS = [
     'Name',
-    'Note',
+    'Note (optional)',
     'Store link',
-    'Picture link',
-    'Price in dollars',
+    'Picture link (optional)',
+    'Price in dollars (optional)',
     'How many',
   ]
 
