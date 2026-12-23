@@ -24,6 +24,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.22.0
+      # The site photos' custom domain (D29). Public: it ends up in the JavaScript.
+      - key: VITE_PHOTO_BASE_URL
+        value: https://photos.catiecharlie2027.com
     headers:
       # The page's URL holds the household's link token (D22), so send no Referer from it.
       - path: /h/*

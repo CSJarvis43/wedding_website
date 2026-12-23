@@ -231,3 +231,19 @@ def test_personal_link_pages_send_no_referrer_on_both_sites(blueprint, backends)
             if h["name"] == "Referrer-Policy" and h["path"] == "/h/*"
         ]
         assert values == ["no-referrer"], site["name"]
+
+
+def test_the_dev_site_never_shows_the_site_photos(blueprint, dev_backend):
+    # D29: the dev site shows placeholders or nothing, never the couple's photos.
+    site = _frontend_for(blueprint, dev_backend)
+    assert _env(site)["VITE_PHOTO_BASE_URL"]["value"] == "none"
+
+
+def test_production_photos_come_from_a_custom_domain_over_https(blueprint, production_backend):
+    # r2.dev addresses are rate-limited and uncached. The frontend build rejects a path.
+    url = urlparse(
+        _env(_frontend_for(blueprint, production_backend))["VITE_PHOTO_BASE_URL"]["value"]
+    )
+    assert url.scheme == "https"
+    assert url.hostname and not url.hostname.endswith("r2.dev")
+    assert url.path == ""

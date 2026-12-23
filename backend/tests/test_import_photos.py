@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from botocore.exceptions import EndpointConnectionError
+from botocore.exceptions import ClientError, EndpointConnectionError
 from PIL import Image
 
 from wedding import import_photos
@@ -192,6 +192,32 @@ def test_a_failed_upload_leaves_the_list_as_it_was(folder, bucket, list_path, ca
     shown = str(code) + "".join(capsys.readouterr())
     assert "EndpointConnectionError" in shown
     assert not any(value in shown for value in FAKE.values())
+
+
+def test_a_refused_token_stops_without_changing_the_list(
+    folder, bucket, list_path, capsys, monkeypatch
+):
+    list_path.write_text(json.dumps([OLD_KEY]))
+    add_photo(folder, "a.png")
+
+    def refuse(*_args):
+        response = {
+            "Error": {"Code": "AccessDenied", "Message": FAKE["R2_ACCESS_KEY_ID"]},
+            "ResponseMetadata": {"HTTPStatusCode": 403},
+        }
+        raise ClientError(response, "PutObject")
+
+    monkeypatch.setattr(bucket, "put", refuse)
+
+    with pytest.raises(SystemExit) as stop:
+        import_photos.main([str(folder)])
+
+    message = str(stop.value.code)
+    assert "AccessDenied" in message
+    output = capsys.readouterr()
+    for value in FAKE.values():
+        assert value not in message + output.out + output.err
+    assert listed(list_path) == [OLD_KEY]
 
 
 @pytest.mark.parametrize("content", ["not json", '{"key": "a"}', "[1, 2]"])

@@ -178,3 +178,14 @@ def test_other_colour_modes_are_accepted(tmp_path, mode):
     Image.new(mode, (10, 10)).save(source)
 
     assert opened(process_photo(source)).size == (10, 10)
+
+
+def test_a_16_bit_grey_photo_keeps_its_brightness(tmp_path):
+    # 20000 of 65535 is a dark grey, 78 of 255. Converting straight to RGB clips it to white.
+    path = tmp_path / "scan.png"
+    Image.new("I;16", (40, 30), 20000).save(path)
+    assert Image.open(path).mode.startswith("I")
+
+    output = opened(process_photo(path)).convert("RGB")
+
+    assert all(abs(channel - 78) <= 3 for channel in output.getpixel((20, 15)))
