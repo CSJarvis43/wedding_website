@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, CircleAlert, Lock } from 'lucide-react'
+import { ChevronDown, ChevronUp, Lock } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
@@ -37,18 +37,6 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 import { useFocusRequest } from './useFocusRequest'
-
-function ErrorMessage({ children }: { children: string }) {
-  return (
-    <p
-      role="alert"
-      className="mt-6 flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
 
 const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404
@@ -241,7 +229,9 @@ function ItemRow({
         </div>
       )}
       {removeFailed && (
-        <ErrorMessage>Couldn&apos;t remove the item. Try again.</ErrorMessage>
+        <ErrorNote role="alert" className="mt-2">
+          Couldn&apos;t remove the item. Try again.
+        </ErrorNote>
       )}
       {markError && (
         <ErrorNote role="alert" className="mt-2">
@@ -552,14 +542,16 @@ export function RegistryAdminPage() {
       </SectionHeading>
 
       {vanished && (
-        <ErrorMessage>That item is no longer on the registry.</ErrorMessage>
+        <ErrorNote role="alert" className="mt-6">
+          That item is no longer on the registry.
+        </ErrorNote>
       )}
 
       {reorder.isError && (
-        <ErrorMessage>
+        <ErrorNote role="alert" className="mt-6">
           {(reorder.error instanceof ApiError && reorder.error.detail) ||
             "Couldn't save the new order. Try again."}
-        </ErrorMessage>
+        </ErrorNote>
       )}
 
       {registry.data && !registry.data.revealed && (
@@ -580,9 +572,9 @@ export function RegistryAdminPage() {
         )}
         {registry.isPending && <p className="text-ink-muted">Loading…</p>}
         {registry.isError && (
-          <ErrorMessage>
+          <ErrorNote role="alert" className="mt-6">
             Couldn&apos;t load the registry. Try again.
-          </ErrorMessage>
+          </ErrorNote>
         )}
         {items?.length === 0 && <p className="text-ink-muted">No items yet.</p>}
         {items && items.length > 0 && (

@@ -1,7 +1,7 @@
-import { CircleAlert } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TextButton } from '@/components/ui/text-link'
@@ -82,19 +82,6 @@ function serverMessage(error: unknown): string {
   return "Couldn't save the item. Try again."
 }
 
-function Alert({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <p
-      id={id}
-      role="alert"
-      className="flex items-center gap-2 border-l-2 border-fig pl-3 text-ink"
-    >
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-      {children}
-    </p>
-  )
-}
-
 export function AdminItemForm({
   labelledBy,
   focusId,
@@ -167,7 +154,9 @@ export function AdminItemForm({
           </p>
         )}
         {errors[name] && (
-          <Alert id={`${id}-${name}-error`}>{errors[name]}</Alert>
+          <ErrorNote id={`${id}-${name}-error`} role="alert">
+            {errors[name]}
+          </ErrorNote>
         )}
       </div>
     )
@@ -232,7 +221,9 @@ export function AdminItemForm({
           )}
         </div>
         {serverError != null && (
-          <Alert id={serverErrorId}>{serverMessage(serverError)}</Alert>
+          <ErrorNote id={serverErrorId} role="alert">
+            {serverMessage(serverError)}
+          </ErrorNote>
         )}
         <div className="flex flex-wrap items-center gap-4">
           <Button

@@ -185,7 +185,7 @@ Components live in `frontend/src/components/ui/` (shadcn/ui, restyled to this gu
 ### Header and nav
 - Monogram on the left: `Charlie & Catie` in Bodoni Moda 24px, with the italic lilac-deep ampersand.
 - Links on the right in ink. RSVP is a small primary button in the nav.
-- The current page has `aria-current="page"`, weight 600 and a 2px marigold underline. Not in the code yet: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (it is weight 500).
+- The current page has `aria-current="page"`, weight 600 and a 2px marigold underline.
 - The five-color signature stripe sits directly under the header on every page.
 
 ### Buttons
@@ -303,8 +303,6 @@ The admin dashboard (guest list, registry, RSVPs) is used by the couple, not gue
 - Monogram and "Admin" on the left. "Households" and "Registry" (nav link type) and a small secondary "Log out" button on the right, wrapping at 360px.
 - The current section has `aria-current="page"`, weight 600 and a 2px marigold underline. Pages reached from the households list count as Households.
 
-Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (the links sit on their own row under the monogram, the underline is lilac-deep, the current link is weight 500, and the household and import pages have no "Log out").
-
 ### Page title with actions
 - Title and its marigold rule on the left, the page's actions on the right as small buttons, wrapping under the title when narrow.
 - On the households list the actions are the two imports, as secondary buttons.
@@ -353,21 +351,17 @@ Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/
 - A failure is an error note (`role="alert"`) and keeps the rows already shown: above the list, or under it for "Show older".
 
 ### Registry list
-- White rows with hairline separators. Each has a 64px picture (whole, as on the gift card), the name in Bodoni 20px, the price, and "N of M claimed".
-- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog. "Mark covered" asks inline in the row, one question open on the page at a time: the quantity picker when more than one is left, or "Mark [name] as covered?" for the last one, then "Mark covered" and "Cancel". If the list changes so nothing is left, it says "This gift is already covered." with "Cancel" only.
+- White rows with hairline separators. Each has a 64px picture (whole, with the gift card's "No picture" placeholder), the name in Bodoni 20px, the note, the price, and "N of M claimed".
+- 44px up and down buttons (ink arrows, no border) reorder; the up arrow on the first row and the down arrow on the last are disabled, at 30% opacity. "Mark covered" (only while some are left), "Edit" and "Remove" are text buttons. "Remove" is confirmed inline in the row, not in a dialog: "Remove [name]?", then a small lilac "Confirm" and a "Cancel" text button. When households have claimed some of it, the question adds "Its claims are kept, but you won't see who they're from here." "Mark covered" asks inline in the row, one question open on the page at a time: the quantity picker when more than one is left, or "Mark [name] as covered?" for the last one, then "Mark covered" and "Cancel". If the list changes so nothing is left, it says "This gift is already covered." with "Cancel" only.
 - Each mark an admin made is its own line, "N marked by you" with a "Remove mark" text button. With two or more, the lines are numbered: "N marked by you (mark 1 of 2)".
 - More claimed than wanted is an error note: "N more claimed than you asked for".
 - Before the reveal, a note panel with a lock icon above the list: "Who claimed what appears on [date]. Until then, you only see how many are covered."
 - After the reveal the banner goes, and each item lists its claimers under a hairline and a "From" eyebrow: name, quantity, date.
 
-Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (no picture; the arrows, "Edit" and "Remove" are terracotta-bordered buttons; the name is 24px).
-
 ### Item form
 - At most 720px wide. Fields are 44px tall; price and quantity sit side by side from 640px. Optional fields say "(optional)" in the label.
 - Help text (ink-muted, 14px) and then any error note sit under their field, both linked with `aria-describedby`.
 - A small lilac submit button and a "Cancel" text button.
-
-Differs in the code: [#82](https://github.com/CSJarvis43/wedding_website/issues/82) (fields are 52px, no label says "(optional)", the picture link has no help text, and "Cancel" is a secondary button).
 
 ---
 
