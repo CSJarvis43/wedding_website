@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -76,7 +77,10 @@ async function open(button: string) {
   return { user, dialog }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  onlineManager.setOnline(true)
+})
 
 describe('editing a household', () => {
   it('saves the name and allowance and shows them', async () => {
@@ -509,6 +513,30 @@ describe('while and after saving', () => {
 
     await dialog.findByRole('alert')
     await waitFor(() => expect(reads()).toBeGreaterThan(before))
+  })
+
+  it('fails a save made offline at once, and sends nothing later', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+      [BASE]: (init) =>
+        init?.method
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Response.json(household),
+    })
+    const { user, dialog } = await open('Edit household')
+    await user.type(dialog.getByLabelText('Household name'), '2')
+    act(() => onlineManager.setOnline(false))
+    const writes = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').length
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(await dialog.findByRole('alert')).toBeInTheDocument()
+    expect(writes()).toBe(1)
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    act(() => onlineManager.setOnline(true))
+    expect(writes()).toBe(1)
   })
 
   it('never lists a household after it was removed', async () => {
