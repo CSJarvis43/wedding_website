@@ -48,7 +48,7 @@ From now on, anyone who has a file's address can view that file. They can't list
 Then ask search engines to leave the photos out of their results:
 
 1. Open the domain in Cloudflare, go to **Rules**, and create a **Response Header Transform Rule** ([guide](https://developers.cloudflare.com/rules/transform/response-header-modification/)).
-2. Make it apply when **Hostname** **equals** `photos.<domain>`.
+2. Give it a name, choose a custom filter, and make it apply when **Hostname** **equals** `photos.<domain>`.
 3. Choose **Set static**, with the name `X-Robots-Tag` and the value `noindex`, then **Deploy**.
 
 This keeps photos out of search engines that respect the header. It is not a lock: anyone with an address can still open the photo. Don't block the address in `robots.txt`, because Google has to fetch a photo to see the header ([Google's guide](https://developers.google.com/search/docs/crawling-indexing/prevent-images-on-your-page)).
