@@ -257,4 +257,40 @@ describe('HouseholdPage', () => {
       expect.anything(),
     )
   })
+
+  describe('maybe guests', () => {
+    const show = async (maybes: boolean[]) => {
+      stubFetch({
+        '/api/admin/me': () => Response.json({ email: 'admin@example.com' }),
+        '/api/admin/households/7': () =>
+          Response.json({
+            ...household,
+            guests: maybes.map((maybe, i) => ({
+              ...household.guests[0],
+              id: i + 1,
+              first_name: `Guest${i + 1}`,
+              maybe,
+            })),
+          }),
+      })
+      renderRoute('/admin/households/7')
+      return within(await screen.findByRole('region', { name: 'Guests' }))
+    }
+    const DEAD_LINK = /this link doesn't work/
+
+    it('labels them, and keeps the link of a mixed household', async () => {
+      const guests = await show([false, true])
+
+      const [invited, maybe] = guests.getAllByRole('listitem')
+      expect(invited).not.toHaveTextContent('maybe')
+      expect(maybe).toHaveTextContent('maybe, not invited yet')
+      expect(screen.queryByText(DEAD_LINK)).toBeNull()
+    })
+
+    it("says an all-maybe household's link doesn't work yet", async () => {
+      await show([true, true])
+
+      expect(screen.getByText(DEAD_LINK)).toBeInTheDocument()
+    })
+  })
 })

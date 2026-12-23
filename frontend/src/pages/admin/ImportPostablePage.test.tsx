@@ -117,11 +117,30 @@ const households = [
     id: 7,
     display_name: 'Jane & John Doe',
     guest_count: 2,
+    maybe_count: 0,
     has_address: false,
   },
-  { id: 9, display_name: 'Richard Roe', guest_count: 1, has_address: false },
-  { id: 40, display_name: 'Ann Bad-Phone', guest_count: 1, has_address: true },
-  { id: 60, display_name: 'Lee Example', guest_count: 3, has_address: false },
+  {
+    id: 9,
+    display_name: 'Richard Roe',
+    guest_count: 1,
+    maybe_count: 0,
+    has_address: false,
+  },
+  {
+    id: 40,
+    display_name: 'Ann Bad-Phone',
+    guest_count: 1,
+    maybe_count: 0,
+    has_address: true,
+  },
+  {
+    id: 60,
+    display_name: 'Lee Example',
+    guest_count: 3,
+    maybe_count: 0,
+    has_address: false,
+  },
 ]
 const HOUSEHOLDS_URL = '/api/admin/households'
 const RESOLVE_URL = '/api/admin/imports/postable/resolve'

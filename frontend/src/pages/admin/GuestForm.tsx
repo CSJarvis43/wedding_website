@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import { Checkbox } from '@/components/ui/checkbox'
+
 import { FormDialog, TextField } from './FormDialog'
 import { rejectedFields, useHouseholdWrite, writeError } from './householdApi'
 
@@ -42,6 +44,7 @@ export type GuestInput = {
   nickname: string | null
   email: string | null
   phone: string | null
+  maybe: boolean
 }
 
 export function GuestForm({
@@ -52,7 +55,7 @@ export function GuestForm({
   onClose,
 }: {
   title: string
-  initial?: GuestInput
+  initial?: GuestInput & { added_by_household?: boolean }
   // An edit is given only the fields the admin edited.
   save: (input: Partial<GuestInput>) => Promise<unknown>
   onDone: () => void
@@ -65,10 +68,11 @@ export function GuestForm({
     email: initial?.email ?? '',
     phone: initial?.phone ?? '',
   })
+  const [maybe, setMaybe] = useState(initial?.maybe ?? false)
   const [missing, setMissing] = useState<Field[]>([])
   // Fields the admin has edited, even back to what they were: after a lost answer the server
   // may not hold what this form opened with.
-  const [edited, setEdited] = useState<ReadonlySet<Field>>(new Set())
+  const [edited, setEdited] = useState<ReadonlySet<keyof GuestInput>>(new Set())
   const write = useHouseholdWrite(save, onDone)
   const rejected = rejectedFields(write.error)
 
@@ -88,6 +92,7 @@ export function GuestForm({
       nickname: values.nickname.trim() || null,
       email: values.email.trim() || null,
       phone: values.phone.trim() || null,
+      maybe,
     }
     if (!initial) {
       write.mutate(input)
@@ -135,6 +140,19 @@ export function GuestForm({
           }
         />
       ))}
+      {/* A plus-one the household added is already invited. */}
+      {!initial?.added_by_household && (
+        <Checkbox
+          checked={maybe}
+          aria-disabled={write.isPending}
+          onCheckedChange={(checked) => {
+            setMaybe(checked)
+            setEdited((set) => new Set(set).add('maybe'))
+          }}
+        >
+          Maybe (not invited yet)
+        </Checkbox>
+      )}
     </FormDialog>
   )
 }
