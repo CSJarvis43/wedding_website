@@ -188,14 +188,14 @@ def test_each_static_site_proxies_api_then_falls_back_to_the_spa(blueprint, back
         ], site["name"]
 
 
-def test_only_the_dev_site_asks_search_engines_to_stay_away(
-    blueprint, production_backend, dev_backend
-):
-    def robots(site: dict) -> list[str]:
-        return [h["value"] for h in site.get("headers", []) if h["name"] == "X-Robots-Tag"]
-
-    assert robots(_frontend_for(blueprint, dev_backend)) == ["noindex, nofollow"]
-    assert robots(_frontend_for(blueprint, production_backend)) == []
+def test_both_sites_ask_search_engines_to_stay_away(blueprint, production_backend, dev_backend):
+    # Dev holds fake data. Production is for people who were given the link (D30).
+    for backend in (dev_backend, production_backend):
+        site = _frontend_for(blueprint, backend)
+        robots = [
+            (h["path"], h["value"]) for h in site.get("headers", []) if h["name"] == "X-Robots-Tag"
+        ]
+        assert robots == [("/*", "noindex, nofollow")], site["name"]
 
 
 def test_production_deploys_only_when_asked_and_dev_follows_main(
