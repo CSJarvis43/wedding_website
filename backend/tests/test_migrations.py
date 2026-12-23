@@ -2,7 +2,7 @@ import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 
 CORE_TABLES = {
     "household",
@@ -152,5 +152,30 @@ def test_downgrade_to_0002_removes_the_contact_columns_and_checks(
     assert {"email", "phone"} <= set(guest_columns(migrated_database))
 
 
-def test_0004_is_the_head(alembic_config):
-    assert ScriptDirectory.from_config(alembic_config).get_current_head() == "0004"
+def test_0005_leaves_existing_guests_invited(migrated_database, alembic_config):
+    command.downgrade(alembic_config, "0004")
+    engine = create_engine(migrated_database)
+    with engine.begin() as connection:
+        household_id = connection.execute(
+            text(
+                "insert into household (display_name, link_token)"
+                " values ('The Doe Family', 'fake-token-000000000001') returning id"
+            )
+        ).scalar_one()
+        connection.execute(
+            text(
+                "insert into guest (household_id, first_name, last_name)"
+                " values (:household_id, 'Jane', 'Doe')"
+            ),
+            {"household_id": household_id},
+        )
+
+    command.upgrade(alembic_config, "head")
+
+    with engine.connect() as connection:
+        assert connection.execute(text("select maybe from guest")).scalar_one() is False
+    engine.dispose()
+
+
+def test_0005_is_the_head(alembic_config):
+    assert ScriptDirectory.from_config(alembic_config).get_current_head() == "0005"

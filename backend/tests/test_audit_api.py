@@ -317,6 +317,7 @@ def test_inserts_and_deletes_list_the_values_that_are_set(signed_in, engine):
         "first_name": "Jane",
         "last_name": "Doe",
         "added_by_household": False,
+        "maybe": False,
         "dietary_notes": "No nuts",
     }
     assert changes(added) == {field: (None, value, False) for field, value in values.items()}
