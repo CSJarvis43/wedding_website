@@ -1,10 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type Query, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '@/lib/api'
 import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
+// A household's history, under its key: ['admin', 'household', id, 'history', search].
+const isHistory = ({ queryKey }: Query) => queryKey[3] === 'history'
+
 // An admin write to a household or guest. Everything that lists them is refetched before
-// `onDone`, so the page behind the dialog is already right when it closes.
+// `onDone`, so the page behind the dialog is already right when it closes. The history is
+// read again too, but not waited for: a failing read would hold the dialog for seconds.
 export function useHouseholdWrite<T>(
   write: (input: T) => Promise<unknown>,
   onDone: (result: unknown) => void,
@@ -13,15 +17,23 @@ export function useHouseholdWrite<T>(
 ) {
   const queryClient = useQueryClient()
   // Pages not on screen too, or going back to one would show the old answer for a moment.
-  const refetch = () =>
-    Promise.all(
+  const refetch = () => {
+    if (stale.includes('household')) {
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'household'],
+        predicate: isHistory,
+      })
+    }
+    return Promise.all(
       stale.map((key) =>
         queryClient.invalidateQueries({
           queryKey: ['admin', key],
           refetchType: 'all',
+          predicate: (query) => !isHistory(query),
         }),
       ),
     )
+  }
   const mutation = useMutation({
     mutationFn: write,
     onSuccess: async (result) => {

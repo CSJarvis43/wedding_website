@@ -52,6 +52,7 @@ async function choose(
 afterEach(() => {
   focusManager.setFocused(undefined)
   onlineManager.setOnline(true)
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -370,6 +371,69 @@ describe('HistoryPanel', () => {
       expect(filtered(fetchMock)).toEqual([])
     })
 
+    // A date field with only some parts filled in has the value '' and `badInput` set,
+    // which jsdom doesn't do for dates, so it's set by hand.
+    function partly(input: HTMLElement) {
+      const state = { badInput: false }
+      Object.defineProperty(input, 'validity', {
+        configurable: true,
+        get: () => state,
+      })
+      return state
+    }
+
+    it('asks for nothing when part of a date is deleted', async () => {
+      vi.stubEnv('TZ', 'America/Denver')
+      const since = '2027-03-05T07:00:00.000Z'
+      const fetchMock = stubHistory({
+        [HISTORY]: rows,
+        [url({ since })]: match,
+      })
+      const { region, enter } = await open()
+      const field = partly(region.getByLabelText('From'))
+      enter('From', '2027-03-05')
+      await region.findByText(/Filtered Row/)
+      const before = fetchMock.mock.calls.length
+
+      field.badInput = true
+      enter('From', '')
+
+      expect(region.getByRole('status')).toHaveTextContent(
+        'Finish the date to see changes.',
+      )
+      expect(region.queryByRole('listitem')).not.toBeInTheDocument()
+      expect(fetchMock.mock.calls).toHaveLength(before)
+    })
+
+    // The value stays '' both ways, so React reports no change.
+    it.each([
+      ['input', fireEvent.input],
+      ['keyup', fireEvent.keyUp],
+      ['blur', fireEvent.blur],
+    ])(
+      'notices on %s that an empty field got or lost part of a date',
+      async (_, fire) => {
+        stubHistory({ [HISTORY]: rows })
+        const { region } = await open()
+        const input = region.getByLabelText('To')
+        const field = partly(input)
+
+        field.badInput = true
+        fire(input)
+
+        expect(region.getByRole('status')).toHaveTextContent(
+          'Finish the date to see changes.',
+        )
+        expect(region.queryByRole('listitem')).not.toBeInTheDocument()
+
+        field.badInput = false
+        fire(input)
+
+        expect(await region.findByText(/Unfiltered Row/)).toBeInTheDocument()
+        expect(region.getByRole('status')).toBeEmptyDOMElement()
+      },
+    )
+
     it('is emptied by Clear filters', async () => {
       stubHistory({ [HISTORY]: rows })
       const { region, enter } = await open()
@@ -650,5 +714,67 @@ describe('HistoryPanel', () => {
       )
       expect(await options(user)).toContain('Gift claim')
     })
+  })
+
+  // Safari before 17 and Chrome before 113.
+  it('sends filters and cursors where URLSearchParams has no size', async () => {
+    vi.spyOn(URLSearchParams.prototype, 'size', 'get').mockReturnValue(
+      undefined as unknown as number,
+    )
+    stubHistory({
+      [HISTORY]: () => historyPage([historyEntry({ subject: 'Unfiltered' })]),
+      [`${HISTORY}?action=update`]: () =>
+        historyPage([historyEntry({ id: 4, subject: 'Newer' })], 4),
+      [`${HISTORY}?action=update&before=4`]: () =>
+        historyPage([historyEntry({ id: 3, subject: 'Older' })]),
+    })
+    renderRoute('/admin/households/7')
+    const region = await panel()
+    await region.findByText(/Unfiltered/)
+    const user = userEvent.setup()
+
+    await choose(user, 'Action', 'Changed')
+    await region.findByText(/Newer/)
+    await user.click(region.getByRole('button', { name: 'Show older' }))
+
+    expect(await region.findByText(/Older/)).toBeInTheDocument()
+  })
+
+  // #107's dialogs close once the household is read again. The history isn't part of that:
+  // a failing read would hold the dialog through every retry.
+  it('is read again after a guest edit, without holding the dialog', async () => {
+    let reads = 0
+    stubHistory({
+      [HOUSEHOLD]: () =>
+        Response.json({
+          ...household,
+          guests: [
+            {
+              id: 11,
+              first_name: 'Jane',
+              last_name: 'Doe',
+              nickname: null,
+              added_by_household: false,
+              email: null,
+              phone: null,
+            },
+          ],
+        }),
+      [`${HOUSEHOLD}/guests/11`]: () => new Response(null, { status: 204 }),
+      [HISTORY]: () =>
+        reads++ === 0 ? historyPage() : new Promise<Response>(() => {}),
+    })
+    renderRoute('/admin/households/7')
+    const user = userEvent.setup()
+    await (await panel()).findByText('No changes recorded yet.')
+    await user.click(screen.getByRole('button', { name: 'Edit Jane Doe' }))
+    const dialog = within(await screen.findByRole('dialog'))
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(reads).toBe(2)
   })
 })

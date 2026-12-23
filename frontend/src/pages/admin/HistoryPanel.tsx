@@ -91,6 +91,8 @@ const ALL = 'all'
 const NO_FILTERS = { table: ALL, action: ALL, actor: ALL, from: '', to: '' }
 type Filters = typeof NO_FILTERS
 
+// Stands for a date field with only some of its parts filled in.
+const PARTIAL = 'partial'
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
 // Local midnight of a date input's day, or of a day `later`. Built from the parts, since
@@ -135,19 +137,25 @@ function formatDay(iso: string): string {
 
 const ORDER_ERROR = '“From” is after “To”.'
 
+// Uncontrolled: writing a value back would wipe a date that's only partly filled in. The
+// panel empties it by remounting it.
 function DateFilter({
   id,
   label,
-  value,
   invalid,
-  onChange,
+  onRead,
 }: {
   id: string
   label: string
-  value: string
   invalid: boolean
-  onChange: (value: string) => void
+  // The field's day, '' when it's empty, or `PARTIAL`.
+  onRead: (value: string) => void
 }) {
+  // With only some parts filled in the value is '', the same as empty, and React reports no
+  // change between the two. So the field is also read on events that fire regardless.
+  const read = ({ currentTarget }: { currentTarget: HTMLInputElement }) =>
+    onRead(currentTarget.validity.badInput ? PARTIAL : currentTarget.value)
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
@@ -155,8 +163,10 @@ function DateFilter({
         id={id}
         type="date"
         className="h-11"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={read}
+        onInput={read}
+        onKeyUp={read}
+        onBlur={read}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? 'history-date-error' : undefined}
       />
@@ -234,7 +244,9 @@ export function HistoryPanel({ id }: { id: string }) {
       const params = new URLSearchParams(search ?? '')
       // A cursor, not an offset: a save made meanwhile doesn't shift rows between pages.
       if (pageParam !== null) params.set('before', String(pageParam))
-      const query = params.size ? `?${params}` : ''
+      // Not `params.size`, which Safari before 17 and Chrome before 113 don't have.
+      const text = params.toString()
+      const query = text && `?${text}`
       return apiGet<HistoryAnswer>(
         `/api/admin/households/${id}/history${query}`,
       )
@@ -250,7 +262,10 @@ export function HistoryPanel({ id }: { id: string }) {
   useLoginRedirect(history.error)
 
   const set = (name: keyof Filters) => (value: string) =>
-    setFilters((current) => ({ ...current, [name]: value }))
+    // The date fields are read on every key, mostly to find nothing new.
+    setFilters((current) =>
+      current[name] === value ? current : { ...current, [name]: value },
+    )
 
   const entries = history.data?.pages.flatMap((page) => page.entries) ?? []
 
@@ -339,17 +354,15 @@ export function HistoryPanel({ id }: { id: string }) {
           key={`from-${cleared}`}
           id="history-from"
           label="From"
-          value={filters.from}
           invalid={problem === 'order'}
-          onChange={set('from')}
+          onRead={set('from')}
         />
         <DateFilter
           key={`to-${cleared}`}
           id="history-to"
           label="To"
-          value={filters.to}
           invalid={problem === 'order'}
-          onChange={set('to')}
+          onRead={set('to')}
         />
       </div>
       {problem === 'order' && (
