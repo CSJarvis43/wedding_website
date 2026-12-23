@@ -128,7 +128,7 @@ export function AddressPage() {
     return (
       <div className="flex max-w-[720px] flex-col items-start gap-6">
         <div>
-          <h1 ref={thanks} tabIndex={-1}>
+          <h1 ref={thanks} tabIndex={-1} className="outline-none">
             Thank you!
           </h1>
           <div aria-hidden="true" className="mt-4 h-0.5 w-20 bg-marigold" />
@@ -152,8 +152,14 @@ export function AddressPage() {
     )
   }
 
+  // No focus ring on the titles: they take focus, but aren't controls.
   const heading = (
-    <SectionHeading level={1} ref={title} tabIndex={-1}>
+    <SectionHeading
+      level={1}
+      ref={title}
+      tabIndex={-1}
+      className="[&>h1]:outline-none"
+    >
       Your address
     </SectionHeading>
   )

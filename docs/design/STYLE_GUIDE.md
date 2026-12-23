@@ -272,7 +272,7 @@ Known gap, not planned: the address page's load error has no `role="alert"`.
 
 ### Address form
 - Title "Your address", with the greeting and "Where should we send your invitation?" below it.
-- A guest who isn't signed in gets the title and the name lookup (above) first. So does a guest whose sign-in ends before they send, with a fresh form afterwards. If the browser didn't keep the sign-in, an error note says "We couldn't sign you in on this browser. Please open your personal link." Focus goes to the title at each change.
+- A guest who isn't signed in gets the title and the name lookup (above) first. So does a guest whose sign-in ends before they send, with a fresh form afterwards. If the browser didn't keep the sign-in, an error note says "We couldn't sign you in on this browser. Please open your personal link." Focus goes to the title at each change, with no focus ring since it isn't a control.
 - When an address is on file, a note panel says so and asks for a new one only if it changed. It never shows the address.
 - City, state and ZIP share one row from 640px. Below that, city has its own row and state and ZIP share one.
 - The fieldset keeps its `<legend>`, visually hidden.
