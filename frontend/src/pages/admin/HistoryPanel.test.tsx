@@ -1,7 +1,7 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { historyEntry, historyPage } from '../../test/history'
 import { renderRoute } from '../../test/renderRoute'
@@ -579,7 +579,9 @@ describe('HistoryPanel', () => {
   })
 
   describe('gift claims', () => {
-    // Noon UTC, so it's the same day in every zone the site is used from.
+    // The note names the day in the browser's zone.
+    beforeEach(() => vi.stubEnv('TZ', 'America/Denver'))
+
     const REVEAL = '2027-11-20T12:00:00Z'
     const NOTE = 'Gift claims are hidden until November 20, 2027.'
 
