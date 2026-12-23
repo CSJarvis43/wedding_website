@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { historyEntry, historyPage } from '../../test/history'
@@ -30,6 +31,22 @@ function stubHistory(answers: Answers) {
 
 const panel = async () =>
   within(await screen.findByRole('region', { name: 'History' }))
+
+// A response a test releases by hand.
+function held() {
+  let release: (response: Response) => void = () => {}
+  const promise = new Promise<Response>((resolve) => (release = resolve))
+  return { reply: () => promise, release: (r: Response) => release(r) }
+}
+
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  option: string,
+) {
+  await user.click((await panel()).getByRole('combobox', { name: label }))
+  await user.click(await screen.findByRole('option', { name: option }))
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -147,5 +164,106 @@ describe('HistoryPanel', () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/login'),
     )
+  })
+
+  describe('filters', () => {
+    const rows = () =>
+      historyPage([historyEntry({ subject: 'Unfiltered Row' })])
+    const match = () => historyPage([historyEntry({ subject: 'Filtered Row' })])
+
+    it.each([
+      ['What', 'Guest', 'table=guest'],
+      ['What', 'RSVP answer', 'table=rsvp_response'],
+      ['Action', 'Deleted', 'action=delete'],
+      ['Changed by', 'Household', 'actor=household'],
+    ])('asks for %s: %s', async (label, option, query) => {
+      stubHistory({
+        [HISTORY]: rows,
+        [`${HISTORY}?${query}`]: match,
+      })
+      renderRoute('/admin/households/7')
+      const user = userEvent.setup()
+      await (await panel()).findByText(/Unfiltered Row/)
+
+      await choose(user, label, option)
+
+      const region = await panel()
+      expect(await region.findByText(/Filtered Row/)).toBeInTheDocument()
+      const trigger = region.getByRole('combobox', { name: label })
+      expect(trigger).toHaveTextContent(option)
+      await waitFor(() => expect(trigger).toHaveFocus())
+    })
+
+    it('combines them', async () => {
+      stubHistory({
+        [HISTORY]: rows,
+        [`${HISTORY}?table=guest`]: rows,
+        [`${HISTORY}?table=guest&actor=admin`]: match,
+      })
+      renderRoute('/admin/households/7')
+      const user = userEvent.setup()
+
+      await choose(user, 'What', 'Guest')
+      await choose(user, 'Changed by', 'Admin')
+
+      expect(
+        await (await panel()).findByText(/Filtered Row/),
+      ).toBeInTheDocument()
+    })
+
+    it('never shows one filter’s rows, or a late answer, under another', async () => {
+      const slow = held()
+      stubHistory({
+        [HISTORY]: rows,
+        [`${HISTORY}?action=insert`]: slow.reply,
+        [`${HISTORY}?action=delete`]: match,
+      })
+      renderRoute('/admin/households/7')
+      const user = userEvent.setup()
+      const region = await panel()
+      await region.findByText(/Unfiltered Row/)
+
+      await choose(user, 'Action', 'Added')
+      expect(region.queryByText(/Unfiltered Row/)).not.toBeInTheDocument()
+      expect(region.getByRole('status')).toHaveTextContent('Loading…')
+
+      await choose(user, 'Action', 'Deleted')
+      await region.findByText(/Filtered Row/)
+      await act(async () => {
+        slow.release(historyPage([historyEntry({ subject: 'Late Row' })]))
+      })
+
+      expect(region.queryByText(/Late Row/)).not.toBeInTheDocument()
+      expect(region.getByText(/Filtered Row/)).toBeInTheDocument()
+    })
+
+    it('says when nothing matches, and clears them all', async () => {
+      stubHistory({
+        [HISTORY]: rows,
+        [`${HISTORY}?action=insert`]: () => historyPage(),
+      })
+      renderRoute('/admin/households/7')
+      const user = userEvent.setup()
+      const region = await panel()
+      await region.findByText(/Unfiltered Row/)
+      const status = region.getByRole('status')
+      const clear = region.getByRole('button', { name: 'Clear filters' })
+
+      await choose(user, 'Action', 'Added')
+
+      await waitFor(() =>
+        expect(status).toHaveTextContent('No changes match these filters.'),
+      )
+
+      await user.click(clear)
+
+      expect(await region.findByText(/Unfiltered Row/)).toBeInTheDocument()
+      expect(clear).toBeInTheDocument()
+      expect(clear).toHaveFocus()
+      expect(
+        region.getByRole('combobox', { name: 'Action' }),
+      ).toHaveTextContent('Any action')
+      expect(status).toBeEmptyDOMElement()
+    })
   })
 })
