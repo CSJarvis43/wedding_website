@@ -7,8 +7,14 @@ import { defineConfig } from 'vite'
 // Docker Compose points this at the backend service; natively it's localhost.
 const apiProxyTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8000'
 
+// Local settings live in one file, at the repo root. Only VITE_ keys from it
+// reach the bundle (Vite's default envPrefix).
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // Tests never read a developer's .env.
+  envDir: mode === 'test' ? false : repoRoot,
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -26,5 +32,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Nor a value exported in the developer's shell.
+    env: { VITE_PHOTO_BASE_URL: 'none' },
   },
-})
+}))
