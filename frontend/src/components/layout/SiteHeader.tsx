@@ -25,7 +25,7 @@ function SignedInRow() {
 
   if (!me.data) return null
   return (
-    <div className="basis-full text-sm text-ink-muted">
+    <div className="min-w-0 basis-full text-sm wrap-anywhere text-ink-muted">
       Signed in as{' '}
       <span className="font-medium text-ink">{me.data.display_name}</span>{' '}
       <span aria-hidden="true">·</span>{' '}

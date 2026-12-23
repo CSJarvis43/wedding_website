@@ -20,7 +20,8 @@ export function SectionHeading({
   const Heading = `h${level}` as const
 
   return (
-    <div className={cn(className)}>
+    // A long name in a title breaks rather than widening a phone's page.
+    <div className={cn('min-w-0 wrap-anywhere', className)}>
       <Heading {...heading}>{children}</Heading>
       <div aria-hidden="true" className="mt-4 h-0.5 w-20 bg-marigold" />
     </div>
