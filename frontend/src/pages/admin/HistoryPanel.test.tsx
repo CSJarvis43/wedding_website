@@ -740,26 +740,27 @@ describe('HistoryPanel', () => {
     expect(await region.findByText(/Older/)).toBeInTheDocument()
   })
 
+  const withJane = {
+    ...household,
+    guests: [
+      {
+        id: 11,
+        first_name: 'Jane',
+        last_name: 'Doe',
+        nickname: null,
+        added_by_household: false,
+        email: null,
+        phone: null,
+      },
+    ],
+  }
+
   // #107's dialogs close once the household is read again. The history isn't part of that:
   // a failing read would hold the dialog through every retry.
   it('is read again after a guest edit, without holding the dialog', async () => {
     let reads = 0
     stubHistory({
-      [HOUSEHOLD]: () =>
-        Response.json({
-          ...household,
-          guests: [
-            {
-              id: 11,
-              first_name: 'Jane',
-              last_name: 'Doe',
-              nickname: null,
-              added_by_household: false,
-              email: null,
-              phone: null,
-            },
-          ],
-        }),
+      [HOUSEHOLD]: () => Response.json(withJane),
       [`${HOUSEHOLD}/guests/11`]: () => new Response(null, { status: 204 }),
       [HISTORY]: () =>
         reads++ === 0 ? historyPage() : new Promise<Response>(() => {}),
@@ -776,5 +777,36 @@ describe('HistoryPanel', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
     )
     expect(reads).toBe(2)
+  })
+
+  it('shows a guest edit saved while its first read is still out', async () => {
+    const first = held()
+    let reads = 0
+    stubHistory({
+      [HOUSEHOLD]: () => Response.json(withJane),
+      [`${HOUSEHOLD}/guests/11`]: () => new Response(null, { status: 204 }),
+      [HISTORY]: () =>
+        reads++ === 0
+          ? first.reply()
+          : historyPage([historyEntry({ id: 2, subject: 'After' })]),
+    })
+    renderRoute('/admin/households/7')
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit Jane Doe' }),
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+
+    // The answer from before the edit comes last, and is ignored.
+    await act(async () =>
+      first.release(historyPage([historyEntry({ subject: 'Before' })])),
+    )
+
+    expect(await (await panel()).findByText(/After/)).toBeInTheDocument()
+    expect((await panel()).queryByText(/Before/)).not.toBeInTheDocument()
   })
 })

@@ -19,10 +19,11 @@ export function useHouseholdWrite<T>(
   // Pages not on screen too, or going back to one would show the old answer for a moment.
   const refetch = () => {
     if (stale.includes('household')) {
-      void queryClient.invalidateQueries({
-        queryKey: ['admin', 'household'],
-        predicate: isHistory,
-      })
+      const history = { queryKey: ['admin', 'household'], predicate: isHistory }
+      // Cancelled first: a read begun before the write would be joined, not restarted.
+      void queryClient
+        .cancelQueries(history)
+        .then(() => queryClient.invalidateQueries(history))
     }
     return Promise.all(
       stale.map((key) =>
