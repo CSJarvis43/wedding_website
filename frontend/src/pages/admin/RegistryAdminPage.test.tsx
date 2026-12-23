@@ -297,6 +297,109 @@ describe('who claimed what', () => {
   })
 })
 
+describe('a gift’s picture', () => {
+  afterEach(() => focusManager.setFocused(undefined))
+
+  const PICTURE = 'https://pictures.example.com/oven.jpg'
+
+  async function show(image_url: string | null) {
+    const server = { image_url }
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([item(3, 'Dutch oven', { image_url: server.image_url })]),
+    })
+    renderRoute('/admin/registry')
+    const [row] = await rows()
+    return { row, server }
+  }
+
+  const placeholder = (row: HTMLElement) =>
+    within(row).queryByRole('img', { name: 'No picture' })
+
+  it('is shown beside the name, and only for the eye', async () => {
+    const { row } = await show(PICTURE)
+
+    const picture = row.querySelector('img')
+    expect(picture).toHaveAttribute('src', PICTURE)
+    expect(picture).toHaveAttribute('alt', '')
+    expect(picture).toHaveAttribute('loading', 'lazy')
+    expect(placeholder(row)).toBeNull()
+  })
+
+  it.each([
+    ['there is none', null],
+    ['it does not load', PICTURE],
+  ])('gives way to "No picture" when %s', async (_, url) => {
+    const { row } = await show(url)
+
+    const picture = row.querySelector('img')
+    if (picture) fireEvent.error(picture)
+
+    expect(placeholder(row)).toHaveTextContent('No picture')
+    expect(row.querySelector('img')).toBeNull()
+  })
+
+  it('is tried again when the link changes', async () => {
+    const { row, server } = await show(PICTURE)
+    fireEvent.error(row.querySelector('img')!)
+
+    server.image_url = 'https://pictures.example.com/other.jpg'
+    refetch()
+
+    await waitFor(() =>
+      expect(row.querySelector('img')).toHaveAttribute('src', server.image_url),
+    )
+    expect(placeholder(row)).toBeNull()
+  })
+})
+
+describe('the remove question for a claimed gift', () => {
+  const mark = (id: number, quantity: number) => ({
+    id,
+    quantity,
+    created_at: '2027-03-01T18:00:00Z',
+  })
+  const WARNING =
+    "Remove Dutch oven? Its claims are kept, but you won't see who they're from here."
+
+  async function ask(changes: Partial<AdminItem>) {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        listOf([item(3, 'Dutch oven', changes)]),
+    })
+    renderRoute('/admin/registry')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove Dutch oven' }),
+    )
+  }
+
+  it.each([
+    ['only households claimed it', { claimed: 2 }],
+    [
+      'households claimed more than was marked',
+      { claimed: 3, admin_marks: [mark(1, 2)] },
+    ],
+  ])('warns that the names go when %s', async (_, changes) => {
+    await ask(changes)
+
+    for (const name of ['Confirm', 'Cancel']) {
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(
+        WARNING,
+      )
+    }
+  })
+
+  it('says nothing more when every claim is a mark of ours', async () => {
+    await ask({ claimed: 3, admin_marks: [mark(1, 2), mark(2, 1)] })
+
+    expect(
+      screen.getByRole('button', { name: 'Cancel' }),
+    ).toHaveAccessibleDescription('Remove Dutch oven?')
+  })
+})
+
 describe('adding a registry item', () => {
   it('asks for a name and sends nothing when submitted empty', async () => {
     const fetchMock = stubFetch({

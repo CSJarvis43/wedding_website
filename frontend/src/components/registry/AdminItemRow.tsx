@@ -1,5 +1,6 @@
 // Parts of a gift's row on the admin registry.
 
+import { Gift } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,34 @@ import { TextButton } from '@/components/ui/text-link'
 import { type AdminItem, type Claimer, formatDate } from '@/lib/registry'
 
 import { QuantityPicker } from './QuantityPicker'
+
+// The gift's whole picture, small. Give it a key of the url, so a new link is tried afresh.
+export function ItemPicture({ url }: { url: string | null }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="size-16 shrink-0 border border-line">
+      {url !== null && !failed ? (
+        // Decorative: the name is right beside it.
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="size-full object-contain"
+        />
+      ) : (
+        <div
+          role="img"
+          aria-label="No picture"
+          className="flex size-full flex-col items-center justify-center bg-sage-wash text-center text-[10px] leading-tight font-medium text-ink-muted uppercase"
+        >
+          <Gift aria-hidden="true" className="mb-0.5 size-4" />
+          No picture
+        </div>
+      )}
+    </div>
+  )
+}
 
 // What an admin has marked covered: one line per mark, each of which can be taken back.
 export function MarkLines({

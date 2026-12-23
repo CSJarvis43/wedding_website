@@ -5,6 +5,7 @@ import { type ReactNode, useRef, useState } from 'react'
 import { AdminItemForm } from '@/components/registry/AdminItemForm'
 import {
   Claimers,
+  ItemPicture,
   MarkLines,
   MarkStep,
 } from '@/components/registry/AdminItemRow'
@@ -75,6 +76,10 @@ const editForm = (id: number) => `edit-form-${id}`
 
 const ROW = 'border-b border-line bg-surface px-4 py-3'
 
+// Plain ink arrows, with no border.
+const ARROW =
+  'border-transparent text-ink hover:border-transparent hover:bg-lilac-wash hover:text-ink disabled:opacity-30 data-disabled:opacity-30'
+
 function ItemRow({
   item,
   first,
@@ -121,19 +126,27 @@ function ItemRow({
   saving: boolean
 }) {
   const questionId = `remove-question-${item.id}`
+  const marked = item.admin_marks.reduce((sum, mark) => sum + mark.quantity, 0)
 
   return (
     <li className={ROW}>
-      <h3 className="text-2xl break-words">{item.name}</h3>
-      {item.note && <p className="break-words text-ink-muted">{item.note}</p>}
-      <p className="flex flex-wrap gap-x-4 text-ink">
-        {item.price_cents !== null && (
-          <span>{formatPrice(item.price_cents)}</span>
-        )}
-        <span>
-          {item.claimed} of {item.desired} claimed
-        </span>
-      </p>
+      <div className="flex items-start gap-3">
+        <ItemPicture key={item.image_url} url={item.image_url} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-xl wrap-anywhere">{item.name}</h3>
+          {item.note && (
+            <p className="wrap-anywhere text-ink-muted">{item.note}</p>
+          )}
+          <p className="flex flex-wrap gap-x-4 text-ink">
+            {item.price_cents !== null && (
+              <span>{formatPrice(item.price_cents)}</span>
+            )}
+            <span>
+              {item.claimed} of {item.desired} claimed
+            </span>
+          </p>
+        </div>
+      </div>
       {item.admin_marks.length > 0 && (
         <MarkLines item={item} disabled={marksBusy} onRemove={onUnmark} />
       )}
@@ -151,6 +164,9 @@ function ItemRow({
         <div key="confirm" className="mt-2 flex flex-wrap items-center gap-3">
           <p id={questionId} className="min-w-0 wrap-anywhere text-ink">
             Remove {item.name}?
+            {/* Says that claims would be lost from view, never whose. */}
+            {item.claimed > marked &&
+              " Its claims are kept, but you won't see who they're from here."}
           </p>
           <Button
             size="sm"
@@ -161,9 +177,7 @@ function ItemRow({
           >
             Confirm
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
+          <TextButton
             // The Remove button is gone, so put the focus on the safe choice.
             autoFocus
             aria-describedby={questionId}
@@ -172,13 +186,14 @@ function ItemRow({
             onClick={onCancelRemove}
           >
             Cancel
-          </Button>
+          </TextButton>
         </div>
       ) : (
-        <div key="actions" className="mt-2 flex flex-wrap gap-3">
+        <div key="actions" className="mt-2 flex flex-wrap items-center gap-x-4">
           <Button
             variant="secondary"
             size="icon"
+            className={ARROW}
             aria-label={`Move ${item.name} up`}
             data-focus={`up-${item.id}`}
             disabled={first || moving}
@@ -189,6 +204,7 @@ function ItemRow({
           <Button
             variant="secondary"
             size="icon"
+            className={ARROW}
             aria-label={`Move ${item.name} down`}
             data-focus={`down-${item.id}`}
             disabled={last || moving}
@@ -206,25 +222,22 @@ function ItemRow({
               Mark covered
             </TextButton>
           )}
-          <Button
-            variant="secondary"
-            size="sm"
+          <TextButton
             aria-label={`Edit ${item.name}`}
             data-focus={`edit-${item.id}`}
+            className="min-w-11 justify-center"
             disabled={saving}
             onClick={onEdit}
           >
             Edit
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
+          </TextButton>
+          <TextButton
             aria-label={`Remove ${item.name}`}
             data-focus={`remove-${item.id}`}
             onClick={onAskRemove}
           >
             Remove
-          </Button>
+          </TextButton>
         </div>
       )}
       {removeFailed && (
@@ -579,7 +592,7 @@ export function RegistryAdminPage() {
                 <li key={item.id} className={ROW}>
                   <h3
                     id={`edit-item-${item.id}`}
-                    className="text-2xl wrap-anywhere"
+                    className="text-xl wrap-anywhere"
                   >
                     Edit {item.name}
                   </h3>
