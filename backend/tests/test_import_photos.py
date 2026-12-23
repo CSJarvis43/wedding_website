@@ -255,3 +255,53 @@ def test_the_list_is_written_as_prettier_would(list_path, keys, text):
 
     assert list_path.read_text() == text
     assert list(list_path.parent.iterdir()) == [list_path]
+
+
+# Dry run
+
+
+@pytest.fixture
+def no_r2_settings(monkeypatch):
+    for name in FAKE:
+        monkeypatch.delenv(name)
+
+
+def test_dry_run_needs_no_settings_and_changes_nothing(
+    folder, bucket, list_path, no_r2_settings, capsys
+):
+    add_photo(folder, "a.png", 1)
+    add_photo(folder, "b.png", 2)
+
+    assert run(folder, "--dry-run") == 0
+
+    out = capsys.readouterr().out
+    keys = re.findall(r"collage/[0-9a-f]{16}\.webp", out)
+    assert len(set(keys)) == 2
+    assert str(list_path) in out
+    assert bucket.opened == 0
+    assert not list_path.exists()
+    assert list(list_path.parent.iterdir()) == []
+
+
+def test_dry_run_says_which_photos_are_already_listed(folder, list_path, capsys):
+    add_photo(folder, "a.png", 1)
+    run(folder)
+    written = list_path.read_bytes()
+    add_photo(folder, "b.png", 2)
+    capsys.readouterr()
+
+    run(folder, "--dry-run")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert "already listed" in next(line for line in lines if line.startswith("a.png"))
+    assert "would be added" in next(line for line in lines if line.startswith("b.png"))
+    assert list_path.read_bytes() == written
+
+
+def test_dry_run_exits_1_for_a_bad_file(folder, bucket, list_path, no_r2_settings, capsys):
+    (folder / "b.txt").write_text("not a photo")
+
+    assert run(folder, "--dry-run") == 1
+
+    assert "b.txt" in capsys.readouterr().err
+    assert not list_path.exists()

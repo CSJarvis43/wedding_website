@@ -1,9 +1,10 @@
 """Publish a folder of the couple's photos (#119). Run it on your own computer, from backend/:
 
-    uv run python -m wedding.import_photos <folder>
+    uv run python -m wedding.import_photos <folder> [--dry-run]
 
 Each photo is shrunk and stripped of metadata, uploaded to the public R2 bucket, and added to
-the list the site is built from. Running it again uploads only what's new. See docs/photos.md.
+the list the site is built from. Running it again uploads only what's new. --dry-run only shows
+what would happen: it needs no settings, contacts nothing and writes nothing. See docs/photos.md.
 """
 
 import argparse
@@ -98,12 +99,17 @@ def upload(bucket: R2Bucket, key: str, body: bytes) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Publish a folder of photos to the site.")
     parser.add_argument("folder", type=Path, help="Folder of photos. Subfolders are skipped.")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show each photo's key. Needs no R2 settings, uploads and writes nothing.",
+    )
     args = parser.parse_args(argv)
 
     # Everything that can be wrong with the setup is checked before any photo is touched.
     files = photo_files(args.folder)
     listed = read_list(LIST_PATH)
-    bucket = open_bucket()
+    bucket = None if args.dry_run else open_bucket()
 
     new_keys: list[str] = []
     handled: set[str] = set()
@@ -120,14 +126,21 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{path.name}: same picture as another file, {key}")
             continue
         handled.add(key)
-        print(f"{path.name}: {upload(bucket, key, body)}, {key}")
+        if bucket:
+            outcome = upload(bucket, key, body)
+        else:
+            outcome = "already listed" if key in listed else "would be added"
+        print(f"{path.name}: {outcome}, {key}")
         if key not in listed:
             new_keys.append(key)
 
     # Only now that every upload has worked, so the list never names a missing photo.
-    if new_keys or not LIST_PATH.exists():
-        write_list(LIST_PATH, listed + new_keys)
-    print(f"Added {len(new_keys)} to {LIST_PATH}")
+    if args.dry_run:
+        print(f"Dry run: would add {len(new_keys)} to {LIST_PATH}. Nothing uploaded or written.")
+    else:
+        if new_keys or not LIST_PATH.exists():
+            write_list(LIST_PATH, listed + new_keys)
+        print(f"Added {len(new_keys)} to {LIST_PATH}")
     if failed:
         raise SystemExit(1)
 
