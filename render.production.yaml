@@ -28,6 +28,10 @@ services:
       - key: VITE_PHOTO_BASE_URL
         value: https://photos.catiecharlie2027.com
     headers:
+      # Keep the site out of search results. Anyone with the link can still open it (D30).
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
       # The page's URL holds the household's link token (D22), so send no Referer from it.
       - path: /h/*
         name: Referrer-Policy
