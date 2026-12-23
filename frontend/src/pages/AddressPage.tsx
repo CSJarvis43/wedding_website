@@ -135,7 +135,9 @@ function AddressForm({
 
   return (
     <>
-      <p>Hi, {me.display_name}. Where should we send your invitation?</p>
+      <p className="min-w-0 self-stretch wrap-anywhere">
+        Hi, {me.display_name}. Where should we send your invitation?
+      </p>
       {me.has_address && (
         <Note>
           We already have an address for you. Send a new one only if it has

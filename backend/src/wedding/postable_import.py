@@ -102,13 +102,19 @@ _US_COUNTRIES = {"", "us", "usa", "unitedstates", "unitedstatesofamerica"}
 _NOT_US = "must be the United States"
 
 
-def restore_zip(text: str) -> str:
-    """Pad a short all-digit ZIP with leading zeros (Excel turns `02134` into `2134`).
+# Where ZIP codes start with two zeros, so Excel leaves three digits.
+_DOUBLE_ZERO_STATES = {"PR", "VI"}
 
-    A digits-only value of 4 or fewer is never a valid ZIP, so it can't be anything else.
+
+def restore_zip(text: str, state: str) -> str:
+    """Restore the leading zeros Excel drops (`02134` becomes `2134`).
+
+    Four digits lost one zero. Three lost two, which only happens in Puerto Rico and the
+    Virgin Islands. Anything shorter is a typo, left for `AddressIn` to refuse.
     """
     text = text.strip()
-    if text.isascii() and text.isdigit() and len(text) <= 4:
+    shortest = 3 if state in _DOUBLE_ZERO_STATES else 4
+    if text.isascii() and text.isdigit() and shortest <= len(text) <= 4:
         return text.zfill(5)
     return text
 
@@ -123,12 +129,13 @@ def check_address(raw: SourceAddress) -> AddressCheck:
     A blank address gives no address and no errors. An invalid one still has `proposed`, so the
     preview can show what is wrong, and its errors name fields only, never values.
     """
+    state = state_code(raw.state.strip())
     cells = AddressFields(
         line1=raw.line1.strip(),
         line2=raw.line2.strip(),
         city=raw.city.strip(),
-        state=state_code(raw.state.strip()),
-        zip=restore_zip(raw.zip),
+        state=state,
+        zip=restore_zip(raw.zip, state),
     )
     if not any(cells.model_dump().values()):
         return AddressCheck(proposed=None, address=None, errors=[])
@@ -697,6 +704,9 @@ class ConfirmPerson(BaseModel):
     phone: str | None = Field(default=None, max_length=_LOOSE)
     use_new_email: bool = False
     use_new_phone: bool = False
+    # What was on file when the admin reviewed the row.
+    seen_email: str | None = Field(default=None, max_length=_LOOSE)
+    seen_phone: str | None = Field(default=None, max_length=_LOOSE)
 
 
 class ConfirmRow(BaseModel):
@@ -710,6 +720,9 @@ class ConfirmRow(BaseModel):
     use_postable_name: bool = False
     names_together: str = Field(default="", max_length=_LOOSE)
     people: list[ConfirmPerson] = Field(default_factory=list, max_length=2)
+    # What was on file when the admin reviewed the row. None is "no address".
+    seen_address: AddressFields | None = None
+    seen_name: str = Field(default="", max_length=_LOOSE)
 
 
 class ApplyResult(BaseModel):
@@ -806,6 +819,33 @@ def _keep_or_replace(stored: str | None, new: str | None, use_new: bool) -> str 
     return stored
 
 
+def _stale(row: ConfirmRow, household: Household, checked: _Checked, guests: dict) -> list[str]:
+    """The fields this row would write whose stored value isn't the one the admin reviewed.
+
+    Someone, perhaps the guest, saved a newer value since the preview. A value the row
+    doesn't send, or one already stored, can't lose anything, so it isn't compared.
+    """
+    stale: list[str] = []
+    name = row.names_together.strip()
+    if row.use_postable_name and household.display_name not in (name, row.seen_name):
+        stale.append("name")
+    if (
+        checked.address is not None
+        and not _same_address(household, checked.address)
+        and _stored_address(household) != row.seen_address
+    ):
+        stale.append("address")
+    for person, contact in checked.contacts:
+        guest = guests[person.guest_id]
+        for field_name, new, stored, seen in (
+            ("email", contact.email, guest.email, person.seen_email),
+            ("phone", contact.phone, guest.phone, person.seen_phone),
+        ):
+            if new is not None and stored not in (new, seen):
+                stale.append(field_name)
+    return stale
+
+
 def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
     """Save the reviewed rows. Nothing is written until every row has passed its checks.
 
@@ -849,6 +889,15 @@ def apply_postable(session: Session, rows: list[ConfirmRow]) -> ApplyResult:
                 problems.append(_problem(row.row, "guest wasn't found."))
             elif guest.household_id != row.household_id:
                 problems.append(_problem(row.row, "guest isn't in that household."))
+    if problems:
+        raise ImportRejected(_join_problems(problems))
+
+    for item in checked:
+        row = item.row
+        problems.extend(
+            _problem(row.row, f"{what} changed since the preview. Preview the file again.")
+            for what in _stale(row, households[row.household_id], item, guests)
+        )
     if problems:
         raise ImportRejected(_join_problems(problems))
 

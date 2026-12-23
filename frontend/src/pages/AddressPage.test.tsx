@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -27,6 +28,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  onlineManager.setOnline(true)
   vi.unstubAllGlobals()
 })
 
@@ -369,6 +371,24 @@ describe('AddressPage', () => {
     const button = await screen.findByRole('button', { name: 'Saving…' })
     expect(button).toHaveAttribute('aria-disabled', 'true')
     await user.type(screen.getByLabelText('ZIP code'), '{Enter}')
+    expect(putCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('fails at once when offline, and sends nothing later', async () => {
+    const fetchMock = stubFetch({
+      [ME]: () => me(),
+      [ADDRESS]: () =>
+        Promise.reject(new TypeError('Failed to fetch')) as never,
+    })
+    renderRoute('/address')
+    const user = userEvent.setup()
+    await fillIn(user)
+    act(() => onlineManager.setOnline(false))
+
+    await send(user)
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    act(() => onlineManager.setOnline(true))
     expect(putCalls(fetchMock)).toHaveLength(1)
   })
 

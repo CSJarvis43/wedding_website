@@ -177,7 +177,9 @@ export function NameLookupForm({
               value={choice.id}
               className={choiceClass}
             >
-              <span className="min-w-0">{choice.display_name}</span>
+              <span className="min-w-0 wrap-anywhere">
+                {choice.display_name}
+              </span>
             </RadioGroupItem>
           ))}
         </RadioGroup>

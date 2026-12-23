@@ -251,7 +251,7 @@ export function ClaimDialog({
     <>
       <StepTitle key="confirm">{item.name}</StepTitle>
       <div className="flex flex-wrap items-center gap-x-4">
-        <p className="min-w-0 text-ink-muted">
+        <p className="min-w-0 wrap-anywhere text-ink-muted">
           Claiming as {me.data.display_name}
         </p>
         {/* Not `disabled`, which would drop keyboard focus. */}

@@ -322,3 +322,15 @@ def test_every_created_row_is_audited_as_the_admin(admin_client, engine, admin):
         [("household", "insert", f"admin:{admin.id}")] * 2
         + [("guest", "insert", f"admin:{admin.id}")] * 3
     )
+
+
+def test_preview_flags_a_row_with_an_over_long_cell(admin_client):
+    long = "Longvalue" * 120
+    rows = [UPLOAD_HEADER, ["The Doe Family", "Jane", "Doe", 1], [long, "John", "Doe", None]]
+
+    response = preview(admin_client, "guests.csv", make_csv(rows))
+
+    assert response.status_code == 200
+    assert response.json()["flagged"] == [{"row": 3, "message": "Household is too long."}]
+    assert [h["name"] for h in response.json()["households"]] == ["The Doe Family"]
+    assert "Longvalue" not in response.text

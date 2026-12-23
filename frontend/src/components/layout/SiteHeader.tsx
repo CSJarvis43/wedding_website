@@ -2,14 +2,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink } from 'react-router'
 
 import { buttonVariants } from '@/components/ui/button'
+import { ErrorNote } from '@/components/ui/error-note'
 import { TextButton } from '@/components/ui/text-link'
-import { apiPost } from '@/lib/api'
+import { ApiError, apiGet, apiPost } from '@/lib/api'
 import { resetHousehold } from '@/lib/household'
 import { useHousehold } from '@/lib/useHousehold'
 
 import { Monogram } from './Monogram'
 
 export type NavLinkItem = { to: string; label: string }
+
+// Only the server's own "nobody is signed in" counts.
+const signedOut = () =>
+  apiGet('/api/household/me').then(
+    () => false,
+    (error) => error instanceof ApiError && error.status === 401,
+  )
 
 // Who this browser is signed in as, with a way out for a borrowed phone or a tested link.
 // Nothing renders while loading or when nobody is signed in (a 401), so the header is
@@ -19,19 +27,29 @@ function SignedInRow() {
   const me = useHousehold()
   const signOut = useMutation({
     mutationFn: () => apiPost('/api/household/signout'),
-    // Success or failure: a failed call mustn't leave a stale name on screen.
-    onSettled: () => resetHousehold(queryClient),
+    // A failed call mustn't leave a stale name on screen. But one that never got an answer may
+    // never have arrived, so ask who is signed in before saying nobody is.
+    onSettled: async (_, error) => {
+      if (error && !(error instanceof ApiError) && !(await signedOut())) return
+      await resetHousehold(queryClient)
+    },
   })
+  const unsent = signOut.isError && !(signOut.error instanceof ApiError)
 
   if (!me.data) return null
   return (
-    <div className="basis-full text-sm text-ink-muted">
+    <div className="min-w-0 basis-full text-sm wrap-anywhere text-ink-muted">
       Signed in as{' '}
       <span className="font-medium text-ink">{me.data.display_name}</span>{' '}
       <span aria-hidden="true">·</span>{' '}
       <TextButton disabled={signOut.isPending} onClick={() => signOut.mutate()}>
         {signOut.isPending ? 'Signing out…' : 'Not you? Sign out'}
       </TextButton>
+      {unsent && (
+        <ErrorNote role="alert" className="mt-2">
+          Couldn&apos;t sign out. Check your connection and try again.
+        </ErrorNote>
+      )}
     </div>
   )
 }

@@ -183,29 +183,18 @@ export function AdminItemForm({
             {...control('name')}
             className="h-11"
             data-focus={focusId && `${focusId}-name`}
-            maxLength={200}
             // Editing swaps a row for this form, which would otherwise drop the focus.
             autoFocus={initial !== undefined}
           />,
         )}
-        {field('note', <Textarea {...control('note')} maxLength={1000} />)}
+        {field('note', <Textarea {...control('note')} />)}
         {field(
           'store_url',
-          <Input
-            className="h-11"
-            {...control('store_url')}
-            inputMode="url"
-            maxLength={2000}
-          />,
+          <Input className="h-11" {...control('store_url')} inputMode="url" />,
         )}
         {field(
           'image_url',
-          <Input
-            className="h-11"
-            {...control('image_url')}
-            inputMode="url"
-            maxLength={2000}
-          />,
+          <Input className="h-11" {...control('image_url')} inputMode="url" />,
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           {field(

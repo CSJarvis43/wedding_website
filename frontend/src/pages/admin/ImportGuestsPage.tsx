@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { useId, useState, type ReactNode } from 'react'
 
 import { SectionHeading } from '@/components/layout/SectionHeading'
@@ -85,9 +86,13 @@ function PreviewTable({
         {title}
       </h2>
       <div className="mt-4 overflow-x-auto">
+        {/* On a phone the box scrolls instead of squeezing columns until short words split. */}
         <table
           aria-labelledby={id}
-          className="w-full border-collapse bg-surface text-[15px]"
+          className={cn(
+            'w-full border-collapse bg-surface text-[15px]',
+            columns.length > 2 && 'min-w-xl',
+          )}
         >
           <thead>
             <tr className="border-b border-line">

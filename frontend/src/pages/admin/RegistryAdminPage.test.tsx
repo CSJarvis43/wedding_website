@@ -361,7 +361,7 @@ describe('the remove question for a claimed gift', () => {
     created_at: '2027-03-01T18:00:00Z',
   })
   const WARNING =
-    "Remove Dutch oven? Its claims are kept, but you won't see who they're from here."
+    'Remove Dutch oven? Its claims are kept, and it moves to "Removed gifts".'
 
   async function ask(changes: Partial<AdminItem>) {
     stubFetch({
@@ -2768,5 +2768,101 @@ describe('buttons and fields while a request is out', () => {
 
     const busy = await screen.findByRole('button', { name: 'Removing…' })
     expect(busy).toHaveFocus()
+  })
+})
+
+describe('gift fields that are too long', () => {
+  it('keeps everything pasted, says it is too long and sends nothing', async () => {
+    const fetchMock = stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () => listOf([]),
+    })
+    renderRoute('/admin/registry')
+    const user = userEvent.setup()
+    const form = await addForm()
+    const values = {
+      Name: 'n'.repeat(201),
+      'Note (optional)': 'x'.repeat(1001),
+      'Store link': `https://store.example.com/${'a'.repeat(2000)}`,
+    }
+    for (const [label, value] of Object.entries(values)) {
+      await user.click(form.getByLabelText(label))
+      await user.paste(value)
+    }
+
+    await user.click(form.getByRole('button', { name: 'Add item' }))
+
+    for (const [label, value] of Object.entries(values)) {
+      expect(form.getByLabelText(label)).toHaveValue(value)
+    }
+    expect(form.getAllByRole('alert').map((note) => note.textContent)).toEqual([
+      'Use 200 characters or fewer.',
+      'Use 1,000 characters or fewer.',
+      'Use a link of 2,000 characters or fewer.',
+    ])
+    expect(writes(fetchMock)).toEqual([])
+  })
+})
+
+describe('removed gifts', () => {
+  const gone = item(5, 'Old kettle', {
+    claimed: 1,
+    claimers: [
+      {
+        claim_id: 9,
+        household_id: 2,
+        display_name: 'The Doe Family',
+        quantity: 1,
+        created_at: '2027-01-01T00:00:00Z',
+      },
+    ],
+  })
+
+  it('lists them apart, with who they are from', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        Response.json({
+          revealed: true,
+          reveal_at: '2027-01-01T00:00:00Z',
+          items: [],
+          removed: [gone],
+        }),
+    })
+    renderRoute('/admin/registry')
+
+    const removed = within(
+      await screen.findByRole('list', { name: 'Removed gifts' }),
+    )
+
+    expect(removed.getByRole('heading', { name: 'Old kettle' })).toBeVisible()
+    expect(removed.getByText('1 of 4 claimed')).toBeInTheDocument()
+    expect(removed.getByText('The Doe Family')).toBeInTheDocument()
+    expect(removed.queryByRole('button')).toBeNull()
+  })
+
+  it('accounts for what an admin marked covered', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        Response.json({
+          revealed: false,
+          reveal_at: '2099-01-01T00:00:00Z',
+          items: [],
+          removed: [
+            {
+              ...gone,
+              claimed: 3,
+              claimers: undefined,
+              admin_marks: [
+                { id: 1, quantity: 2, created_at: '2027-01-01T00:00:00Z' },
+              ],
+            },
+          ],
+        }),
+    })
+    renderRoute('/admin/registry')
+
+    expect(await screen.findByText('2 marked by you')).toBeInTheDocument()
   })
 })

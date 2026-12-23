@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ErrorNote } from '@/components/ui/error-note'
 import { Note } from '@/components/ui/note'
+import { TextButton } from '@/components/ui/text-link'
 import { isUnauthorized, resetHousehold, useMyClaims } from '@/lib/household'
 import {
   fetchRegistryPage,
@@ -23,7 +24,12 @@ import { useHousehold, useSignedOut } from '@/lib/useHousehold'
 type DialogSubject =
   | { kind: 'claim'; item: RegistryItem }
   // `claim` is the one to undo, and `mine` how many of the item are claimed in all.
-  | { kind: 'undo'; item: RegistryItem; claim: Claim; mine: number }
+  | {
+      kind: 'undo'
+      item: Pick<RegistryItem, 'id' | 'name'>
+      claim: Claim
+      mine: number
+    }
 
 // `openCount` gives each opening a clean start.
 type DialogState = {
@@ -88,6 +94,17 @@ export function RegistryPage() {
     return totals
   }, [myClaims])
 
+  // Claims on removed gifts, one entry per gift. They have no card to sit on.
+  const removed = useMemo(() => {
+    const gifts = new Map<number, string>()
+    for (const claim of myClaims?.claims ?? []) {
+      if (claim.removed_item_name !== undefined) {
+        gifts.set(claim.item_id, claim.removed_item_name)
+      }
+    }
+    return [...gifts].map(([id, name]) => ({ id, name }))
+  }, [myClaims])
+
   // One dialog for the whole page, so it outlives the card it was opened from.
   const [dialog, setDialog] = useState<DialogState>({
     open: false,
@@ -138,7 +155,7 @@ export function RegistryPage() {
     }))
   }
   // Undo takes back one claim: the latest, which has the highest id.
-  const openUndo = (item: RegistryItem) => {
+  const openUndo = (item: Pick<RegistryItem, 'id' | 'name'>) => {
     const own = myClaims?.claims.filter((c) => c.item_id === item.id) ?? []
     if (own.length === 0) return
     openDialog({
@@ -203,6 +220,9 @@ export function RegistryPage() {
         <Button onClick={() => void refetch()}>Try again</Button>
       </div>
     )
+  } else if (items.length === 0 && removed.length > 0) {
+    // Their claims are listed below, so "isn't up yet" would be wrong.
+    body = null
   } else if (items.length === 0) {
     body = <p>The registry isn&apos;t up yet. Check back soon.</p>
   } else {
@@ -264,6 +284,35 @@ export function RegistryPage() {
         Registry
       </SectionHeading>
       {body}
+      {removed.length > 0 ? (
+        <section className="flex flex-col gap-4">
+          <h2 id="removed-claims" className="text-2xl">
+            Claimed, but no longer listed
+          </h2>
+          <ul aria-labelledby="removed-claims" className="border-t border-line">
+            {removed.map((gift) => (
+              <li
+                key={gift.id}
+                className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-line bg-surface px-4 py-3"
+              >
+                <span className="min-w-0 wrap-anywhere text-ink">
+                  {gift.name}
+                  <span className="block text-ink-muted">
+                    Quantity {mine.get(gift.id)}
+                  </span>
+                </span>
+                <TextButton
+                  aria-label={`Undo ${gift.name}`}
+                  data-focus={`undo-${gift.id}`}
+                  onClick={() => openUndo(gift)}
+                >
+                  Undo
+                </TextButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <Dialog
         open={dialog.open}
         onOpenChange={(open) => {

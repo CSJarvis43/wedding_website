@@ -16,6 +16,11 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
-    defaultOptions: { queries: { retry: shouldRetry } },
+    defaultOptions: {
+      queries: { retry: shouldRetry },
+      // Offline, a save fails at once and says so. The default queues it: the form waits with
+      // no word, and the write is sent later, or lost on a reload.
+      mutations: { networkMode: 'always' },
+    },
   })
 }

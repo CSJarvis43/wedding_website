@@ -246,6 +246,18 @@ function HouseholdSelect({
   )
 }
 
+// How many new values the admin has picked in a row.
+function picks(choice: ReviewRow['choice']) {
+  return [
+    choice.useNewAddress,
+    choice.usePostableName,
+    ...Object.values(choice.people).flatMap((p) => [
+      p.useNewEmail,
+      p.useNewPhone,
+    ]),
+  ].filter(Boolean).length
+}
+
 function RowPanel({
   item,
   households,
@@ -292,8 +304,12 @@ function RowPanel({
   useLoginRedirect(resolve.error)
   const addressId = useId()
   const nameId = useId()
-  const setChoice = (patch: Partial<ReviewRow['choice']>) =>
-    onChange({ ...item, choice: { ...item.choice, ...patch } })
+  const setChoice = (patch: Partial<ReviewRow['choice']>) => {
+    const choice = { ...item.choice, ...patch }
+    // Picking a new value asks for it to be saved, so its row is included.
+    if (picks(choice) > picks(item.choice)) choice.apply = true
+    onChange({ ...item, choice })
+  }
   const reasonId = useId()
   const importable = hasImportable(plan)
   const nothingToChange =
@@ -546,7 +562,12 @@ export function ImportPostablePage() {
   const preview = useMutation({
     mutationFn: (upload: File) =>
       apiUpload<PostablePlan>('/api/admin/imports/postable/preview', upload),
-    onSuccess: (plan) => setRows(initialReview(plan)),
+    onMutate: () => previewGeneration.current,
+    // A new file's preview runs while an older one may still be on its way. Only the newest
+    // may fill the review: this handler runs for every one of them.
+    onSuccess: (plan, _upload, generation) => {
+      if (generation === previewGeneration.current) setRows(initialReview(plan))
+    },
   })
   useLoginRedirect(preview.error)
   const households = useQuery({

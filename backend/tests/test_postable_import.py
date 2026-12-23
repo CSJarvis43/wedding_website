@@ -87,7 +87,7 @@ def fields(check) -> set[str]:
 
 @pytest.mark.parametrize(
     ("cell", "zip_code"),
-    [("2134", "02134"), ("501", "00501"), ("02134", "02134"), ("80513-1234", "80513-1234")],
+    [("2134", "02134"), ("02134", "02134"), ("80513-1234", "80513-1234")],
 )
 def test_a_zip_that_lost_its_leading_zeros_is_restored(cell, zip_code):
     check = check_address(addr(zip=cell))
@@ -98,7 +98,15 @@ def test_a_zip_that_lost_its_leading_zeros_is_restored(cell, zip_code):
     assert check.proposed.zip == zip_code
 
 
-@pytest.mark.parametrize("cell", ["ABCDE", "123456", "1234a", "021341234"])
+@pytest.mark.parametrize("state", ["PR", "Virgin Islands"])
+def test_a_three_digit_zip_is_restored_where_zips_start_with_00(state):
+    check = check_address(addr(state=state, zip="601"))
+
+    assert check.errors == []
+    assert check.proposed.zip == "00601"
+
+
+@pytest.mark.parametrize("cell", ["ABCDE", "123456", "1234a", "021341234", "8", "80", "801", "501"])
 def test_a_bad_zip_stays_and_gives_a_zip_error(cell):
     check = check_address(addr(zip=cell))
 

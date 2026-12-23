@@ -777,3 +777,42 @@ def test_reorder_rejects_a_malformed_body(signed_in, engine, body):
     assert response.status_code == 422
     assert all(set(entry) == {"loc", "type"} for entry in response.json()["detail"])
     assert listed_ids(signed_in) == [a, b]
+
+
+# Removed gifts keep their claims visible (#114)
+
+
+def remove(engine, *item_ids):
+    with Session(engine) as session:
+        for item_id in item_ids:
+            session.get(RegistryItem, item_id).deleted_at = datetime.now(UTC)
+        session.commit()
+
+
+def test_the_list_has_removed_gifts_that_a_household_claimed(signed_in, engine):
+    family = make_family(engine)
+    claimed = add_item(engine, "Claimed", position=0)
+    marked = add_item(engine, "Only marked", position=1)
+    never = add_item(engine, "Never claimed", position=2)
+    add_claim(engine, claimed, household_id=family)
+    add_claim(engine, marked)
+    remove(engine, claimed, marked, never)
+
+    response = signed_in.get(ITEMS)
+
+    assert response.json()["items"] == []
+    [removed] = response.json()["removed"]
+    assert (removed["id"], removed["name"], removed["claimed"]) == (claimed, "Claimed", 1)
+    assert_hides_claimers(response)
+
+
+def test_a_removed_gift_names_its_givers_from_the_reveal_on(signed_in, engine):
+    family = make_family(engine)
+    claimed = add_item(engine, "Claimed")
+    add_claim(engine, claimed, household_id=family)
+    remove(engine, claimed)
+    set_now(datetime(2099, 2, 1, tzinfo=UTC))
+
+    [removed] = signed_in.get(ITEMS).json()["removed"]
+
+    assert [c["display_name"] for c in removed["claimers"]] == [FAMILY]

@@ -462,3 +462,15 @@ def test_no_log_line_carries_a_household_id_or_link_token(client, households, en
     haystack = caplog.text + " ".join(r.getMessage() for r in caplog.records)
     assert str(DOE_ID) not in haystack
     assert DOE_TOKEN not in haystack
+
+
+def test_a_claim_on_a_removed_item_names_it(client, households, engine, item):
+    with engine.begin() as conn:
+        gone = add_registry_item(conn, name="Old Kettle", deleted_at="2027-01-01T00:00:00+00:00")
+        add_registry_claim(conn, gone, household_id=DOE_ID)
+        add_registry_claim(conn, item, household_id=DOE_ID)
+
+    removed, listed = as_household(client).get(CLAIMS).json()["claims"]
+
+    assert removed["removed_item_name"] == "Old Kettle"
+    assert "removed_item_name" not in listed

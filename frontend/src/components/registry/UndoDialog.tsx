@@ -33,7 +33,7 @@ export function UndoDialog({
   adminHidden,
   onClose,
 }: {
-  item: RegistryItem
+  item: Pick<RegistryItem, 'id' | 'name'>
   claim: Claim
   mine: number
   // An admin session has appeared, so nothing about the claim may show.
