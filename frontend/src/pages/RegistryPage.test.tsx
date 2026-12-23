@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -490,5 +497,39 @@ describe('the /registry route', () => {
     expect(await screen.findByText('Gift 1')).toBeInTheDocument()
     const links = screen.getAllByRole('link', { name: 'Registry' })
     expect(links[0]).toHaveAttribute('href', '/registry')
+  })
+})
+
+describe('RegistryPage: a claim on a removed gift', () => {
+  it('is named as no longer listed, and can be undone', async () => {
+    const removed = { ...claim(7, 99, 1), removed_item_name: 'Old kettle' }
+    let undone = false
+    const fetchMock = stubFetch({
+      [ME]: signedIn,
+      [PAGE_0]: ok(makePage(1, 1, null)),
+      [CLAIMS]: () => claimsOf(undone ? [] : [removed])(),
+      [`${CLAIMS}/7?household_id=1`]: () => {
+        undone = true
+        return new Response(null, { status: 204 })
+      },
+    })
+    renderPage()
+    const user = userEvent.setup()
+    const list = await screen.findByRole('list', {
+      name: 'Claimed, but no longer listed',
+    })
+    expect(list).toHaveTextContent('Old kettle')
+
+    await user.click(
+      within(list).getByRole('button', { name: 'Undo Old kettle' }),
+    )
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Undo',
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByText('Old kettle')).toBeNull())
+    expect(callsTo(fetchMock, `${CLAIMS}/7`)).toBe(1)
   })
 })

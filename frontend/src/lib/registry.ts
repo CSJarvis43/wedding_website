@@ -38,6 +38,8 @@ export type Claim = {
   item_id: number
   quantity: number
   created_at: string
+  // Set when the gift was removed, since it's then not on the public list.
+  removed_item_name?: string
 }
 
 export type MyClaims = {
@@ -146,6 +148,8 @@ export type AdminRegistry = {
   revealed: boolean
   reveal_at: string
   items: AdminItem[]
+  // Removed gifts that a household claimed.
+  removed?: AdminItem[]
 }
 
 // What the admin API accepts when creating an item. A PATCH takes any subset.

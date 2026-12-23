@@ -361,7 +361,7 @@ describe('the remove question for a claimed gift', () => {
     created_at: '2027-03-01T18:00:00Z',
   })
   const WARNING =
-    "Remove Dutch oven? Its claims are kept, but you won't see who they're from here."
+    'Remove Dutch oven? Its claims are kept, and it moves to "Removed gifts".'
 
   async function ask(changes: Partial<AdminItem>) {
     stubFetch({
@@ -2801,5 +2801,43 @@ describe('gift fields that are too long', () => {
       'Use a link of 2,000 characters or fewer.',
     ])
     expect(writes(fetchMock)).toEqual([])
+  })
+})
+
+describe('removed gifts', () => {
+  const gone = item(5, 'Old kettle', {
+    claimed: 1,
+    claimers: [
+      {
+        claim_id: 9,
+        household_id: 2,
+        display_name: 'The Doe Family',
+        quantity: 1,
+        created_at: '2027-01-01T00:00:00Z',
+      },
+    ],
+  })
+
+  it('lists them apart, with who they are from', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/registry/items': () =>
+        Response.json({
+          revealed: true,
+          reveal_at: '2027-01-01T00:00:00Z',
+          items: [],
+          removed: [gone],
+        }),
+    })
+    renderRoute('/admin/registry')
+
+    const removed = within(
+      await screen.findByRole('list', { name: 'Removed gifts' }),
+    )
+
+    expect(removed.getByRole('heading', { name: 'Old kettle' })).toBeVisible()
+    expect(removed.getByText('1 of 4 claimed')).toBeInTheDocument()
+    expect(removed.getByText('The Doe Family')).toBeInTheDocument()
+    expect(removed.queryByRole('button')).toBeNull()
   })
 })

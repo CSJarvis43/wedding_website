@@ -125,12 +125,18 @@ def list_my_claims(
     """
     if admin_present(session, request):
         return {"claims": [], "hidden_for_admin": True}
-    claims = session.exec(
-        select(RegistryClaim)
+    rows = session.exec(
+        select(RegistryClaim, RegistryItem.name, RegistryItem.deleted_at)
+        .join(RegistryItem, col(RegistryItem.id) == col(RegistryClaim.item_id))
         .where(RegistryClaim.household_id == household.id)
-        .order_by(RegistryClaim.id)
+        .order_by(col(RegistryClaim.id))
     ).all()
-    return {"claims": [claim_out(c) for c in claims], "hidden_for_admin": False}
+    # A removed gift isn't on the public list, so its claim says what it was for.
+    claims = [
+        claim_out(claim) | ({"removed_item_name": name} if deleted_at else {})
+        for claim, name, deleted_at in rows
+    ]
+    return {"claims": claims, "hidden_for_admin": False}
 
 
 @household_router.post("/claims", status_code=status.HTTP_201_CREATED)
@@ -348,6 +354,20 @@ def active_items(session: Session) -> list[RegistryItem]:
     )
 
 
+def removed_claimed_items(session: Session) -> list[RegistryItem]:
+    """Removed gifts that a household claimed. Their claims still stand, so the couple needs
+    to see them to know who gave what."""
+    claimed = select(RegistryClaim.item_id).where(col(RegistryClaim.household_id).is_not(None))
+    return list(
+        session.exec(
+            select(RegistryItem)
+            .where(col(RegistryItem.deleted_at).is_not(None))
+            .where(col(RegistryItem.id).in_(claimed))
+            .order_by(col(RegistryItem.name), col(RegistryItem.id))
+        )
+    )
+
+
 @admin_router.get("/items")
 def admin_list_items(_admin: CurrentAdmin, session: DbSession, now: Now) -> dict:
     reveal_at = get_settings().registry_reveal_at
@@ -355,6 +375,7 @@ def admin_list_items(_admin: CurrentAdmin, session: DbSession, now: Now) -> dict
         "revealed": registry.claims_revealed(now, reveal_at),
         "reveal_at": reveal_at,
         "items": admin_items(session, active_items(session), now),
+        "removed": admin_items(session, removed_claimed_items(session), now),
     }
 
 

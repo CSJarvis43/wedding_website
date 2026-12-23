@@ -157,7 +157,7 @@ function ItemRow({
             Remove {item.name}?
             {/* Says that claims would be lost from view, never whose. */}
             {item.claimed > marked &&
-              " Its claims are kept, but you won't see who they're from here."}
+              ' Its claims are kept, and it moves to "Removed gifts".'}
           </p>
           <Button
             size="sm"
@@ -255,6 +255,36 @@ function ItemRow({
         <Claimers itemId={item.id} claimers={item.claimers} />
       )}
     </li>
+  )
+}
+
+// Read only: these are kept so the couple can still see what was given, and by whom.
+function RemovedGifts({ items }: { items: AdminItem[] }) {
+  return (
+    <section className="mt-12">
+      <h2 id="removed-gifts-heading" className="text-2xl">
+        Removed gifts
+      </h2>
+      <p className="mt-2 text-ink-muted">
+        No longer on the registry, but a household claimed them.
+      </p>
+      <ul
+        aria-labelledby="removed-gifts-heading"
+        className="mt-4 border-t border-line"
+      >
+        {items.map((item) => (
+          <li key={item.id} className={ROW}>
+            <h3 className="text-xl wrap-anywhere">{item.name}</h3>
+            <p className="text-ink">
+              {item.claimed} of {item.desired} claimed
+            </p>
+            {item.claimers && item.claimers.length > 0 && (
+              <Claimers itemId={item.id} claimers={item.claimers} />
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -696,6 +726,10 @@ export function RegistryAdminPage() {
           </ul>
         )}
       </section>
+
+      {registry.data?.removed && registry.data.removed.length > 0 && (
+        <RemovedGifts items={registry.data.removed} />
+      )}
 
       <section className="mt-12">
         <h2 id="add-item-heading" className="text-2xl">
