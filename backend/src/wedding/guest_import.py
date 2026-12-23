@@ -20,16 +20,19 @@ REQUIRED_COLUMNS = ("Household", "First name", "Last name")
 OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
 
 
+# A loose bound on request size; the real limits are `_check`'s.
+_LOOSE = 1000
+
+
 class GuestRow(BaseModel):
     """One guest row as it came from the spreadsheet (trimmed text)."""
 
     row: int
-    # Loose bounds on the request size; plan_import applies the real limits.
-    household: str = Field(max_length=1000)
-    first_name: str = Field(max_length=1000)
-    last_name: str = Field(max_length=1000)
-    nickname: str = Field(default="", max_length=1000)
-    plus_ones: str = Field(default="", max_length=1000)
+    household: str = Field(max_length=_LOOSE)
+    first_name: str = Field(max_length=_LOOSE)
+    last_name: str = Field(max_length=_LOOSE)
+    nickname: str = Field(default="", max_length=_LOOSE)
+    plus_ones: str = Field(default="", max_length=_LOOSE)
 
 
 class PlannedGuest(BaseModel):
@@ -69,18 +72,34 @@ class ImportPlan(BaseModel):
     counts: Counts
 
 
-def rows_from_spreadsheet(rows: list[Row]) -> list[GuestRow]:
-    return [
-        GuestRow(
-            row=r.number,
-            household=r.values["Household"],
-            first_name=r.values["First name"],
-            last_name=r.values["Last name"],
-            nickname=r.values.get("Nickname", ""),
-            plus_ones=r.values.get("Plus-ones", ""),
+def rows_from_spreadsheet(rows: list[Row]) -> tuple[list[GuestRow], dict[int, str]]:
+    """The rows, and a message for each row left out for a cell over `GuestRow`'s limit.
+
+    Checked here so `GuestRow` never refuses one: its error quotes the cell, which would
+    put guest data in the server log.
+    """
+    kept: list[GuestRow] = []
+    flagged: dict[int, str] = {}
+    for r in rows:
+        too_long = [c for c in (*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS) if _over(r, c)]
+        if too_long:
+            flagged[r.number] = " ".join(f"{column} is too long." for column in too_long)
+            continue
+        kept.append(
+            GuestRow(
+                row=r.number,
+                household=r.values["Household"],
+                first_name=r.values["First name"],
+                last_name=r.values["Last name"],
+                nickname=r.values.get("Nickname", ""),
+                plus_ones=r.values.get("Plus-ones", ""),
+            )
         )
-        for r in rows
-    ]
+    return kept, flagged
+
+
+def _over(r: Row, column: str) -> bool:
+    return len(r.values.get(column, "")) > _LOOSE
 
 
 @dataclass
@@ -92,13 +111,19 @@ class _Group:
     plus_ones: dict[int, int] = field(default_factory=dict)  # row -> value given
 
 
-def plan_import(session: Session, rows: list[GuestRow], *, lock: bool = False) -> ImportPlan:
+def plan_import(
+    session: Session,
+    rows: list[GuestRow],
+    *,
+    lock: bool = False,
+    flagged: dict[int, str] | None = None,
+) -> ImportPlan:
     """Validate the rows and compare them with the database. Saves nothing.
 
     With `lock`, the matched households are locked until the transaction ends, so one
     removed while a confirm runs can't receive its new guests.
     """
-    flagged: dict[int, str] = {}
+    flagged = dict(flagged or {})
     groups: dict[str, _Group] = {}
 
     for r in rows:

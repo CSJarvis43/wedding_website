@@ -66,7 +66,10 @@ def test_rows_from_spreadsheet_maps_columns():
             },
         )
     ]
-    assert rows_from_spreadsheet(rows) == [row(2, "The Doe Family", "Jane", "Doe", "JJ", "1")]
+    assert rows_from_spreadsheet(rows) == (
+        [row(2, "The Doe Family", "Jane", "Doe", "JJ", "1")],
+        {},
+    )
 
 
 def test_rows_group_into_new_households_in_file_order(session):

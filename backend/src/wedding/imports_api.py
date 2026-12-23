@@ -125,7 +125,8 @@ def preview_guest_import(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(error)) from None
     except SpreadsheetError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
-    return plan_import(session, rows_from_spreadsheet(rows))
+    guest_rows, too_long = rows_from_spreadsheet(rows)
+    return plan_import(session, guest_rows, flagged=too_long)
 
 
 class ConfirmRequest(BaseModel):
