@@ -36,7 +36,6 @@ import { useLoginRedirect } from '@/lib/useLoginRedirect'
 
 import { AdminLayout } from './AdminLayout'
 import { useFocusRequest } from './useFocusRequest'
-import { useLogout } from './useLogout'
 
 function ErrorMessage({ children }: { children: string }) {
   return (
@@ -513,7 +512,6 @@ export function RegistryAdminPage() {
 
   const marksBusy = mark.isPending || unmark.isPending
 
-  const logout = useLogout()
   const items = registry.data?.items
 
   function move(index: number, step: -1 | 1) {
@@ -532,30 +530,13 @@ export function RegistryAdminPage() {
   )
 
   return (
-    <AdminLayout
-      nav
-      actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          className="min-h-11"
-          disabled={logout.isPending}
-          onClick={() => logout.mutate()}
-        >
-          Log out
-        </Button>
-      }
-    >
+    <AdminLayout nav>
       <SectionHeading
         level={1}
         className="[&_h1]:text-[34px] md:[&_h1]:text-5xl"
       >
         Registry
       </SectionHeading>
-
-      {logout.isError && (
-        <ErrorMessage>Couldn&apos;t log out. Try again.</ErrorMessage>
-      )}
 
       {vanished && (
         <ErrorMessage>That item is no longer on the registry.</ErrorMessage>
