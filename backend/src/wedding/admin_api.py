@@ -146,6 +146,8 @@ class GuestDetail(BaseModel):
     last_name: str
     nickname: str | None
     added_by_household: bool
+    # Private: not invited yet, so hidden from guests (D31).
+    maybe: bool
     # PII, for logged-in admins only (D23). Never in the household list or any guest response.
     email: str | None
     phone: str | None
@@ -217,6 +219,7 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
                 last_name=g.last_name,
                 nickname=g.nickname,
                 added_by_household=g.added_by_household,
+                maybe=g.maybe,
                 email=g.email,
                 phone=g.phone,
             )

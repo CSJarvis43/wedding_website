@@ -10,14 +10,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import AfterValidator, BaseModel, Field, StrictInt
+from pydantic import AfterValidator, BaseModel, Field, StrictBool, StrictInt
 from sqlmodel import Session, col, func, select
 
 from wedding.auth import require_admin
 from wedding.contacts import ContactIn, apply_contact
 from wedding.db import get_session
 from wedding.guest_import import household_name_taken, lock_imports
-from wedding.models import AdminUser, Guest, Household
+from wedding.models import AdminUser, Guest, Household, RsvpResponse
 from wedding.names import MAX_PLUS_ONES, clean_name, name_problem
 
 router = APIRouter(prefix="/api/admin/households", tags=["admin households"])
@@ -64,7 +64,7 @@ def _nickname(value: str | None) -> str | None:
 class GuestIn(ContactIn):
     """A new guest as the admin form sends one. Email and phone are checked as imports check them.
 
-    Every field is required, though the optional ones may be null.
+    Every field but `maybe` is required, though the optional ones may be null.
     """
 
     first_name: Name
@@ -72,6 +72,7 @@ class GuestIn(ContactIn):
     nickname: Annotated[str | None, AfterValidator(_nickname)]
     email: str | None
     phone: str | None
+    maybe: StrictBool = False
 
 
 # An edit changes only the fields it sends (#113): a form opened before another change would
@@ -90,6 +91,7 @@ class GuestPatch(ContactIn):
     first_name: Name = ""
     last_name: Name = ""
     nickname: Annotated[str | None, AfterValidator(_nickname)] = None
+    maybe: StrictBool = False
 
 
 def _conflict(message: str) -> HTTPException:
@@ -145,6 +147,15 @@ def _guest(
     return guest
 
 
+def _check_can_be_maybe(session: Session, guest: Guest) -> None:
+    """A maybe is hidden from guests (D31), so not someone who is already taking part."""
+    if guest.added_by_household:
+        raise _conflict("The household added this guest, so they're invited.")
+    answered = select(RsvpResponse.guest_id).where(RsvpResponse.guest_id == guest.id)
+    if session.exec(answered).first() is not None:
+        raise _conflict("This guest has already sent an RSVP.")
+
+
 def _guest_key(first_name: str, last_name: str) -> tuple[str, str]:
     return clean_name(first_name), clean_name(last_name)
 
@@ -164,6 +175,7 @@ def _apply_guest(guest: Guest, body: GuestIn) -> None:
     guest.first_name = body.first_name
     guest.last_name = body.last_name
     guest.nickname = body.nickname
+    guest.maybe = body.maybe
     apply_contact(guest, body)
 
 
@@ -287,6 +299,8 @@ def edit_guest(
     last = changes.get("last_name", guest.last_name)
     if _guest_key(first, last) != _guest_key(guest.first_name, guest.last_name):
         _check_guest_name_free(session, household, first, last, guest.id)
+    if changes.get("maybe") and not guest.maybe:
+        _check_can_be_maybe(session, guest)
     for field, value in changes.items():
         setattr(guest, field, value)
     session.commit()

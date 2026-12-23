@@ -1,5 +1,7 @@
 """Editing, removing and restoring households and guests from the dashboard (#102)."""
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -9,7 +11,16 @@ from wedding.auth import SESSION_COOKIE, create_session
 from wedding.guest_auth import household_for_token
 from wedding.lookup import match_households
 from wedding.main import app
-from wedding.models import AdminUser, AuditLog, Guest, Household, RegistryItem
+from wedding.models import (
+    AdminUser,
+    AuditLog,
+    Event,
+    Guest,
+    Household,
+    RegistryItem,
+    RsvpResponse,
+    RsvpStatus,
+)
 from wedding.registry import claim, totals
 
 
@@ -538,3 +549,73 @@ def test_a_household_edit_cannot_clear_a_field(client, engine, field):
     url = f"/api/admin/households/{household_id}"
 
     assert client.patch(url, json={field: None}).status_code == 422
+
+
+# Maybe guests (D31)
+
+
+def test_an_admin_adds_a_maybe_guest(client, engine):
+    household_id = add_household(engine)
+
+    assert add_guest(client, household_id, first="John", maybe=True).status_code == 201
+
+    assert [g.maybe for g in guests(engine, household_id)] == [False, True]
+    detail = client.get(f"/api/admin/households/{household_id}").json()
+    assert [g["maybe"] for g in detail["guests"]] == [False, True]
+
+
+def test_an_admin_switches_a_guest_between_maybe_and_invited(client, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    assert patch_guest(client, household_id, guest_id, {"maybe": True}).status_code == 204
+    assert guests(engine, household_id)[0].maybe is True
+
+    assert patch_guest(client, household_id, guest_id, {"nickname": "JJ"}).status_code == 204
+    assert guests(engine, household_id)[0].maybe is True  # an edit that leaves it out keeps it
+
+    assert patch_guest(client, household_id, guest_id, {"maybe": False}).status_code == 204
+    assert guests(engine, household_id)[0].maybe is False
+
+
+@pytest.mark.parametrize("value", [None, "yes", 1])
+def test_a_maybe_that_is_not_true_or_false_is_rejected(client, engine, value):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+
+    assert patch_guest(client, household_id, guest_id, {"maybe": value}).status_code == 422
+    assert guests(engine, household_id)[0].maybe is False
+
+
+def test_a_guest_who_has_answered_cannot_become_a_maybe(client, engine):
+    household_id = add_household(engine)
+    guest_id = guests(engine, household_id)[0].id
+    with Session(engine) as session:
+        event = Event(name="Ceremony", starts_at=datetime(2027, 11, 1, tzinfo=UTC),
+                      rsvp_enabled=True)  # fmt: skip
+        session.add(event)
+        session.flush()
+        session.add(RsvpResponse(guest_id=guest_id, event_id=event.id, status=RsvpStatus.no))
+        session.commit()
+
+    response = patch_guest(client, household_id, guest_id, {"maybe": True})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "This guest has already sent an RSVP."}
+    assert guests(engine, household_id)[0].maybe is False
+
+
+def test_a_plus_one_the_household_added_cannot_become_a_maybe(client, engine):
+    household_id = add_household(engine, guests=(), plus_one_allowance=1)
+    with Session(engine) as session:
+        plus_one = Guest(household_id=household_id, first_name="John", last_name="Doe",
+                         added_by_household=True)  # fmt: skip
+        session.add(plus_one)
+        session.commit()
+        guest_id = plus_one.id
+
+    response = patch_guest(client, household_id, guest_id, {"maybe": True})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "The household added this guest, so they're invited."}
+    assert guests(engine, household_id)[0].maybe is False
