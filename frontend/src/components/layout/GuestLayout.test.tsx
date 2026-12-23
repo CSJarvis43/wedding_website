@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -65,6 +65,23 @@ describe('GuestLayout signed-in row', () => {
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent(
       'The Doe Family',
     )
+  })
+})
+
+describe('the guest nav', () => {
+  it('links to the address form, then the registry, and nothing else yet', () => {
+    stubMatchMedia()
+    renderLayout()
+
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['Your address', '/address'],
+      ['Registry', '/registry'],
+    ])
   })
 })
 

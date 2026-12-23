@@ -27,7 +27,7 @@ export function GuestLayout() {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <SiteHeader links={guestNav} rsvpTo="/rsvp" />
+      <SiteHeader links={guestNav} />
       {/* One wrapper and one <main> in both layouts, with the panes slotted
           beside it on desktop only. Crossing the breakpoint (a resize, a tablet
           rotating) then never remounts the page, so a half-filled form survives. */}
