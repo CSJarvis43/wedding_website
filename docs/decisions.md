@@ -370,9 +370,7 @@ Photos are PII: access rules are decided in the photo-uploads feature spec.
 
 ## D24: Registry (2026-12-21)
 
-Partly written. The tables, the setting and the claim rule are decided here (#76). The routes, the guest page and the admin page are described by the PRs that build them, and #82 finalizes this entry.
-
-**Context:** Guests claim gifts from the couple's registry, and the couple must not see who gave what until the wedding. Two guests can tap the last unit at the same moment.
+**Context:** The registry is part of the site, not a list at a store. Guests claim gifts from the couple's registry, and the couple must not see who gave what until the wedding. Two guests can tap the last unit at the same moment.
 
 **Decision:**
 - **Claims are rows.** `registry_item` is the gift (public content, soft-deleted with `deleted_at`). `registry_claim` is one household's, or an admin's, promise to give some units: `household_id` is null for an admin's "mark covered". How many are claimed or left is always summed from the claims, never stored.
@@ -465,6 +463,7 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 - **One gate.** `admin_items(session, items, now)` calls `claims_revealed` itself, so no route passes a boolean. Claimers are queried only once revealed, so before that no household name is even loaded, and `claimers` is absent from every admin response. From then on each item has `claimers` (`claim_id`, `household_id`, `display_name`, `quantity`, `created_at`, by claim id), `[]` when there are none. Removed households are included, since their claims still count.
 - **Marks** are claims with no household. `POST /items/{id}/marks {quantity}` goes through `registry.claim()`, so the item's row lock covers a mark racing a guest's claim (409 `Only N left`). `DELETE /marks/{claim_id}` removes only a mark: a household's claim gets the same 404 as a missing id, so it can't be used to probe.
 - **On the page**, "Mark covered" asks inline in the gift's row, one question open at a time, and each mark is its own line with "Remove mark". The open question follows what's left if the list changes. A failure other than 401 refetches, since a lost answer may still have saved.
+- **Removing a claimed gift** warns first that its claims are kept but the names can't be seen from here. It doesn't say who claimed.
 - **Link reminder.** The household page says "Opening this link signs you in as this household.", a third safeguard against an accidental spoiler, beside hiding claims from an admin browser and the signed-in header.
 - **Dates** in the reveal banner and the claimer list are shown in `America/Denver`, so they don't shift with the browser's zone. The repo records no time zone elsewhere. This one comes from the venue (Berthoud, Colorado).
 
@@ -546,4 +545,3 @@ Partly written. The tables, the setting and the claim rule are decided here (#76
 ## Still open
 
 - Domain: name, registrar and where DNS lives (#49). Recorded as its own entry when chosen.
-- Registry (links to external registries vs a built-in fund)

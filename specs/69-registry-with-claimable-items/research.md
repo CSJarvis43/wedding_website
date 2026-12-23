@@ -58,7 +58,7 @@ It's stateless: the second call repeats the names, and the backend re-runs the m
 
 **Known gap:** `audit_log` rows for claims carry `household_id`. The future admin audit-log view (#37) must hide registry-claim rows before the reveal. That's noted in #69 and the decision record. Admins reading the database directly aren't prevented, and aren't meant to be.
 
-**Accepted gap (honor system, agreed with the couple):** any browser holding a household's cookie sees that household's own claims ("Yours" markers, `GET /api/household/registry/claims`). That includes an admin who opens a copied link to test it, or who types a guest's name into the lookup. Three things make it unlikely and easy to spot (R14). The reveal keeps the surprise for a couple who doesn't go looking. It isn't an access boundary. D23 says so, and the admin household page gets a line near Copy link: "Opening this link signs you in as this household." Claims with a household id are also never written to application logs, since Render's logs are visible to admins.
+**Accepted gap (honor system, agreed with the couple):** any browser holding a household's cookie sees that household's own claims ("Yours" markers, `GET /api/household/registry/claims`). That includes an admin who opens a copied link to test it, or who types a guest's name into the lookup. Three things make it unlikely and easy to spot (R14). The reveal keeps the surprise for a couple who doesn't go looking. It isn't an access boundary. D24 says so, and the admin household page gets a line near Copy link: "Opening this link signs you in as this household." Claims with a household id are also never written to application logs, since Render's logs are visible to admins.
 
 ## R7. Public listing and "my claims"
 

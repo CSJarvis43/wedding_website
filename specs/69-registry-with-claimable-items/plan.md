@@ -100,7 +100,7 @@ frontend/src/
 ├── pages/admin/AdminLayout.tsx         # + minimal nav
 └── pages/admin/HouseholdPage.tsx       # + "signs you in" note by Copy link
 
-docs/decisions.md      # D23 registry (incl. lookup sign-in, no RSVP word)
+docs/decisions.md      # D24 registry (incl. lookup sign-in, no RSVP word)
 docs/data-model.md     # tables, personal data, How guests get in, Deferred
 .env.example           # REGISTRY_REVEAL_AT
 render.yaml, render.production.yaml   # REGISTRY_REVEAL_AT
@@ -114,5 +114,5 @@ None. The design adds no new service, dependency or mechanism.
 
 ## Open items for the reviewer
 
-- The decision number: D22 is the latest. This uses **D23** for the registry, including the lookup sign-in. If #64 or another branch claims D23 first, renumber.
+- The decision number: D22 was the latest when this was written. The registry, including the lookup sign-in, is **D24**, since D23 went to guest contact info.
 - The real `REGISTRY_REVEAL_AT` (the wedding day) is public content, but its exact value comes from the couple, for the Render Blueprints.

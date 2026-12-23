@@ -35,7 +35,7 @@ There are two settings. `RSVP_DEADLINE` sets when guests can no longer change th
 - **IDs** are auto-increment integers. Guests never reach a row by its ID, only through their link token or the household cookie, so a guessable ID exposes nothing.
 - **Timestamps** are `timestamptz`, stored in UTC.
 - **Enums** are `text` columns limited to the listed values by a named `CHECK` constraint, not Postgres enums (D13).
-- **Soft delete:** `household`, `guest`, and `event` have a nullable `deleted_at`. A row with `deleted_at` set is *removed*. See [Removing things](#removing-things).
+- **Soft delete:** `household`, `guest`, `event`, and `registry_item` have a nullable `deleted_at`. A row with `deleted_at` set is *removed*. See [Removing things](#removing-things).
 - **Required** means `NOT NULL`. Fields not marked required are nullable.
 
 ## Tables
@@ -208,7 +208,7 @@ One row per change to `household`, `guest`, `event`, `event_invitee`, `rsvp_resp
 | `changes` | jsonb | required | **PII.** The full row for an insert or delete. `{field: [old, new]}` for the changed fields of an update. |
 
 - SQLAlchemy session callbacks in `wedding.audit` write the rows, in the same transaction as the change. Any change made through ORM objects is recorded. An update that changes nothing writes no row. Soft delete and restore show up as updates to `deleted_at`.
-- **Cascades are logged too.** Before a household, guest, or event is deleted, the callback reads the rows Postgres will remove with it (guests, answers, invites, photos) and logs each as a delete, with its household.
+- **Cascades are logged too.** Before a household, guest, event, or registry item is deleted, the callback reads the rows Postgres will remove with it (guests, answers, invites, photos, registry claims) and logs each as a delete, with its household.
 - **Not recorded:** bulk `update()`/`delete()` statements, raw SQL, `psql` fixes, and data migrations. Code that changes guest data on purpose goes through ORM objects. Also not recorded: `photo.reviewed_by` being set to null when an admin user is deleted, since the admin tables aren't tracked.
 - Old and new values are read from the database, so they're exactly what was stored. Timestamps in `changes` are UTC ISO strings.
 - The backend names the actor on the session with `wedding.audit.set_audit_actor()`. Sessions are per request, so it never carries over. With none set, the row says `system` (the seed, scripts).
@@ -284,10 +284,11 @@ The database can't express these, so the API enforces them. Each one needs a tes
 
 Among active rows, household names are unique, and so are guests' first and last names within a household, compared by cleaned name. A removed household keeps its registry claims. The guest import flags rows for removed households and guests instead of adding them again (D26).
 
-`household`, `guest`, and `event` are soft deleted by setting `deleted_at`, so nobody silently drops off the list.
+`household`, `guest`, `event`, and `registry_item` are soft deleted by setting `deleted_at`, so nobody silently drops off the list.
 
 - **A removed household** hides the household and all its guests. Its link and QR stop working, and it doesn't match in name lookup. Its photos stay in the gallery.
 - **A removed guest** is hidden. A guest also counts as removed when their household is.
+- **A removed registry item** is hidden from guests and the admin list. Its claims are kept.
 - **A removed event** disappears from the site and the RSVP form. Its answers stay visible in the dashboard.
 - Removed rows are left out of headcounts, exports, and the plus-one count. The dashboard has a **Removed** filter with **Restore**.
 - RSVP answers have no `deleted_at` of their own. They follow their guest and event.
@@ -300,6 +301,7 @@ Among active rows, household names are unique, and so are guests' first and last
 | a household's claims | deleted with the household. The item stays. |
 | a guest | their `rsvp_response` and `event_invitee` rows |
 | an event | its `rsvp_response` and `event_invitee` rows |
+| a registry item | its claims |
 | an admin user | their sessions. Photos they reviewed keep the review, with `reviewed_by` set to null. |
 
 Erasing a household also deletes its `audit_log` rows: those with its `household_id`; every row naming one of its current guests, wherever it was logged, since they are the people being erased; and rows with no household naming any guest the log has recorded for it, including guests deleted earlier. A guest who moved out to another household earlier keeps their history there. This includes the rows the delete itself just logged. `wedding.audit.erase_household()` does both in one transaction. Deleting the photos from R2 comes first, in the caller.
@@ -321,4 +323,3 @@ Everything below is PII under `CLAUDE.md`. It never appears in logs, fixtures, s
 ## Deferred
 
 - **Photo size limits, file types, and storage rules:** the photo-uploads spec.
-- **Rate-limit numbers for lookup:** the RSVP API work.
