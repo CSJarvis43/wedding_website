@@ -12,10 +12,23 @@ const MIXED = [
     id: 1,
     display_name: 'Jane Doe & John Doe',
     guest_count: 2,
+    maybe_count: 0,
     has_address: true,
   },
-  { id: 2, display_name: 'Jane Roe', guest_count: 1, has_address: false },
-  { id: 3, display_name: 'Richard Roe', guest_count: 3, has_address: false },
+  {
+    id: 2,
+    display_name: 'Jane Roe',
+    guest_count: 1,
+    maybe_count: 0,
+    has_address: false,
+  },
+  {
+    id: 3,
+    display_name: 'Richard Roe',
+    guest_count: 3,
+    maybe_count: 0,
+    has_address: false,
+  },
 ]
 
 async function summaryItems() {
@@ -54,12 +67,14 @@ describe('HouseholdsPage', () => {
             id: 1,
             display_name: 'Jane Doe & John Doe',
             guest_count: 2,
+            maybe_count: 0,
             has_address: true,
           },
           {
             id: 2,
             display_name: 'Richard Roe',
             guest_count: 1,
+            maybe_count: 0,
             has_address: false,
           },
         ]),
@@ -107,6 +122,7 @@ describe('HouseholdsPage', () => {
             id: 7,
             display_name: 'Jane Doe & John Doe',
             guest_count: 2,
+            maybe_count: 0,
             has_address: true,
           },
         ]),
@@ -312,5 +328,50 @@ describe('HouseholdsPage', () => {
       "Couldn't log out. Try again.",
     )
     expect(router.state.location.pathname).toBe('/admin')
+  })
+
+  it('counts maybe guests apart, and does not chase a hidden household', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      '/api/admin/households': () =>
+        Response.json([
+          {
+            id: 1,
+            display_name: 'Jane Doe & John Doe',
+            guest_count: 1,
+            maybe_count: 1,
+            has_address: false,
+          },
+          {
+            id: 2,
+            display_name: 'Richard Roe',
+            guest_count: 0,
+            maybe_count: 2,
+            has_address: false,
+          },
+        ]),
+    })
+    renderRoute('/admin')
+    const user = userEvent.setup()
+
+    expect(await summaryItems()).toEqual([
+      '2 households',
+      '1 guest',
+      '3 maybe',
+      '1 not invited yet',
+      '1 waiting for an address',
+    ])
+    const mixed = screen.getByRole('row', { name: /Jane Doe/ })
+    expect(within(mixed).getByText('Waiting')).toBeInTheDocument()
+    expect(within(mixed).getByRole('rowheader')).toHaveTextContent(
+      '1 guest, 1 maybe',
+    )
+    const hidden = screen.getByRole('row', { name: /Richard Roe/ })
+    expect(within(hidden).getByText('Not invited yet')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Waiting' }))
+
+    expect(screen.queryByRole('row', { name: /Richard Roe/ })).toBeNull()
+    expect(screen.getByRole('row', { name: /Jane Doe/ })).toBeInTheDocument()
   })
 })

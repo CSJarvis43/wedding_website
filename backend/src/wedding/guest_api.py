@@ -24,6 +24,7 @@ from wedding.guest_auth import (
 )
 from wedding.lookup import match_households
 from wedding.models import Household
+from wedding.visibility import is_household_visible
 
 router = APIRouter(prefix="/api/household", tags=["household"])
 logger = logging.getLogger(__name__)
@@ -148,7 +149,7 @@ def save_address(address: GuestAddressIn, household: CurrentHousehold, session: 
     check_shown_household(household, address.household_id)
     # The token too, so a link reset while this waits for the lock ends the save.
     locked = lock_household(session, household.id, Household.link_token == household.link_token)
-    if locked is None:
+    if locked is None or not is_household_visible(session, household.id):
         raise not_recognized()
     apply_address(locked, address)
     session.add(locked)

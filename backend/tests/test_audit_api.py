@@ -317,6 +317,7 @@ def test_inserts_and_deletes_list_the_values_that_are_set(signed_in, engine):
         "first_name": "Jane",
         "last_name": "Doe",
         "added_by_household": False,
+        "maybe": False,
         "dietary_notes": "No nuts",
     }
     assert changes(added) == {field: (None, value, False) for field, value in values.items()}
@@ -737,3 +738,13 @@ def test_names_are_looked_up_in_batches(signed_in, engine):
     five = household_with(5, "fake-link-token-000000002")
 
     assert queries(five) == queries(one)
+
+
+def test_a_change_of_the_maybe_flag_is_listed(signed_in, engine):
+    household_id = add_household(engine)
+    guest_id = add_guest(engine, household_id)
+    with Session(engine) as session:
+        session.get(Guest, guest_id).maybe = True
+        session.commit()
+
+    assert changes(entries(signed_in, household_id)[0]) == {"maybe": (False, True, False)}

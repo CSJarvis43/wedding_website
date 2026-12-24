@@ -39,7 +39,8 @@ import { Alert } from './importParts'
 type HouseholdSummary = {
   id: number
   display_name: string
-  guest_count: number
+  guest_count: number // invited guests
+  maybe_count: number
 }
 
 const MATCH_WORDS: Record<MatchKind, string> = {
@@ -217,7 +218,14 @@ function HouseholdSelect({
   const current = plan.household
   const options =
     current && !households.some((h) => h.id === current.id)
-      ? [{ id: current.id, display_name: current.display_name, guest_count: 0 }]
+      ? [
+          {
+            id: current.id,
+            display_name: current.display_name,
+            guest_count: 0,
+            maybe_count: 0,
+          },
+        ]
       : []
   return (
     <div className="relative mt-1">
@@ -234,7 +242,8 @@ function HouseholdSelect({
         )}
         {[...options, ...households].map((h) => (
           <option key={h.id} value={h.id}>
-            {h.display_name}, {plural(h.guest_count, 'guest', 'guests')}
+            {h.display_name},{' '}
+            {plural(h.guest_count + h.maybe_count, 'guest', 'guests')}
           </option>
         ))}
       </select>

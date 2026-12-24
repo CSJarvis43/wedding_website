@@ -171,3 +171,14 @@ def test_a_stored_name_that_cleans_to_nothing_never_matches_even_an_empty_typed_
     # match_households rejects an empty typed name first; this guards the helper on its own,
     # since an empty typed name would otherwise equal an empty stored one.
     assert _first_name_matches("", stored) is False
+
+
+def test_a_maybe_guest_is_never_matched(session):
+    add_household(session, "Undecided", [("Jane", "Doe", {"maybe": True})])
+    assert ids(session, "Jane", "Doe") == []
+
+
+def test_the_invited_guest_still_finds_a_household_with_a_maybe_in_it(session):
+    mixed = add_household(session, "Mixed", [("John", "Doe"), ("Jane", "Roe", {"maybe": True})])
+    assert ids(session, "John", "Doe") == [mixed]
+    assert ids(session, "Jane", "Roe") == []

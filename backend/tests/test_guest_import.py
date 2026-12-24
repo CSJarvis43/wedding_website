@@ -5,7 +5,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
-from wedding.guest_import import GuestRow, plan_import, rows_from_spreadsheet
+from wedding.guest_import import (
+    GuestRow,
+    apply_import,
+    plan_import,
+    rows_from_spreadsheet,
+)
 from wedding.models import Guest, Household
 from wedding.spreadsheets import Row
 
@@ -20,7 +25,7 @@ def session(migrated_database):
     engine.dispose()
 
 
-def row(n, household, first, last, nickname="", plus_ones=""):
+def row(n, household, first, last, nickname="", plus_ones="", maybe=""):
     return GuestRow(
         row=n,
         household=household,
@@ -28,6 +33,7 @@ def row(n, household, first, last, nickname="", plus_ones=""):
         last_name=last,
         nickname=nickname,
         plus_ones=plus_ones,
+        maybe=maybe,
     )
 
 
@@ -63,11 +69,12 @@ def test_rows_from_spreadsheet_maps_columns():
                 "Last name": "Doe",
                 "Nickname": "JJ",
                 "Plus-ones": "1",
+                "Maybe": "yes",
             },
         )
     ]
     assert rows_from_spreadsheet(rows) == (
-        [row(2, "The Doe Family", "Jane", "Doe", "JJ", "1")],
+        [row(2, "The Doe Family", "Jane", "Doe", "JJ", "1", "yes")],
         {},
     )
 
@@ -97,6 +104,7 @@ def test_rows_group_into_new_households_in_file_order(session):
         "new_households": 2,
         "existing_households": 0,
         "new_guests": 3,
+        "new_maybe_guests": 0,
         "existing_guests": 0,
         "flagged_rows": 0,
     }
@@ -239,6 +247,7 @@ def test_an_existing_household_matches_ignoring_case_accents_and_punctuation(ses
         "new_households": 0,
         "existing_households": 1,
         "new_guests": 1,
+        "new_maybe_guests": 0,
         "existing_guests": 1,
         "flagged_rows": 0,
     }
@@ -361,3 +370,67 @@ def test_an_existing_guest_shows_the_nickname_that_is_kept(session, stored, note
     (household,) = plan.households
     assert [g.nickname for g in household.guests] == [stored]
     assert household.note == note
+
+
+# The Maybe column (D31)
+
+
+@pytest.mark.parametrize(
+    ("value", "maybe"),
+    [("", False), ("no", False), ("No", False), ("yes", True), ("YES", True), ("Maybe", True)],
+)
+def test_the_maybe_column_marks_guests(session, value, maybe):
+    plan = plan_import(session, [row(2, "The Doe Family", "Jane", "Doe", maybe=value)])
+
+    assert plan.flagged == []
+    assert [g.maybe for g in plan.households[0].guests] == [maybe]
+
+
+@pytest.mark.parametrize("value", ["x", "true", "1", "perhaps"])
+def test_an_unknown_maybe_value_is_flagged_without_echoing_it(session, value):
+    plan = plan_import(session, [row(2, "The Doe Family", "Jane", "Doe", maybe=value)])
+
+    assert plan.households == []
+    assert [(f.row, f.message) for f in plan.flagged] == [
+        (2, "Maybe must be “yes”, “maybe”, “no” or blank.")
+    ]
+
+
+def test_new_maybe_guests_are_counted_apart_and_saved_as_maybes(session):
+    plan = plan_import(
+        session,
+        [
+            row(2, "The Doe Family", "Jane", "Doe"),
+            row(3, "The Doe Family", "John", "Doe", maybe="yes"),
+        ],
+    )
+
+    assert (plan.counts.new_guests, plan.counts.new_maybe_guests) == (1, 1)
+    apply_import(session, plan)
+    session.commit()
+    guests = session.exec(select(Guest).order_by(Guest.id)).all()
+    assert [(g.first_name, g.maybe) for g in guests] == [("Jane", False), ("John", True)]
+
+
+@pytest.mark.parametrize(
+    ("stored", "value", "note"),
+    [
+        (False, "yes", "Jane Doe stays invited. The file says maybe."),
+        (True, "no", "Jane Doe stays a maybe. The file says invited."),
+        # A blank cell, or a file without the column, says nothing either way.
+        (True, "", None),
+        (True, "maybe", None),
+    ],
+)
+def test_re_importing_keeps_the_flag_and_notes_a_difference(session, stored, value, note):
+    add_household(session, "The Doe Family", [("Jane", "Doe")])
+    session.exec(select(Guest)).one().maybe = stored
+    session.commit()
+
+    plan = plan_import(session, [row(2, "The Doe Family", "Jane", "Doe", maybe=value)])
+
+    assert plan.households[0].note == note
+    assert [(g.status, g.maybe) for g in plan.households[0].guests] == [("existing", stored)]
+    apply_import(session, plan)
+    session.commit()
+    assert [g.maybe for g in session.exec(select(Guest))] == [stored]

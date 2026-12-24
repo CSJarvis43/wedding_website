@@ -82,6 +82,7 @@ const FIELD_LABELS: Record<string, string> = {
   email: 'Email',
   phone: 'Phone',
   added_by_household: 'Added by household',
+  maybe: 'Maybe (not invited yet)',
   dietary_notes: 'Dietary notes',
   // Listed only when a guest moves between households.
   household_id: 'Household number',

@@ -17,7 +17,10 @@ from wedding.names import MAX_PLUS_ONES, clean_name, name_problem
 from wedding.spreadsheets import Row
 
 REQUIRED_COLUMNS = ("Household", "First name", "Last name")
-OPTIONAL_COLUMNS = ("Nickname", "Plus-ones")
+OPTIONAL_COLUMNS = ("Nickname", "Plus-ones", "Maybe")
+
+# What the Maybe column accepts, ignoring case. A blank cell, or no column, means invited.
+_MAYBE_VALUES = {"": False, "no": False, "yes": True, "maybe": True}
 
 
 # A loose bound on request size; the real limits are `_check`'s.
@@ -33,12 +36,14 @@ class GuestRow(BaseModel):
     last_name: str = Field(max_length=_LOOSE)
     nickname: str = Field(default="", max_length=_LOOSE)
     plus_ones: str = Field(default="", max_length=_LOOSE)
+    maybe: str = Field(default="", max_length=_LOOSE)
 
 
 class PlannedGuest(BaseModel):
     first_name: str
     last_name: str
     nickname: str | None
+    maybe: bool  # for a guest already there, what's stored
     status: Literal["new", "existing"]
 
 
@@ -59,7 +64,8 @@ class FlaggedRow(BaseModel):
 class Counts(BaseModel):
     new_households: int
     existing_households: int
-    new_guests: int
+    new_guests: int  # invited ones
+    new_maybe_guests: int
     existing_guests: int
     flagged_rows: int
 
@@ -93,6 +99,7 @@ def rows_from_spreadsheet(rows: list[Row]) -> tuple[list[GuestRow], dict[int, st
                 last_name=r.values["Last name"],
                 nickname=r.values.get("Nickname", ""),
                 plus_ones=r.values.get("Plus-ones", ""),
+                maybe=r.values.get("Maybe", ""),
             )
         )
     return kept, flagged
@@ -172,10 +179,18 @@ def plan_import(
         guests: list[PlannedGuest] = []
         # An import only adds (D18), so say which of the file's nicknames won't be saved.
         kept_nicknames: list[str] = []
+        kept_flags: list[str] = []
         for r in group.rows:
             name = (clean_name(r.first_name), clean_name(r.last_name))
             there = name in guests_there
-            nickname = guests_there[name] if there else r.nickname or None
+            wanted = _MAYBE_VALUES[r.maybe.casefold()]
+            nickname, maybe = guests_there[name] if there else (r.nickname or None, wanted)
+            if there and r.maybe and wanted != maybe:
+                kept_flag = "a maybe" if maybe else "invited"
+                said = "maybe" if wanted else "invited"
+                kept_flags.append(
+                    f"{r.first_name} {r.last_name} stays {kept_flag}. The file says {said}."
+                )
             if there and r.nickname and r.nickname != nickname:
                 who = f"{r.first_name} {r.last_name}"
                 kept = (
@@ -189,6 +204,7 @@ def plan_import(
                     first_name=r.first_name,
                     last_name=r.last_name,
                     nickname=nickname,
+                    maybe=maybe,
                     status="existing" if there else "new",
                 )
             )
@@ -196,7 +212,7 @@ def plan_import(
             note = None
             if given is not None and given != match.plus_one_allowance:
                 note = f"Plus-ones stays at {match.plus_one_allowance}. The file says {given}."
-            note = " ".join(filter(None, [note, *kept_nicknames])) or None
+            note = " ".join(filter(None, [note, *kept_nicknames, *kept_flags])) or None
             households.append(
                 PlannedHousehold(
                     id=match.id,
@@ -228,7 +244,8 @@ def plan_import(
         counts=Counts(
             new_households=sum(h.status == "new" for h in households),
             existing_households=sum(h.status == "existing" for h in households),
-            new_guests=sum(g.status == "new" for g in all_guests),
+            new_guests=sum(g.status == "new" and not g.maybe for g in all_guests),
+            new_maybe_guests=sum(g.status == "new" and g.maybe for g in all_guests),
             existing_guests=sum(g.status == "existing" for g in all_guests),
             flagged_rows=len(flagged),
         ),
@@ -250,12 +267,13 @@ def household_name_taken(session: Session, name: str, household_id: int | None) 
     return any(id_ != household_id and clean_name(other) == key for id_, other in others)
 
 
-def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
-    """Create the plan's new households and guests. Returns (households, guests) created.
+def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int, int]:
+    """Create the plan's new households and guests. Returns how many households, invited
+    guests and maybe guests were created.
 
     Adds to the session without committing; the caller commits once.
     """
-    households_created = guests_created = 0
+    households_created = guests_created = maybes_created = 0
     for planned in plan.households:
         new_guests = [g for g in planned.guests if g.status == "new"]
         if planned.status == "new":
@@ -277,11 +295,15 @@ def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
                     first_name=guest.first_name,
                     last_name=guest.last_name,
                     nickname=guest.nickname,
+                    maybe=guest.maybe,
                 )
             )
-            guests_created += 1
+            if guest.maybe:
+                maybes_created += 1
+            else:
+                guests_created += 1
     session.flush()
-    return households_created, guests_created
+    return households_created, guests_created, maybes_created
 
 
 def _check(r: GuestRow) -> tuple[list[str], int | None]:
@@ -300,6 +322,9 @@ def _check(r: GuestRow) -> tuple[list[str], int | None]:
             problems.append(f"{label} {problem}.")
         elif label == "Household" and not clean_name(value):
             problems.append("Household needs a letter or number.")
+
+    if r.maybe.casefold() not in _MAYBE_VALUES:
+        problems.append("Maybe must be “yes”, “maybe”, “no” or blank.")
 
     plus_ones = None
     if r.plus_ones:
@@ -346,7 +371,7 @@ def _flag_removed(
     session: Session,
     groups: dict[str, _Group],
     existing: dict[str, Household],
-    known_guests: dict[int, dict[tuple[str, str], str | None]],
+    known_guests: dict[int, dict[tuple[str, str], tuple[str | None, bool]]],
     flagged: dict[int, str],
 ) -> None:
     """Flag and drop the rows of removed households and guests, so a re-import can't add them
@@ -389,8 +414,9 @@ def _flag_removed(
 
 def _existing_guests(
     session: Session, household_ids: list[int], *, removed: bool = False
-) -> dict[int, dict[tuple[str, str], str | None]]:
-    """Active (or removed) guests by household: cleaned (first, last) name to stored nickname."""
+) -> dict[int, dict[tuple[str, str], tuple[str | None, bool]]]:
+    """Active (or removed) guests by household: cleaned (first, last) name to stored nickname
+    and maybe flag."""
     if not household_ids:
         return {}
     deleted = col(Guest.deleted_at)
@@ -399,8 +425,8 @@ def _existing_guests(
         .where(col(Guest.household_id).in_(household_ids))
         .where(deleted.is_not(None) if removed else deleted.is_(None))
     )
-    found: dict[int, dict[tuple[str, str], str | None]] = {}
+    found: dict[int, dict[tuple[str, str], tuple[str | None, bool]]] = {}
     for guest in guests:
         key = (clean_name(guest.first_name), clean_name(guest.last_name))
-        found.setdefault(guest.household_id, {})[key] = guest.nickname
+        found.setdefault(guest.household_id, {})[key] = (guest.nickname, guest.maybe)
     return found

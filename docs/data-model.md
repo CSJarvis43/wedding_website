@@ -78,6 +78,7 @@ There are two settings. `RSVP_DEADLINE` sets when guests can no longer change th
 | `phone` | text | CHECK E.164 (`^\+[1-9][0-9]{6,14}$`) | **PII.** Optional, like `+12025550100`. Admin only. Extensions aren't stored. |
 | `added_by_household` | bool | required, default false | True for plus-ones added on the RSVP form. Not used for lookup. |
 | `dietary_notes` | text | | **PII.** Optional, from the RSVP form. Admin only. |
+| `maybe` | bool | required, default false | Private. Not invited yet, so hidden from guests (D31). |
 | `created_at` | timestamptz | required, default `now()` | |
 | `deleted_at` | timestamptz | | Soft delete. |
 
@@ -260,6 +261,10 @@ Matching happens in Python over the active guest list. A few hundred rows makes 
 
 Both name fields are required, and lookups are rate-limited to 10 attempts per 15 minutes per visitor IP. Nothing is shown until both names match, so typing a surname alone never lists guests.
 
+### Maybe guests
+
+A maybe guest (D31) is hidden from guests: name lookup skips them, and nothing shows or counts them. A household with a maybe and no invited guest is hidden too, so its link and cookie are treated as unknown. `wedding/visibility.py` holds both rules, and every guest-facing query uses it.
+
 ## Rules the database enforces on answers
 
 A trigger on `rsvp_response` checks every answer when it is written (inserted or changed), so no code path can bypass it:
@@ -276,6 +281,7 @@ The database can't express these, so the API enforces them. Each one needs a tes
 - A household's active guests with `added_by_household = true` can't outnumber its `plus_one_allowance`. Each one needs a first and last name.
 - Guests can change their answers until `RSVP_DEADLINE`. Admins can edit at any time.
 - A new registry claim needs `claimed + quantity <= quantity_desired`, checked under a row lock on the item, and only on an active item (D24).
+- A guest with an RSVP answer, or one the household added, can't be marked maybe (D31).
 - A household sees an invited-only event if any of its members is invited, labeled with who ("Rehearsal: Jane").
 - Imports never create or delete households or guests. The Postable import (D25) changes a household's address and display name and a guest's email and phone only when the admin picks the new value, and never changes a guest's name.
 - The site shows guests only `first_name` and `last_name`, never `nickname`, `dietary_notes`, `email`, `phone`, or a stored address.

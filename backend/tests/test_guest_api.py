@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlmodel import Session, select
 
+from wedding import guest_api
+from wedding.addresses import lock_household
 from wedding.db import get_engine, get_session
 from wedding.guest_auth import link_limiter, require_household
 from wedding.main import app
@@ -511,3 +513,89 @@ def test_nothing_the_guest_api_returns_contains_a_guests_email_or_phone(client, 
     for response in (session_response, me, saved, rejected):
         assert "jane@example.com" not in response.text
         assert "+12025550100" not in response.text
+
+
+# Maybe guests (D31): a household with only maybes behaves as if it isn't there.
+
+
+def add_guests(engine, household_id: int, **names_to_maybe: bool) -> None:
+    """Add a fake guest per name, e.g. `John=False, Jane=True`."""
+    with Session(engine) as session:
+        for first, maybe in names_to_maybe.items():
+            session.add(
+                Guest(household_id=household_id, first_name=first, last_name="Doe", maybe=maybe)
+            )
+        session.commit()
+
+
+def set_maybe(engine, household_id: int, maybe: bool) -> None:
+    with Session(engine) as session:
+        for guest in session.exec(select(Guest).where(Guest.household_id == household_id)):
+            guest.maybe = maybe
+        session.commit()
+
+
+def test_an_all_maybe_households_link_answers_like_an_unknown_one(client, household, engine):
+    add_guests(engine, household.id, John=True, Jane=True)
+
+    response = open_link(client)
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND
+    assert "set-cookie" not in response.headers
+
+
+def test_a_household_with_one_invited_guest_can_open_its_link(client, household, engine):
+    add_guests(engine, household.id, John=False, Jane=True)
+
+    assert open_link(client).status_code == 204
+    assert client.get("/api/household/me").status_code == 200
+
+
+def test_marking_a_guest_invited_brings_the_same_link_and_cookie_back(client, household, engine):
+    open_link(client)
+    add_guests(engine, household.id, Jane=True)
+    assert client.get("/api/household/me").status_code == 401
+
+    set_maybe(engine, household.id, False)
+
+    assert client.get("/api/household/me").status_code == 200
+    assert open_link(client).status_code == 204
+
+
+def test_an_all_maybe_households_cookie_cannot_save_an_address(client, household, engine):
+    open_link(client)
+    add_guests(engine, household.id, Jane=True)
+
+    response = put_address(client, household_id=household.id)
+
+    assert response.status_code == 401
+    assert stored(engine, household.id).address_line1 is None
+
+
+def test_a_household_hidden_while_its_save_waits_for_the_lock_saves_nothing(
+    client, household, engine, monkeypatch
+):
+    add_guests(engine, household.id, Jane=False)
+    open_link(client)
+
+    def hide_then_lock(*args):
+        set_maybe(engine, household.id, True)
+        return lock_household(*args)
+
+    monkeypatch.setattr(guest_api, "lock_household", hide_then_lock)
+
+    response = put_address(client, household_id=household.id)
+
+    assert response.status_code == 401
+    assert stored(engine, household.id).address_line1 is None
+
+
+def test_removed_maybes_do_not_hide_a_household(client, household, engine):
+    add_guests(engine, household.id, Jane=True)
+    with Session(engine) as session:
+        guest = session.exec(select(Guest).where(Guest.household_id == household.id)).one()
+        guest.deleted_at = datetime(2027, 1, 1, tzinfo=UTC)
+        session.commit()
+
+    assert open_link(client).status_code == 204

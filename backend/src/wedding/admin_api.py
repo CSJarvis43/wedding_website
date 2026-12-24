@@ -114,16 +114,19 @@ def me(admin: CurrentAdmin) -> Me:
 class HouseholdSummary(BaseModel):
     id: int
     display_name: str
-    guest_count: int
+    guest_count: int  # invited guests
+    maybe_count: int
     has_address: bool
 
 
 @router.get("/households")
 def list_households(_admin: CurrentAdmin, session: DbSession) -> list[HouseholdSummary]:
-    """Every household not removed, by name, with its guest count (removed guests not counted)."""
-    guest_count = func.count(Guest.id)
+    """Every household not removed, by name, with its invited and maybe guests counted apart
+    (removed guests not counted). One with maybes and no invited guest is hidden from guests."""
+    invited = func.count(Guest.id).filter(col(Guest.maybe).is_(False))
+    maybes = func.count(Guest.id).filter(col(Guest.maybe).is_(True))
     rows = session.exec(
-        select(Household.id, Household.display_name, guest_count, Household.address_line1)
+        select(Household.id, Household.display_name, invited, maybes, Household.address_line1)
         .outerjoin(Guest, (Guest.household_id == Household.id) & col(Guest.deleted_at).is_(None))
         .where(col(Household.deleted_at).is_(None))
         .group_by(Household.id)
@@ -131,9 +134,13 @@ def list_households(_admin: CurrentAdmin, session: DbSession) -> list[HouseholdS
     )
     return [
         HouseholdSummary(
-            id=id_, display_name=name, guest_count=count, has_address=line1 is not None
+            id=id_,
+            display_name=name,
+            guest_count=count,
+            maybe_count=maybe_count,
+            has_address=line1 is not None,
         )
-        for id_, name, count, line1 in rows
+        for id_, name, count, maybe_count, line1 in rows
     ]
 
 
@@ -146,6 +153,8 @@ class GuestDetail(BaseModel):
     last_name: str
     nickname: str | None
     added_by_household: bool
+    # Private: not invited yet, so hidden from guests (D31).
+    maybe: bool
     # PII, for logged-in admins only (D23). Never in the household list or any guest response.
     email: str | None
     phone: str | None
@@ -217,6 +226,7 @@ def get_household(household_id: int, _admin: CurrentAdmin, session: DbSession) -
                 last_name=g.last_name,
                 nickname=g.nickname,
                 added_by_household=g.added_by_household,
+                maybe=g.maybe,
                 email=g.email,
                 phone=g.phone,
             )

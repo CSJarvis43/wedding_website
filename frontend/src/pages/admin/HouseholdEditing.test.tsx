@@ -14,6 +14,7 @@ const jane = {
   last_name: 'Doe',
   nickname: null,
   added_by_household: false,
+  maybe: false,
   email: 'jane@example.com',
   phone: '+12025550100',
 }
@@ -210,9 +211,50 @@ describe('adding and editing guests', () => {
           nickname: null,
           email: null,
           phone: null,
+          maybe: false,
         },
       ],
     ])
+  })
+
+  it('adds an undecided person as a maybe', async () => {
+    const fetchMock = stub({
+      [`${BASE}/guests`]: () => Response.json({ id: 2 }, { status: 201 }),
+    })
+    const { user, dialog } = await open('Add guest')
+
+    await user.type(dialog.getByLabelText('First name'), 'John')
+    await user.type(dialog.getByLabelText('Last name'), 'Doe')
+    await user.click(dialog.getByLabelText('Maybe (not invited yet)'))
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(sent(fetchMock, 'POST')).toHaveLength(1))
+    expect(sent(fetchMock, 'POST')).toEqual([
+      [`${BASE}/guests`, expect.objectContaining({ maybe: true })],
+    ])
+  })
+
+  it('marks a maybe guest invited, sending only that', async () => {
+    const fetchMock = stub(
+      { [GUEST]: noContent },
+      { ...household, guests: [{ ...jane, maybe: true }] },
+    )
+    const { user, dialog } = await open('Edit Jane Doe')
+
+    const box = dialog.getByLabelText('Maybe (not invited yet)')
+    expect(box).toBeChecked()
+    await user.click(box)
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent(fetchMock, 'PATCH')).toEqual([[GUEST, { maybe: false }]])
+  })
+
+  it('offers no maybe for a plus-one the household added', async () => {
+    stub({}, { ...household, guests: [{ ...jane, added_by_household: true }] })
+    const { dialog } = await open('Edit Jane Doe')
+
+    expect(dialog.queryByLabelText('Maybe (not invited yet)')).toBeNull()
   })
 
   it("edits a guest from what's stored, and clears a contact", async () => {

@@ -16,6 +16,7 @@ const rows = [
     last_name: 'Doe',
     nickname: '',
     plus_ones: '1',
+    maybe: '',
   },
   {
     row: 3,
@@ -24,6 +25,7 @@ const rows = [
     last_name: 'Doe',
     nickname: 'Johnny',
     plus_ones: '',
+    maybe: '',
   },
   {
     row: 4,
@@ -32,6 +34,7 @@ const rows = [
     last_name: 'Roe',
     nickname: '',
     plus_ones: '3',
+    maybe: '',
   },
   {
     row: 5,
@@ -40,6 +43,7 @@ const rows = [
     last_name: 'Major',
     nickname: '',
     plus_ones: '',
+    maybe: '',
   },
 ]
 
@@ -52,12 +56,19 @@ const plan = {
       plus_one_allowance: 1,
       note: null,
       guests: [
-        { first_name: 'Jane', last_name: 'Doe', nickname: null, status: 'new' },
+        {
+          first_name: 'Jane',
+          last_name: 'Doe',
+          nickname: null,
+          status: 'new',
+          maybe: false,
+        },
         {
           first_name: 'John',
           last_name: 'Doe',
           nickname: 'Johnny',
           status: 'new',
+          maybe: false,
         },
       ],
     },
@@ -73,6 +84,7 @@ const plan = {
           last_name: 'Roe',
           nickname: null,
           status: 'existing',
+          maybe: false,
         },
       ],
     },
@@ -88,6 +100,7 @@ const plan = {
           last_name: 'Major',
           nickname: null,
           status: 'new',
+          maybe: false,
         },
       ],
     },
@@ -98,6 +111,7 @@ const plan = {
     new_households: 1,
     existing_households: 2,
     new_guests: 3,
+    new_maybe_guests: 0,
     existing_guests: 1,
     flagged_rows: 1,
   },
@@ -111,6 +125,7 @@ const nothingNew = {
     new_households: 0,
     existing_households: 1,
     new_guests: 0,
+    new_maybe_guests: 0,
     existing_guests: 1,
     flagged_rows: 0,
   },
@@ -304,7 +319,11 @@ describe('ImportGuestsPage', () => {
             has_address: false,
           },
         ]
-        return Response.json({ households_created: 1, guests_created: 3 })
+        return Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        })
       },
     })
     renderRoute('/admin/import')
@@ -362,7 +381,11 @@ describe('ImportGuestsPage', () => {
       '/api/admin/me': me,
       [PREVIEW_URL]: () => Response.json(plan),
       '/api/admin/imports/guests': () =>
-        Response.json({ households_created: 1, guests_created: 3 }),
+        Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        }),
     })
     renderRoute('/admin/import')
     const user = await choose(csvFile())
@@ -440,7 +463,11 @@ describe('after an import', () => {
         Response.json({ entries: [], next_before: null }),
       [PREVIEW_URL]: () => Response.json(plan),
       '/api/admin/imports/guests': () =>
-        Response.json({ households_created: 1, guests_created: 3 }),
+        Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        }),
     })
     const reads = () =>
       fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLD).length
@@ -457,5 +484,74 @@ describe('after an import', () => {
     )
 
     await waitFor(() => expect(reads()).toBe(2))
+  })
+
+  const guest = (first_name: string, maybe: boolean) => ({
+    first_name,
+    last_name: 'Doe',
+    nickname: null,
+    status: 'new',
+    maybe,
+  })
+  const withGuests = (guests: ReturnType<typeof guest>[]) => ({
+    ...plan,
+    households: [{ ...plan.households[0], guests }],
+    flagged: [],
+    counts: {
+      new_households: 1,
+      existing_households: 0,
+      new_guests: guests.filter((g) => !g.maybe).length,
+      new_maybe_guests: guests.filter((g) => g.maybe).length,
+      existing_guests: 0,
+      flagged_rows: 0,
+    },
+  })
+
+  it.each([
+    {
+      guests: [guest('Jane', false), guest('John', true)],
+      button: 'Add 1 household, 1 guest and 1 maybe',
+    },
+    {
+      guests: [guest('John', true)],
+      button: 'Add 1 household, 0 guests and 1 maybe',
+    },
+  ])('counts maybes apart: $button', async ({ guests, button }) => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(withGuests(guests)),
+    })
+    renderRoute('/admin/import')
+    await choose(csvFile())
+
+    expect(await screen.findByRole('button', { name: button })).toBeEnabled()
+    const summary = screen.getByRole('list', { name: 'Summary' })
+    expect(within(summary).getByText('1 maybe')).toBeInTheDocument()
+    expect(screen.getByText('John Doe (maybe)')).toBeInTheDocument()
+  })
+
+  it('counts the maybes it added apart', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json({
+          households_created: 1,
+          guests_created: 2,
+          maybe_guests_created: 1,
+        }),
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+
+    expect(
+      await screen.findByText('Added 1 household, 2 guests and 1 maybe.'),
+    ).toBeInTheDocument()
   })
 })

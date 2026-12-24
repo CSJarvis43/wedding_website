@@ -75,7 +75,8 @@ FIELDS = {
     ),
     "guest": Fields(
         shown=_names(
-            "first_name last_name nickname email phone added_by_household dietary_notes deleted_at"
+            "first_name last_name nickname email phone added_by_household maybe dietary_notes"
+            " deleted_at"
         ),
         omitted=_names("id household_id created_at"),
     ),

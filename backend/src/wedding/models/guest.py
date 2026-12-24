@@ -32,6 +32,8 @@ class Guest(SQLModel, table=True):
     added_by_household: bool = Field(
         default=False, sa_column_kwargs={"server_default": text("false")}
     )
+    # Private: undecided, so hidden from guests until marked invited (wedding.visibility).
+    maybe: bool = Field(default=False, sa_column_kwargs={"server_default": text("false")})
     dietary_notes: str | None = Field(default=None, sa_type=Text)
     created_at: datetime | None = Field(default=None, sa_column=now_column())
     deleted_at: datetime | None = Field(default=None, sa_type=TIMESTAMPTZ)

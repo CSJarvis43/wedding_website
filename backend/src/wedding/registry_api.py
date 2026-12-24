@@ -21,9 +21,15 @@ from sqlmodel import Session, col, select
 from wedding import registry
 from wedding.auth import SESSION_COOKIE, admin_for_token, require_admin
 from wedding.db import get_session
-from wedding.guest_auth import ShownHouseholdId, check_shown_household, require_household
+from wedding.guest_auth import (
+    ShownHouseholdId,
+    check_shown_household,
+    not_recognized,
+    require_household,
+)
 from wedding.models import AdminUser, Household, RegistryClaim, RegistryItem
 from wedding.settings import get_settings
+from wedding.visibility import is_household_visible
 
 public_router = APIRouter(prefix="/api/registry", tags=["registry"])
 household_router = APIRouter(prefix="/api/household/registry", tags=["household registry"])
@@ -159,6 +165,9 @@ def make_claim(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found") from None
     except registry.NotEnoughLeft as short:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Only {short.remaining} left") from None
+    # Asked again: the claim may have waited for the item's lock while the household was hidden.
+    if not is_household_visible(session, household.id):
+        raise not_recognized()
     session.refresh(made)
     item = session.get(RegistryItem, body.item_id)
     result = {

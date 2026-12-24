@@ -50,8 +50,9 @@ router = APIRouter(prefix="/api/admin/imports", tags=["admin"])
 TEMPLATE_COLUMNS = [*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]
 # Obviously fake examples, showing that one household spans several rows.
 TEMPLATE_EXAMPLES = [
-    ["The Doe Family", "Jane", "Doe", "", 1],
-    ["The Doe Family", "John", "Doe", "Johnny", 1],
+    ["The Doe Family", "Jane", "Doe", "", 1, ""],
+    ["The Doe Family", "John", "Doe", "Johnny", 1, ""],
+    ["The Doe Family", "Jim", "Doe", "", 1, "maybe"],
 ]
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -135,7 +136,8 @@ class ConfirmRequest(BaseModel):
 
 class ConfirmResult(BaseModel):
     households_created: int
-    guests_created: int
+    guests_created: int  # invited ones
+    maybe_guests_created: int
 
 
 @router.post("/guests")
@@ -159,9 +161,11 @@ def confirm_guest_import(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Nothing was imported. {problems}",
         )
-    households, guests = apply_import(session, plan)
+    households, guests, maybes = apply_import(session, plan)
     session.commit()
-    return ConfirmResult(households_created=households, guests_created=guests)
+    return ConfirmResult(
+        households_created=households, guests_created=guests, maybe_guests_created=maybes
+    )
 
 
 # Postable address book import: fill in addresses and contacts for existing households.

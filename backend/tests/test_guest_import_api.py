@@ -16,10 +16,11 @@ from wedding.main import app
 from wedding.models import AdminSession, AdminUser, AuditLog, Guest, Household
 from wedding.spreadsheets import MAX_BYTES, MAX_ROWS
 
-TEMPLATE_HEADER = ["Household", "First name", "Last name", "Nickname", "Plus-ones"]
+TEMPLATE_HEADER = ["Household", "First name", "Last name", "Nickname", "Plus-ones", "Maybe"]
 TEMPLATE_ROWS = [
-    ["The Doe Family", "Jane", "Doe", "", "1"],
-    ["The Doe Family", "John", "Doe", "Johnny", "1"],
+    ["The Doe Family", "Jane", "Doe", "", "1", ""],
+    ["The Doe Family", "John", "Doe", "Johnny", "1", ""],
+    ["The Doe Family", "Jim", "Doe", "", "1", "maybe"],
 ]
 
 
@@ -149,6 +150,7 @@ def test_preview_returns_the_plan_and_saves_nothing(admin_client, engine):
         "new_households": 2,
         "existing_households": 0,
         "new_guests": 3,
+        "new_maybe_guests": 0,
         "existing_guests": 0,
         "flagged_rows": 1,
     }
@@ -253,7 +255,11 @@ def test_confirm_creates_the_households_and_guests(admin_client, engine):
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
     assert response.status_code == 200
-    assert response.json() == {"households_created": 2, "guests_created": 3}
+    assert response.json() == {
+        "households_created": 2,
+        "guests_created": 3,
+        "maybe_guests_created": 0,
+    }
     doe, roe = households_in_db(engine)
     assert (doe.display_name, doe.plus_one_allowance) == ("The Doe Family", 1)
     assert (roe.display_name, roe.plus_one_allowance) == ("Richard Roe", 0)
@@ -277,7 +283,11 @@ def test_confirming_the_same_rows_again_creates_nothing(admin_client, engine):
 
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
-    assert response.json() == {"households_created": 0, "guests_created": 0}
+    assert response.json() == {
+        "households_created": 0,
+        "guests_created": 0,
+        "maybe_guests_created": 0,
+    }
     assert table_counts(engine) == (2, 3)
 
 
@@ -286,7 +296,11 @@ def test_rows_for_an_existing_household_add_only_its_new_guests(admin_client, en
 
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
-    assert response.json() == {"households_created": 1, "guests_created": 2}
+    assert response.json() == {
+        "households_created": 1,
+        "guests_created": 2,
+        "maybe_guests_created": 0,
+    }
     assert table_counts(engine) == (2, 3)
 
 
@@ -334,3 +348,27 @@ def test_preview_flags_a_row_with_an_over_long_cell(admin_client):
     assert response.json()["flagged"] == [{"row": 3, "message": "Household is too long."}]
     assert [h["name"] for h in response.json()["households"]] == ["The Doe Family"]
     assert "Longvalue" not in response.text
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_a_maybe_column_is_previewed_and_saved(admin_client, engine, suffix):
+    make = make_csv if suffix == "csv" else make_xlsx
+    rows = [
+        ["Household", "First name", "Last name", "Maybe"],
+        ["The Doe Family", "Jane", "Doe", None],
+        ["The Doe Family", "John", "Doe", "yes"],
+    ]
+
+    plan = preview(admin_client, f"guests.{suffix}", make(rows)).json()
+    assert [g["maybe"] for g in plan["households"][0]["guests"]] == [False, True]
+
+    response = admin_client.post("/api/admin/imports/guests", json={"rows": plan["rows"]})
+
+    assert response.json() == {
+        "households_created": 1,
+        "guests_created": 1,
+        "maybe_guests_created": 1,
+    }
+    with Session(engine) as session:
+        saved = session.exec(select(Guest).order_by(col(Guest.id))).all()
+        assert [g.maybe for g in saved] == [False, True]

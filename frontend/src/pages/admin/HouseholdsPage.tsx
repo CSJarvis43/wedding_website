@@ -21,22 +21,34 @@ import { plural } from './importHelpers'
 type HouseholdSummary = {
   id: number
   display_name: string
-  guest_count: number
+  guest_count: number // invited guests
+  maybe_count: number
   has_address: boolean
 }
 
 const headerCell =
   'px-4 py-3 text-left text-xs font-medium tracking-caps text-sage-deep uppercase'
 
+// Guests can't reach a household that only has maybes (D31).
+const notInvitedYet = (h: HouseholdSummary) =>
+  h.maybe_count > 0 && h.guest_count === 0
+
+// Its address isn't one to chase until someone there is invited.
+const isWaiting = (h: HouseholdSummary) => !h.has_address && !notInvitedYet(h)
+
 // Totals for the whole list, whatever is filtered out of the table below.
 function Totals({ households }: { households: HouseholdSummary[] }) {
   const guests = households.reduce((sum, h) => sum + h.guest_count, 0)
-  const waiting = households.filter((h) => !h.has_address).length
-  const totals = [
+  const maybes = households.reduce((sum, h) => sum + h.maybe_count, 0)
+  const hidden = households.filter(notInvitedYet).length
+  const waiting = households.filter(isWaiting).length
+  const totals: [number, string][] = [
     [households.length, households.length === 1 ? 'household' : 'households'],
     [guests, guests === 1 ? 'guest' : 'guests'],
+    ...(maybes > 0 ? [[maybes, 'maybe'] as [number, string]] : []),
+    ...(hidden > 0 ? [[hidden, 'not invited yet'] as [number, string]] : []),
     [waiting, 'waiting for an address'],
-  ] as const
+  ]
 
   return (
     <ul
@@ -54,7 +66,13 @@ function Totals({ households }: { households: HouseholdSummary[] }) {
 }
 
 // "Waiting" is what the couple has to chase, so it stands out.
-function Status({ onFile }: { onFile: boolean }) {
+function Status({ household }: { household: HouseholdSummary }) {
+  const onFile = household.has_address
+  if (!onFile && notInvitedYet(household)) {
+    return (
+      <span className="whitespace-nowrap text-ink-muted">Not invited yet</span>
+    )
+  }
   const Icon = onFile ? Check : Clock
   return (
     <span
@@ -84,7 +102,8 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
   const rows = households.filter(
     (h) =>
       h.display_name.toLowerCase().includes(wanted) &&
-      (filter === 'all' || h.has_address === (filter === 'on-file')),
+      (filter === 'all' ||
+        (filter === 'on-file' ? h.has_address : isWaiting(h))),
   )
 
   return (
@@ -163,13 +182,20 @@ function HouseholdList({ households }: { households: HouseholdSummary[] }) {
                   {/* Below 480px the Guests column is hidden, so the count sits here. */}
                   <span className="block pb-2 text-sm text-ink-muted min-[480px]:hidden">
                     {plural(household.guest_count, 'guest', 'guests')}
+                    {household.maybe_count > 0 &&
+                      `, ${household.maybe_count} maybe`}
                   </span>
                 </th>
                 <td className="hidden px-4 py-1.5 text-right text-ink min-[480px]:table-cell">
                   {household.guest_count}
+                  {household.maybe_count > 0 && (
+                    <span className="block text-sm whitespace-nowrap text-ink-muted">
+                      {household.maybe_count} maybe
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-1.5">
-                  <Status onFile={household.has_address} />
+                  <Status household={household} />
                 </td>
               </tr>
             ))}

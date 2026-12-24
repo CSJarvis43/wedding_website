@@ -30,6 +30,7 @@ type HouseholdDetail = {
     last_name: string
     nickname: string | null
     added_by_household: boolean
+    maybe: boolean
     email: string | null
     phone: string | null
   }[]
@@ -121,6 +122,9 @@ export function HouseholdPage() {
     !validId ||
     (household.error instanceof ApiError && household.error.status === 404)
   const data = household.data
+  // Guests can't reach a household that only has maybes (D31).
+  const notInvitedYet =
+    !!data?.guests.some((g) => g.maybe) && data.guests.every((g) => g.maybe)
   // Which dialog is open.
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const close = () => setDialog(null)
@@ -260,6 +264,12 @@ export function HouseholdPage() {
                         · added by household
                       </span>
                     )}
+                    {guest.maybe && (
+                      <span className="text-ink-muted">
+                        {' '}
+                        · maybe, not invited yet
+                      </span>
+                    )}
                     {(guest.email || guest.phone) && (
                       <div className="flex flex-wrap gap-x-6 text-[15px] text-ink-muted">
                         {guest.email && (
@@ -325,7 +335,9 @@ export function HouseholdPage() {
                   Personal link
                 </h2>
                 <p className="mt-2 text-ink-muted">
-                  Opening this link signs you in as this household.
+                  {notInvitedYet
+                    ? "No one here is invited yet, so this link doesn't work. It will once someone is."
+                    : 'Opening this link signs you in as this household.'}
                 </p>
                 <div className="mt-3">
                   <CopyableLink

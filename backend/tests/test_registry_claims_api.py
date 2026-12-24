@@ -8,10 +8,11 @@ from sqlalchemy import create_engine
 from sqlmodel import Session, select
 from starlette.requests import Request
 
+from wedding import registry
 from wedding.auth import hash_token
 from wedding.main import app
-from wedding.models import AuditLog, Household, RegistryClaim
-from wedding.registry import totals
+from wedding.models import AuditLog, Guest, Household, RegistryClaim
+from wedding.registry import claim, totals
 from wedding.registry_api import admin_present
 
 DOE_TOKEN = "fake-token-000000000001"
@@ -474,3 +475,34 @@ def test_a_claim_on_a_removed_item_names_it(client, households, engine, item):
 
     assert removed["removed_item_name"] == "Old Kettle"
     assert "removed_item_name" not in listed
+
+
+def test_an_all_maybe_household_has_no_claims_access(client, households, engine, item):
+    with Session(engine) as session:
+        session.add(Guest(household_id=DOE_ID, first_name="Jane", last_name="Doe", maybe=True))
+        session.commit()
+    as_household(client)
+
+    assert client.get(CLAIMS).status_code == 401
+    made = client.post(CLAIMS, json={"item_id": item, "quantity": 1, "household_id": DOE_ID})
+    assert made.status_code == 401
+
+
+def test_a_household_hidden_while_its_claim_waits_claims_nothing(
+    client, households, engine, item, monkeypatch
+):
+    def hide_then_claim(session, *args):
+        with Session(engine) as other:
+            other.add(Guest(household_id=DOE_ID, first_name="Jane", last_name="Doe", maybe=True))
+            other.commit()
+        return claim(session, *args)
+
+    monkeypatch.setattr(registry, "claim", hide_then_claim)
+
+    made = as_household(client).post(
+        CLAIMS, json={"item_id": item, "quantity": 1, "household_id": DOE_ID}
+    )
+
+    assert made.status_code == 401
+    with Session(engine) as session:
+        assert session.exec(select(RegistryClaim)).all() == []
