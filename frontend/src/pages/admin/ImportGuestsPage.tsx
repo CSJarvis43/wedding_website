@@ -72,7 +72,11 @@ function guestName(guest: PlannedGuest) {
   return `${guest.first_name}${nickname} ${guest.last_name}${maybe}`
 }
 
-type ConfirmResult = { households_created: number; guests_created: number }
+type ConfirmResult = {
+  households_created: number
+  guests_created: number // invited ones
+  maybe_guests_created: number
+}
 
 function PreviewTable({
   title,
@@ -362,8 +366,12 @@ export function ImportGuestsPage() {
         <div className="mt-10 border-y border-line py-4" role="status">
           <p className="text-ink">
             Added{' '}
-            {plural(confirm.data.households_created, 'household', 'households')}{' '}
-            and {plural(confirm.data.guests_created, 'guest', 'guests')}.
+            {plural(confirm.data.households_created, 'household', 'households')}
+            {confirm.data.maybe_guests_created > 0 ? ',' : ' and'}{' '}
+            {plural(confirm.data.guests_created, 'guest', 'guests')}
+            {confirm.data.maybe_guests_created > 0 &&
+              ` and ${confirm.data.maybe_guests_created} maybe`}
+            .
           </p>
           <p className="mt-2">
             <TextLink to="/admin">Back to households</TextLink>

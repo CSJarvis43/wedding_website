@@ -255,7 +255,11 @@ def test_confirm_creates_the_households_and_guests(admin_client, engine):
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
     assert response.status_code == 200
-    assert response.json() == {"households_created": 2, "guests_created": 3}
+    assert response.json() == {
+        "households_created": 2,
+        "guests_created": 3,
+        "maybe_guests_created": 0,
+    }
     doe, roe = households_in_db(engine)
     assert (doe.display_name, doe.plus_one_allowance) == ("The Doe Family", 1)
     assert (roe.display_name, roe.plus_one_allowance) == ("Richard Roe", 0)
@@ -279,7 +283,11 @@ def test_confirming_the_same_rows_again_creates_nothing(admin_client, engine):
 
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
-    assert response.json() == {"households_created": 0, "guests_created": 0}
+    assert response.json() == {
+        "households_created": 0,
+        "guests_created": 0,
+        "maybe_guests_created": 0,
+    }
     assert table_counts(engine) == (2, 3)
 
 
@@ -288,7 +296,11 @@ def test_rows_for_an_existing_household_add_only_its_new_guests(admin_client, en
 
     response = admin_client.post(CONFIRM, json={"rows": ROWS})
 
-    assert response.json() == {"households_created": 1, "guests_created": 2}
+    assert response.json() == {
+        "households_created": 1,
+        "guests_created": 2,
+        "maybe_guests_created": 0,
+    }
     assert table_counts(engine) == (2, 3)
 
 
@@ -352,7 +364,11 @@ def test_a_maybe_column_is_previewed_and_saved(admin_client, engine, suffix):
 
     response = admin_client.post("/api/admin/imports/guests", json={"rows": plan["rows"]})
 
-    assert response.json() == {"households_created": 1, "guests_created": 2}
+    assert response.json() == {
+        "households_created": 1,
+        "guests_created": 1,
+        "maybe_guests_created": 1,
+    }
     with Session(engine) as session:
         saved = session.exec(select(Guest).order_by(col(Guest.id))).all()
         assert [g.maybe for g in saved] == [False, True]

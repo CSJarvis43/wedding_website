@@ -136,7 +136,8 @@ class ConfirmRequest(BaseModel):
 
 class ConfirmResult(BaseModel):
     households_created: int
-    guests_created: int
+    guests_created: int  # invited ones
+    maybe_guests_created: int
 
 
 @router.post("/guests")
@@ -160,9 +161,11 @@ def confirm_guest_import(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Nothing was imported. {problems}",
         )
-    households, guests = apply_import(session, plan)
+    households, guests, maybes = apply_import(session, plan)
     session.commit()
-    return ConfirmResult(households_created=households, guests_created=guests)
+    return ConfirmResult(
+        households_created=households, guests_created=guests, maybe_guests_created=maybes
+    )
 
 
 # Postable address book import: fill in addresses and contacts for existing households.

@@ -319,7 +319,11 @@ describe('ImportGuestsPage', () => {
             has_address: false,
           },
         ]
-        return Response.json({ households_created: 1, guests_created: 3 })
+        return Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        })
       },
     })
     renderRoute('/admin/import')
@@ -377,7 +381,11 @@ describe('ImportGuestsPage', () => {
       '/api/admin/me': me,
       [PREVIEW_URL]: () => Response.json(plan),
       '/api/admin/imports/guests': () =>
-        Response.json({ households_created: 1, guests_created: 3 }),
+        Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        }),
     })
     renderRoute('/admin/import')
     const user = await choose(csvFile())
@@ -455,7 +463,11 @@ describe('after an import', () => {
         Response.json({ entries: [], next_before: null }),
       [PREVIEW_URL]: () => Response.json(plan),
       '/api/admin/imports/guests': () =>
-        Response.json({ households_created: 1, guests_created: 3 }),
+        Response.json({
+          households_created: 1,
+          guests_created: 3,
+          maybe_guests_created: 0,
+        }),
     })
     const reads = () =>
       fetchMock.mock.calls.filter(([url]) => url === HOUSEHOLD).length
@@ -516,5 +528,30 @@ describe('after an import', () => {
     const summary = screen.getByRole('list', { name: 'Summary' })
     expect(within(summary).getByText('1 maybe')).toBeInTheDocument()
     expect(screen.getByText('John Doe (maybe)')).toBeInTheDocument()
+  })
+
+  it('counts the maybes it added apart', async () => {
+    stubFetch({
+      '/api/admin/me': me,
+      [PREVIEW_URL]: () => Response.json(plan),
+      '/api/admin/imports/guests': () =>
+        Response.json({
+          households_created: 1,
+          guests_created: 2,
+          maybe_guests_created: 1,
+        }),
+    })
+    renderRoute('/admin/import')
+    const user = await choose(csvFile())
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Add 1 household and 3 guests',
+      }),
+    )
+
+    expect(
+      await screen.findByText('Added 1 household, 2 guests and 1 maybe.'),
+    ).toBeInTheDocument()
   })
 })

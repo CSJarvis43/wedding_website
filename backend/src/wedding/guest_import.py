@@ -267,12 +267,13 @@ def household_name_taken(session: Session, name: str, household_id: int | None) 
     return any(id_ != household_id and clean_name(other) == key for id_, other in others)
 
 
-def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
-    """Create the plan's new households and guests. Returns (households, guests) created.
+def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int, int]:
+    """Create the plan's new households and guests. Returns how many households, invited
+    guests and maybe guests were created.
 
     Adds to the session without committing; the caller commits once.
     """
-    households_created = guests_created = 0
+    households_created = guests_created = maybes_created = 0
     for planned in plan.households:
         new_guests = [g for g in planned.guests if g.status == "new"]
         if planned.status == "new":
@@ -297,9 +298,12 @@ def apply_import(session: Session, plan: ImportPlan) -> tuple[int, int]:
                     maybe=guest.maybe,
                 )
             )
-            guests_created += 1
+            if guest.maybe:
+                maybes_created += 1
+            else:
+                guests_created += 1
     session.flush()
-    return households_created, guests_created
+    return households_created, guests_created, maybes_created
 
 
 def _check(r: GuestRow) -> tuple[list[str], int | None]:

@@ -605,7 +605,7 @@ This is a request that well-behaved search engines follow, not access control. A
 
 **Rejected:** A flag on the household (an invited person can have an undecided partner). Leaving undecided people out of the import (they'd be added one at a time). Hiding answers already given when someone is un-invited (every RSVP count would have to skip them).
 
-**Limits:** Guests see a household's display name, which the flag doesn't filter, so a name that mentions a maybe person shows them.
+**Limits:** Guests see a household's display name, which the flag doesn't filter, so a name that mentions a maybe person shows them. A household that becomes hidden keeps its address and gift claims, which still count, and it can't change either until someone is invited. Refusing to hide a household with claims would tell an admin that it has claimed something, which D24 hides.
 
 ---
 
